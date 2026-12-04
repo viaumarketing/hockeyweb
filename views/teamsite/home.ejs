@@ -1,0 +1,90 @@
+<%- include('../partials/head') %>
+<% const T = siteTeam; %>
+<section class="ts-hero">
+  <img class="bigLogo" src="<%= teamLogo(T) %>" alt="">
+  <div class="container">
+    <div>
+      <h1><small><%= season ? season.name + ' Season' : '' %></small><%= T.city %><br><%= T.name %></h1>
+      <div class="ts-record">
+        <div><b><%= rec ? `${rec.w}-${rec.l}-${rec.otl}-${rec.sol}` : '0-0-0-0' %></b>Record</div>
+        <div><b><%= rec ? rec.pts : 0 %></b>Points</div>
+        <% if (rec && rec.divRank) { %><div><b>#<%= rec.divRank %></b><%= rec.divName %></div><% } %>
+        <% if (rec && rec.streak) { %><div><b><%= rec.streak %></b>Streak</div><% } %>
+      </div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap">
+        <a class="btn btn-ghost" href="<%= base %>/schedule">Full schedule</a>
+        <a class="btn btn-ghost" href="<%= LG %>/teams/<%= T.slug %>/schedule.ics">📅 Add to calendar</a>
+      </div>
+    </div>
+    <div>
+      <% if (liveGame) { const g = liveGame; %>
+        <div class="next-game" data-game="<%= g.id %>">
+          <div class="ng-h"><span style="display:flex;align-items:center;gap:8px"><span class="live-dot"></span> Live now</span><span data-f="status"><%= fmt.statusText(g) %></span></div>
+          <div class="ng-b">
+            <div><img src="<%= teamLogo(g.away) %>" alt=""><div class="nm"><%= g.away.city %> <%= g.away.name %></div></div>
+            <div class="ng-mid"><span data-f="away"><%= g.away_score %></span> – <span data-f="home"><%= g.home_score %></span><small>SOG <span data-f="asog"><%= g.awayShots %></span>–<span data-f="hsog"><%= g.homeShots %></span></small></div>
+            <div><img src="<%= teamLogo(g.home) %>" alt=""><div class="nm"><%= g.home.city %> <%= g.home.name %></div></div>
+          </div>
+          <div class="ng-f"><span><%= g.venue || '' %></span><a class="btn btn-primary btn-sm" href="<%= base %>/games/<%= g.id %>">Follow live →</a></div>
+        </div>
+      <% } else if (next) { const g = next; const home = g.home_team_id === T.id; %>
+        <div class="next-game">
+          <div class="ng-h"><span>Next game</span><span><%= home ? 'Home' : 'Away' %></span></div>
+          <div class="ng-b">
+            <div><img src="<%= teamLogo(g.away) %>" alt=""><div class="nm"><%= g.away.city %> <%= g.away.name %></div></div>
+            <div class="ng-mid">@<small><%= fmt.fmtDate(g.date) %><br><%= fmt.fmtTime(g.time) %></small></div>
+            <div><img src="<%= teamLogo(g.home) %>" alt=""><div class="nm"><%= g.home.city %> <%= g.home.name %></div></div>
+          </div>
+          <div class="countdown" data-countdown="<%= fmt.zonedEpoch(g.date, g.time, s.timezone) %>"><div><b>00</b>Days</div><div><b>00</b>Hrs</div><div><b>00</b>Min</div><div><b>00</b>Sec</div></div>
+          <div class="ng-f"><span><%= g.venue || '' %></span><a class="btn btn-sm btn-dark" href="<%= base %>/games/<%= g.id %>">Game preview →</a></div>
+        </div>
+      <% } else { %>
+        <div class="next-game"><div class="ng-h"><span>Schedule</span></div><div class="card-b">No upcoming games scheduled.</div></div>
+      <% } %>
+    </div>
+  </div>
+</section>
+<main id="main" class="page"><div class="container">
+  <div class="layout">
+    <div class="stack">
+      <% if (teamNews.length) { %>
+      <section>
+        <div class="section-title"><h2>Latest <%= T.name %> News</h2><a class="small" href="<%= base %>/news">All news →</a></div>
+        <div class="news-grid"><% for (const n of teamNews.slice(0, 3)) { %><%- include('../partials/news-card', { n }) %><% } %></div>
+      </section>
+      <% } %>
+      <% if (recent.length) { %>
+      <section>
+        <div class="section-title"><h2>Recent Results</h2><a class="small" href="<%= base %>/schedule">Schedule →</a></div>
+        <div class="games-grid"><% for (const g of recent.slice(0, 3)) { %><%- include('../partials/game-card', { g }) %><% } %></div>
+      </section>
+      <% } %>
+      <%- include('../partials/team-leaders') %>
+      <section>
+        <div class="section-title"><h2>From the <%= s.league_short %></h2><a class="small" href="<%= LG %>/news">League news ↗</a></div>
+        <div class="news-grid"><% for (const n of leagueNews.slice(0, 3)) { %><%- include('../partials/news-card', { n }) %><% } %></div>
+      </section>
+    </div>
+    <aside class="stack">
+      <div class="card">
+        <div class="card-h"><h3><%= rec ? rec.divName || 'Standings' : 'Standings' %></h3><a class="more" href="<%= base %>/standings">Full →</a></div>
+        <%- include('../partials/standings-table', { rows: divRows, sd, compact: true, hlTeam: T.id }) %>
+      </div>
+      <div class="card">
+        <div class="card-h"><h3>Upcoming</h3><a class="more" href="<%= base %>/schedule">All →</a></div>
+        <ul class="mini-games"><% for (const g of upcoming) { %><%- include('../partials/mini-game', { g }) %><% } %></ul>
+        <% if (!upcoming.length) { %><div class="empty">Nothing scheduled.</div><% } %>
+      </div>
+      <div class="card" id="tickets">
+        <div class="card-h"><h3>Game Day</h3></div>
+        <div class="card-b small">
+          <p><b><%= T.arena || 'Home arena' %></b><br><span class="muted"><%= T.arena_address || '' %></span></p>
+          <% if (T.tickets_info) { %><p><%= T.tickets_info %></p><% } %>
+          <% if (T.arena_address) { %><a class="btn btn-sm" href="https://www.google.com/maps/search/?api=1&query=<%= encodeURIComponent(T.arena + ' ' + T.arena_address) %>" target="_blank" rel="noopener">Directions</a><% } %>
+          <% if (T.tickets_url) { %> <a class="btn btn-sm btn-primary" href="<%= T.tickets_url %>" target="_blank" rel="noopener">Buy tickets</a><% } %>
+        </div>
+      </div>
+    </aside>
+  </div>
+</div></main>
+<%- include('../partials/foot') %>

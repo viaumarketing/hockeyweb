@@ -1,0 +1,57 @@
+<%- include('../partials/head') %>
+<section class="page-head"><div class="container">
+  <div class="eyebrow"><%= season ? season.name : '' %></div>
+  <h1>Playoffs</h1>
+  <form class="page-tools" method="get" action="/playoffs">
+    <select class="select" name="season" onchange="this.form.submit()" aria-label="Season"><% for (const x of seasons) { %><option value="<%= x.id %>" <%= season && x.id === season.id ? 'selected' : '' %>><%= x.name %></option><% } %></select>
+    <a class="chip" href="/stats?type=playoff&season=<%= season ? season.id : '' %>">Playoff stats</a>
+    <a class="chip" href="/schedule?type=playoff&season=<%= season ? season.id : '' %>">Playoff schedule</a>
+  </form>
+</div></section>
+<main id="main" class="page"><div class="container">
+  <% if (champion) { %>
+    <div class="champion">
+      <div class="eyebrow" style="font-family:var(--display);text-transform:uppercase;letter-spacing:.14em;font-weight:800;color:#92400e">🏆 <%= season.name %> League Champions</div>
+      <img src="<%= teamLogo(champion) %>" alt="">
+      <h2 style="margin:0"><%= champion.city %> <%= champion.name %></h2>
+    </div>
+  <% } %>
+  <% if (rounds.length) { %>
+    <div class="bracket">
+      <% for (const rd of rounds) { %>
+      <div class="round">
+        <h3><%= rd.label %></h3>
+        <div class="round-col">
+          <% for (const sr of rd.series) { const need = sr.label.match(/final/i) && !sr.label.match(/semi/i) ? 4 : 3; const done = Math.max(sr.wins[sr.teamA.id], sr.wins[sr.teamB.id]) >= need; %>
+          <div class="series">
+            <% for (const t of [sr.teamA, sr.teamB]) { const w = sr.wins[t.id]; const other = sr.wins[t.id === sr.teamA.id ? sr.teamB.id : sr.teamA.id]; %>
+              <div class="st<%= done && w >= need ? ' adv' : '' %><%= done && w < need ? ' out' : '' %>"><img src="<%= teamLogo(t) %>" alt=""><a href="/teams/<%= t.slug %>" style="color:inherit"><%= t.city %> <%= t.name %></a><b><%= w %></b></div>
+            <% } %>
+            <div class="sg"><% sr.games.forEach((x, i) => { %><a href="/games/<%= x.id %>">G<%= i + 1 %>: <%= x.status === 'final' ? `${x.away.abbr} ${x.away_score}-${x.home_score} ${x.home.abbr}${x.final_type && x.final_type !== 'REG' ? ' ' + x.final_type : ''}` : fmt.fmtDate(x.date, 'day') %></a><% }) %></div>
+          </div>
+          <% } %>
+        </div>
+      </div>
+      <% } %>
+    </div>
+  <% } else { %>
+    <div class="notice" style="margin-bottom:20px"><b>Playoff picture.</b> The playoffs haven't started yet. Here's how the first round would look if the season ended today (top four in each division; 1 vs 4, 2 vs 3).</div>
+    <div class="grid g-2">
+      <% for (const div of projected) { %>
+      <div>
+        <div class="section-title"><h2><%= div.name %></h2></div>
+        <div class="stack">
+        <% for (const [hi, lo] of div.pairs) { %>
+          <div class="series">
+            <% for (const [seed, r] of [[div.pairs.indexOf(div.pairs.find(p => p[0] === hi)) + 1, hi], [4 - div.pairs.indexOf(div.pairs.find(p => p[0] === hi)), lo]]) { %>
+              <div class="st"><img src="<%= teamLogo(r.team) %>" alt=""><a href="/teams/<%= r.team.slug %>" style="color:inherit"><span class="muted"><%= seed %>.</span> <%= r.team.city %> <%= r.team.name %></a><span class="small muted"><%= r.pts %> pts</span></div>
+            <% } %>
+          </div>
+        <% } %>
+        </div>
+      </div>
+      <% } %>
+    </div>
+  <% } %>
+</div></main>
+<%- include('../partials/foot') %>

@@ -1,0 +1,12 @@
+  </main>
+</div>
+<script>
+document.querySelectorAll('[data-adm-toggle]').forEach(function (b) { b.addEventListener('click', function () { document.querySelector('[data-adm-side]').classList.toggle('open'); }); });
+document.querySelectorAll('[data-confirm]').forEach(function (el) {
+  el.addEventListener('click', function (e) { if (!confirm(el.getAttribute('data-confirm'))) e.preventDefault(); });
+});
+document.querySelectorAll('[data-autosubmit]').forEach(function (el) { el.addEventListener('change', function () { el.form.submit(); }); });
+</script>
+<script src="/static/js/site.js" defer></script>
+</body>
+</html>

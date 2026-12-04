@@ -1,0 +1,17 @@
+<% const _top = rows[0]; %>
+<div class="leader-card">
+  <% if (_top) { %>
+  <div class="lc-top" style="--c1:<%= fmt.safeColor(_top.team.primary_color) %>">
+    <%- include('avatar', { avTeam: _top.team, avNum: _top.number, avPhoto: _top.player.photo_url, avSize: '' }) %>
+    <div><div class="cat"><%= cat %></div><a class="nm" href="<%= L %>/players/<%= _top.player.id %>"><%= _top.player.first_name %> <%= _top.player.last_name %></a><div class="tm"><%= _top.team.city %> <%= _top.team.name %></div></div>
+    <div class="val"><%= val(_top) %></div>
+  </div>
+  <ol class="lc-list">
+    <% rows.slice(1).forEach(r => { %>
+      <li><img src="<%= teamLogo(r.team) %>" alt="<%= r.team.abbr %>"><a href="<%= L %>/players/<%= r.player.id %>"><%= r.player.first_name.charAt(0) %>. <%= r.player.last_name %></a><b><%= val(r) %></b></li>
+    <% }) %>
+  </ol>
+  <% } else { %>
+  <div class="lc-top"><div></div><div><div class="cat"><%= cat %></div><div class="nm">No qualifiers yet</div></div><div></div></div>
+  <% } %>
+</div>

@@ -1,0 +1,8 @@
+<div class="card">
+  <div class="card-h"><h3>Team Leaders</h3></div>
+  <div class="kpis">
+    <% for (const [lab, r, v] of [['Points', leaders.points, r => r.pts], ['Goals', leaders.goals, r => r.g], ['Assists', leaders.assists, r => r.a], ['Goalie Wins', leaders.goalie, r => r.w]]) { %>
+      <div class="kpi"><span><%= lab %></span><b><%= r ? v(r) : '-' %></b><% if (r) { %><a class="small" href="<%= L %>/players/<%= r.player.id %>" style="font-weight:700"><%= r.player.first_name.charAt(0) %>. <%= r.player.last_name %></a><% } %></div>
+    <% } %>
+  </div>
+</div>

@@ -1,0 +1,51 @@
+<% if (locals.siteTeam) { %><%- include('../teamsite/_head') %><% } else { %>
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title><%= title ? title + ' | ' : '' %><%= s.league_name %></title>
+<meta name="description" content="<%= locals.description || s.tagline %>">
+<meta property="og:title" content="<%= title || s.league_name %>">
+<meta property="og:site_name" content="<%= s.league_name %>">
+<meta name="theme-color" content="<%= fmt.safeColor(s.primary_color) %>">
+<link rel="icon" href="<%= leagueLogo %>">
+<%- include('fonts') %>
+<link rel="stylesheet" href="/static/css/site.css">
+<%- include('brandvars') %>
+</head>
+<body class="site">
+<a class="skip" href="#main">Skip to content</a>
+<%- include('ticker') %>
+<header class="masthead">
+  <div class="container mast-inner">
+    <a class="brand" href="/">
+      <img src="<%= leagueLogo %>" alt="">
+      <span><span class="brand-name"><%= s.league_name %></span><span class="brand-tag"><%= s.tagline %></span></span>
+    </a>
+    <button class="nav-toggle" aria-label="Menu" aria-expanded="false" data-nav-toggle>☰</button>
+    <nav class="mainnav" aria-label="Main" data-nav>
+      <ul>
+        <% const _nav = [['/scores', 'Scores'], ['/schedule', 'Schedule'], ['/standings', 'Standings'], ['/stats', 'Stats']]; %>
+        <% for (const [href, label] of _nav) { %><li><a href="<%= href %>" class="<%= path.startsWith(href) ? 'active' : '' %>"><%= label %></a></li><% } %>
+        <li class="has-menu" data-menu>
+          <button aria-expanded="false" aria-haspopup="true" class="<%= path.startsWith('/teams') ? 'active' : '' %>">Teams ▾</button>
+          <div class="menu menu-teams">
+            <% let _dv = null; for (const t of [...navTeams].sort((a, b) => (a.division_sort ?? 99) - (b.division_sort ?? 99) || a.city.localeCompare(b.city))) { if (t.division_name !== _dv) { _dv = t.division_name; %><h4><%= _dv || 'Teams' %></h4><% } %>
+              <a class="tm" href="/teams/<%= t.slug %>"><img src="<%= teamLogo(t) %>" alt=""><%= t.city %> <%= t.name %></a>
+            <% } %>
+            <h4><a href="/teams">All teams →</a></h4>
+          </div>
+        </li>
+        <li><a href="/playoffs" class="<%= path.startsWith('/playoffs') ? 'active' : '' %>">Playoffs</a></li>
+        <li><a href="/news" class="<%= path.startsWith('/news') ? 'active' : '' %>">News</a></li>
+        <li><a href="/about" class="<%= path.startsWith('/about') ? 'active' : '' %>">About</a></li>
+        <li><form class="nav-search" action="/search" role="search"><input type="search" name="q" placeholder="Search players, teams…" aria-label="Search" value="<%= path === '/search' ? (query.q || '') : '' %>"></form></li>
+      </ul>
+    </nav>
+  </div>
+</header>
+<div class="teambar"><div class="container">
+  <% for (const t of navTeams) { %><a href="/teams/<%= t.slug %>" title="<%= t.city %> <%= t.name %>"><img src="<%= teamLogo(t) %>" alt="<%= t.city %> <%= t.name %>"></a><% } %>
+</div></div>
+<% } %>

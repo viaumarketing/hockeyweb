@@ -1,0 +1,24 @@
+<%- include('_head') %>
+<form method="get" class="page-tools" style="margin-bottom:14px">
+  <input class="input" type="search" name="q" value="<%= q %>" placeholder="Search players…" style="max-width:320px">
+  <button class="btn">Search</button>
+  <span class="small muted">Showing <%= players.length %> player<%= players.length === 1 ? '' : 's' %>. Add new players from a team's roster page.</span>
+</form>
+<div class="card"><div class="tbl-wrap"><table class="tbl admin-tbl" data-sortable>
+  <thead><tr><th data-sort="s">Player</th><th data-sort="s">Pos</th><th data-sort="s">Team (<%= season ? season.name : '' %>)</th><th data-sort="n">#</th><th data-sort="s">Born</th><th data-sort="s">Hometown</th><th></th></tr></thead>
+  <tbody>
+  <% for (const p of players) { %>
+    <tr>
+      <td><span class="pl-cell"><%- include('../partials/avatar', { avTeam: p.team, avNum: p.number, avPhoto: p.photo_url, avSize: 'sm', avInit: fmt.initials(p.first_name + ' ' + p.last_name) }) %><b><%= p.last_name %>, <%= p.first_name %></b></span></td>
+      <td><%= p.position %></td>
+      <td><% if (p.team) { %><span class="team-cell"><img src="<%= teamLogo(p.team) %>" alt=""><%= p.team.abbr %></span><% } else { %><span class="muted">—</span><% } %></td>
+      <td><%= p.number || '' %></td>
+      <td class="small nowrap"><%= p.birthdate || '' %></td>
+      <td class="small"><%= p.hometown || '' %></td>
+      <td style="text-align:right" class="nowrap"><a class="btn btn-sm" href="/players/<%= p.id %>" target="_blank">Profile ↗</a> <a class="btn btn-sm btn-dark" href="/admin/players/<%= p.id %>">Edit</a></td>
+    </tr>
+  <% } %>
+  <% if (!players.length) { %><tr><td colspan="7" class="empty">No players found.</td></tr><% } %>
+  </tbody>
+</table></div></div>
+<%- include('_foot') %>

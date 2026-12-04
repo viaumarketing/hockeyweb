@@ -1,0 +1,210 @@
+<%
+  const H = d.home, A = d.away;
+  const fin = g.status === 'final', live = g.status === 'live', started = fin || live;
+  const hw = fin && g.home_score > g.away_score, aw = fin && g.away_score > g.home_score;
+  const ch = fmt.safeColor(H.primary_color), ca = fmt.safeColor(A.primary_color);
+%>
+<section class="gc-hero" style="--ch:<%= ch %>;--ca:<%= ca %>" data-game="<%= g.id %>">
+  <div class="container">
+    <a class="gch-team<%= hw ? ' lose' : '' %>" href="<%= LG %>/teams/<%= A.slug %>">
+      <img src="<%= teamLogo(A) %>" alt="">
+      <div><div class="nm"><small><%= A.city %></small><%= A.name %></div><div class="rec">Away<%= locals.recA ? ' · ' + recA.w + '-' + recA.l + '-' + recA.otl + '-' + recA.sol : '' %></div></div>
+      <% if (started) { %><div class="sc" data-f="away"><%= g.away_score %></div><% } %>
+    </a>
+    <div class="gch-mid">
+      <% if (live) { %>
+        <span class="badge badge-live" style="margin-bottom:6px"><span class="live-dot"></span> Live</span>
+        <div class="gch-clock" data-f="status"><%= fmt.statusText(g) %></div>
+      <% } else if (fin) { %>
+        <div class="gch-status"><%= fmt.statusText(g) %></div>
+      <% } else { %>
+        <div class="gch-status"><%= g.status === 'scheduled' ? fmt.fmtTime(g.time) : fmt.statusText(g) %></div>
+      <% } %>
+      <div class="gch-meta"><%= fmt.fmtDate(g.date, 'long') %></div>
+      <div class="gch-meta"><%= g.venue || '' %></div>
+      <% if (g.game_type !== 'regular') { %><div class="gch-meta"><span class="badge badge-dark"><%= g.series_label || g.game_type %><%= g.game_number ? ' · ' + g.game_number : '' %></span></div><% } %>
+      <% if (started) { %><div class="gch-sog">SOG <span data-f="asog"><%= d.shotTotals[A.id] %></span> – <span data-f="hsog"><%= d.shotTotals[H.id] %></span></div><% } %>
+    </div>
+    <a class="gch-team home<%= aw ? ' lose' : '' %>" href="<%= LG %>/teams/<%= H.slug %>">
+      <img src="<%= teamLogo(H) %>" alt="">
+      <div><div class="nm"><small><%= H.city %></small><%= H.name %></div><div class="rec">Home<%= locals.recH ? ' · ' + recH.w + '-' + recH.l + '-' + recH.otl + '-' + recH.sol : '' %></div></div>
+      <% if (started) { %><div class="sc" data-f="home"><%= g.home_score %></div><% } %>
+    </a>
+  </div>
+</section>
+
+<main id="main" class="page"><div class="container">
+<% if (locals.preview) { %>
+  <% if (g.status === 'postponed' || g.status === 'cancelled') { %><div class="notice" style="margin-bottom:20px">This game has been <b><%= g.status %></b>.<% if (g.notes) { %> <%= g.notes %><% } %></div><% } %>
+  <div class="layout">
+    <div class="stack">
+      <div class="card">
+        <div class="card-h"><h2>Tale of the Tape</h2><span class="small muted">Season to date</span></div>
+        <% const rows = [
+          ['Record', recA ? `${recA.w}-${recA.l}-${recA.otl}-${recA.sol}` : '-', recH ? `${recH.w}-${recH.l}-${recH.otl}-${recH.sol}` : '-', null],
+          ['Points', recA ? recA.pts : 0, recH ? recH.pts : 0, 1],
+          ['Goals / Game', tsA ? fmt.num(tsA.gfpg) : '-', tsH ? fmt.num(tsH.gfpg) : '-', 1],
+          ['Goals Against / Game', tsA ? fmt.num(tsA.gapg) : '-', tsH ? fmt.num(tsH.gapg) : '-', -1],
+          ['Shots / Game', tsA ? fmt.num(tsA.sfpg, 1) : '-', tsH ? fmt.num(tsH.sfpg, 1) : '-', 1],
+          ['Power Play', tsA && tsA.pppct != null ? fmt.num(tsA.pppct * 100, 1) + '%' : '-', tsH && tsH.pppct != null ? fmt.num(tsH.pppct * 100, 1) + '%' : '-', 1],
+          ['Penalty Kill', tsA && tsA.pkpct != null ? fmt.num(tsA.pkpct * 100, 1) + '%' : '-', tsH && tsH.pkpct != null ? fmt.num(tsH.pkpct * 100, 1) + '%' : '-', 1],
+          ['Last 10', recA ? recA.l10 : '-', recH ? recH.l10 : '-', null],
+          ['Streak', recA ? recA.streak : '-', recH ? recH.streak : '-', null],
+        ]; %>
+        <table class="compare">
+          <tr><td><span class="pl-cell"><img src="<%= teamLogo(A) %>" alt="" style="width:30px;height:30px"><%= A.abbr %></span></td><td class="lbl"></td><td><span class="pl-cell" style="justify-content:flex-end"><%= H.abbr %><img src="<%= teamLogo(H) %>" alt="" style="width:30px;height:30px"></span></td></tr>
+          <% for (const [lab, a, h, dir] of rows) { const an = parseFloat(a), hn = parseFloat(h); const aB = dir && !isNaN(an) && !isNaN(hn) && (dir > 0 ? an > hn : an < hn), hB = dir && !isNaN(an) && !isNaN(hn) && (dir > 0 ? hn > an : hn < an); %>
+            <tr><td class="<%= aB ? 'better' : '' %>"><%= a %></td><td class="lbl"><%= lab %></td><td class="<%= hB ? 'better' : '' %>"><%= h %></td></tr>
+          <% } %>
+        </table>
+      </div>
+      <div class="grid g-2">
+        <% for (const [t, top, gl] of [[A, topA, gA], [H, topH, gH]]) { %>
+        <div class="card">
+          <div class="card-h"><h3><img src="<%= teamLogo(t) %>" alt="" style="width:24px;height:24px"> <%= t.name %> to watch</h3></div>
+          <ul class="mini-games">
+            <% for (const r of top) { %><li><a href="<%= L %>/players/<%= r.player.id %>" style="grid-template-columns:auto 1fr auto;align-items:center"><%- include('../partials/avatar', { avTeam: t, avNum: r.number, avPhoto: r.player.photo_url, avSize: 'sm' }) %><span><b><%= r.player.first_name %> <%= r.player.last_name %></b><br><span class="small muted"><%= fmt.posName(r.pos) %></span></span><span class="small"><b><%= r.g %>G <%= r.a %>A <%= r.pts %>P</b></span></a></li><% } %>
+            <% for (const r of gl) { %><li><a href="<%= L %>/players/<%= r.player.id %>" style="grid-template-columns:auto 1fr auto;align-items:center"><%- include('../partials/avatar', { avTeam: t, avNum: r.number, avPhoto: r.player.photo_url, avSize: 'sm' }) %><span><b><%= r.player.first_name %> <%= r.player.last_name %></b><br><span class="small muted">Goalie</span></span><span class="small"><b><%= r.w %>-<%= r.l %>-<%= r.otl + r.sol %> · <%= fmt.num(r.gaa) %> · <%= fmt.pct(r.svp) %></b></span></a></li><% } %>
+          </ul>
+        </div>
+        <% } %>
+      </div>
+    </div>
+    <aside class="stack">
+      <div class="card">
+        <div class="card-h"><h3>Season Series</h3><span class="small"><b><%= A.abbr %> <%= h2h.rec[A.id] %> – <%= h2h.rec[H.id] %> <%= H.abbr %></b></span></div>
+        <ul class="mini-games"><% for (const x of h2h.games) { %><%- include('../partials/mini-game', { g: x }) %><% } %></ul>
+      </div>
+      <div class="card">
+        <div class="card-h"><h3>Game Info</h3></div>
+        <div class="card-b small">
+          <p><b>Puck drop</b><br><%= fmt.fmtDate(g.date, 'long') %> · <%= fmt.fmtTime(g.time) %></p>
+          <p><b>Venue</b><br><%= g.venue || H.arena || 'TBA' %><% if (H.arena_address) { %><br><span class="muted"><%= H.arena_address %></span><% } %></p>
+          <% if (H.tickets_info) { %><p><b>Tickets</b><br><%= H.tickets_info %></p><% } %>
+          <% if (H.tickets_url) { %><a class="btn btn-primary btn-sm" href="<%= H.tickets_url %>" target="_blank" rel="noopener">Buy tickets</a><% } %>
+        </div>
+      </div>
+    </aside>
+  </div>
+<% } else { %>
+  <div class="layout">
+    <div class="stack">
+      <div class="card">
+        <div class="card-h"><h2>Box Score</h2><% if (live) { %><span class="badge badge-live"><span class="live-dot"></span> Updating live</span><% } %></div>
+        <div class="tbl-wrap"><table class="tbl linescore">
+          <thead><tr><th class="l">Goals</th><% for (const p of d.periods) { %><th><%= p.label %></th><% } %><% if (d.hasSO) { %><th>SO</th><% } %><th class="tot">T</th></tr></thead>
+          <tbody>
+          <% for (const t of [A, H]) { %>
+            <tr><td class="l"><span class="team-cell"><img src="<%= teamLogo(t) %>" alt=""><span class="full"><%= t.city %> <%= t.name %></span><span class="abbr"><%= t.abbr %></span></span></td>
+            <% for (const p of d.periods) { %><td><%= d.scoreByPeriod[t.id][p.n] || 0 %></td><% } %><% if (d.hasSO) { %><td><%= g.so_winner_team_id === t.id ? 1 : 0 %></td><% } %><td class="tot"><%= t.id === H.id ? g.home_score : g.away_score %></td></tr>
+          <% } %>
+          </tbody>
+          <thead><tr><th class="l">Shots</th><% for (const p of d.periods) { %><th><%= p.label %></th><% } %><% if (d.hasSO) { %><th></th><% } %><th class="tot">T</th></tr></thead>
+          <tbody>
+          <% for (const t of [A, H]) { %>
+            <tr><td class="l"><span class="team-cell"><img src="<%= teamLogo(t) %>" alt=""><span class="full"><%= t.city %> <%= t.name %></span><span class="abbr"><%= t.abbr %></span></span></td>
+            <% for (const p of d.periods) { %><td><%= d.shots[t.id][p.n] || 0 %></td><% } %><% if (d.hasSO) { %><td></td><% } %><td class="tot"><%= d.shotTotals[t.id] %></td></tr>
+          <% } %>
+          </tbody>
+        </table></div>
+        <div class="legend">
+          Power plays: <b><%= A.abbr %></b> <%= d.goals.filter(x => x.team_id === A.id && x.strength === 'PP').length %>/<%= d.ppOpp[A.id] %> · <b><%= H.abbr %></b> <%= d.goals.filter(x => x.team_id === H.id && x.strength === 'PP').length %>/<%= d.ppOpp[H.id] %>
+          · PIM: <b><%= A.abbr %></b> <%= d.penalties.filter(x => x.team_id === A.id).reduce((s2, x) => s2 + (x.pim || 0), 0) %> · <b><%= H.abbr %></b> <%= d.penalties.filter(x => x.team_id === H.id).reduce((s2, x) => s2 + (x.pim || 0), 0) %>
+          <% if (d.hasSO) { %> · Shootout winner: <b><%= g.so_winner_team_id === H.id ? H.name : A.name %></b><% } %>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-h"><h2>Scoring Summary</h2></div>
+        <ul class="timeline">
+        <% for (const p of d.summaryPeriods) { const gs = d.goals.filter(x => x.period === p.n); %>
+          <li class="tl-period"><%= p.n <= 3 ? p.label + ' Period' : p.label %></li>
+          <% if (!gs.length) { %><li class="tl-ev"><span></span><span></span><span class="muted">No scoring</span><span></span></li><% } %>
+          <% for (const x of gs) { %>
+          <li class="tl-ev" data-ev="<%= x.id %>">
+            <span class="t"><%= x.time %></span>
+            <img src="<%= teamLogo(x.team) %>" alt="<%= x.team.abbr %>">
+            <span class="who"><% if (x.scorer) { %><a href="<%= L %>/players/<%= x.scorer.id %>"><%= x.scorer.name %></a> <span class="muted">(<%= x.counts.g || '' %>)</span><% } else { %>Unknown<% } %>
+              <% if (x.strength && x.strength !== 'EV') { %><span class="strength <%= x.strength %>"><%= x.strength %></span><% } %><% if (x.gwg) { %><span class="strength GWG">GWG</span><% } %>
+              <small><%= x.a1 ? 'Assists: ' + x.a1.name + ' (' + (x.counts.a1 || '') + ')' + (x.a2 ? ', ' + x.a2.name + ' (' + (x.counts.a2 || '') + ')' : '') : 'Unassisted' %></small></span>
+            <span class="sc"><%= A.abbr %> <%= x.awayScore %> – <%= x.homeScore %> <%= H.abbr %></span>
+          </li>
+          <% } %>
+        <% } %>
+        <% if (d.hasSO) { %><li class="tl-period">Shootout</li><li class="tl-ev"><span></span><img src="<%= teamLogo(g.so_winner_team_id === H.id ? H : A) %>" alt=""><span class="who"><%= g.so_winner_team_id === H.id ? H.city + ' ' + H.name : A.city + ' ' + A.name %> win the shootout</span><span></span></li><% } %>
+        </ul>
+      </div>
+
+      <div class="card">
+        <div class="card-h"><h2>Penalty Summary</h2></div>
+        <div class="tbl-wrap"><table class="tbl compact">
+          <thead><tr><th>Per</th><th>Time</th><th class="l">Team</th><th class="l">Player</th><th class="l">Infraction</th><th>PIM</th></tr></thead>
+          <tbody>
+          <% for (const x of d.penalties) { %><tr><td><%= x.periodLabel %></td><td><%= x.time %></td><td class="l"><span class="pl-cell"><img src="<%= teamLogo(x.team) %>" alt=""><%= x.team.abbr %></span></td><td class="l"><% if (x.player) { %><a href="<%= L %>/players/<%= x.player.id %>"><%= x.player.number ? '#' + x.player.number + ' ' : '' %><%= x.player.name %></a><% } else { %>Bench<% } %></td><td class="l"><%= x.infraction %></td><td><%= x.pim %></td></tr><% } %>
+          <% if (!d.penalties.length) { %><tr><td colspan="6" class="empty">No penalties.</td></tr><% } %>
+          </tbody>
+        </table></div>
+      </div>
+
+      <div class="card">
+        <div class="card-h"><h2>Player Stats</h2></div>
+        <div class="tabs" role="tablist" data-tabs>
+          <button role="tab" aria-selected="true" data-tab="lu-a"><%= A.name %></button><button role="tab" aria-selected="false" data-tab="lu-h"><%= H.name %></button>
+        </div>
+        <% for (const [key, t] of [['lu-a', A], ['lu-h', H]]) { const lu = d.lineups[t.id] || []; %>
+        <div role="tabpanel" data-panel="<%= key %>" <%= key === 'lu-h' ? 'hidden' : '' %>>
+          <div class="tbl-wrap"><table class="tbl compact">
+            <thead><tr><th>#</th><th class="l">Player</th><th>Pos</th><th>G</th><th>A</th><th class="b">PTS</th><th>PIM</th></tr></thead>
+            <tbody>
+              <% for (const p of lu) { %><tr><td><%= p.number %></td><td class="l"><a class="pl-cell" href="<%= L %>/players/<%= p.id %>"><%= p.name %></a></td><td><%= p.pos %></td><td><%= p.g %></td><td><%= p.a %></td><td class="b"><%= p.pts %></td><td><%= p.pim %></td></tr><% } %>
+              <% if (!lu.length) { %><tr><td colspan="7" class="empty">Lineup not available.</td></tr><% } %>
+            </tbody>
+          </table></div>
+        </div>
+        <% } %>
+      </div>
+    </div>
+
+    <aside class="stack">
+      <% if (d.stars.some(Boolean)) { %>
+      <div class="card">
+        <div class="card-h"><h3>Three Stars</h3></div>
+        <div class="stars" style="grid-template-columns:1fr">
+          <% d.stars.forEach((st, i) => { if (!st) return; %>
+          <div class="star" style="display:grid;grid-template-columns:auto auto 1fr;gap:12px;align-items:center;text-align:left;border-right:0;border-bottom:1px solid var(--line-2)">
+            <span class="n"><%= '★'.repeat(i + 1) %></span>
+            <%- include('../partials/avatar', { avTeam: st.team, avNum: st.number, avPhoto: '', avSize: 'sm' }) %>
+            <span><a href="<%= L %>/players/<%= st.id %>"><%= st.name %></a><br><span class="small muted"><%= st.team ? st.team.abbr : '' %><%= st.line && (st.line.g || st.line.a) ? ' · ' + st.line.g + 'G ' + st.line.a + 'A' : '' %></span></span>
+          </div>
+          <% }) %>
+        </div>
+      </div>
+      <% } %>
+      <div class="card">
+        <div class="card-h"><h3>Goaltending</h3></div>
+        <div class="tbl-wrap"><table class="tbl compact">
+          <thead><tr><th class="l">Goalie</th><th>Dec</th><th>SA</th><th>GA</th><th>SV%</th><th>TOI</th></tr></thead>
+          <tbody>
+          <% for (const t of [A, H]) { for (const x of d.goalies.filter(r => r.team_id === t.id)) { %>
+            <tr><td class="l"><span class="pl-cell"><img src="<%= teamLogo(t) %>" alt=""><% if (x.player) { %><a href="<%= L %>/players/<%= x.player.id %>"><%= x.player.short %></a><% } %></span></td><td><%= x.decision || '' %></td><td><%= x.sa %></td><td><%= x.ga %></td><td><%= fmt.pct(x.svp) %></td><td><%= x.toiText %></td></tr>
+          <% } } %>
+          <% if (!d.goalies.length) { %><tr><td colspan="6" class="empty">Not recorded.</td></tr><% } %>
+          </tbody>
+        </table></div>
+      </div>
+      <div class="card">
+        <div class="card-h"><h3>Game Info</h3></div>
+        <div class="card-b small">
+          <p><b>Date</b><br><%= fmt.fmtDate(g.date, 'long') %> · <%= fmt.fmtTime(g.time) %></p>
+          <p><b>Venue</b><br><%= g.venue || H.arena || '—' %></p>
+          <% if (g.attendance) { %><p><b>Attendance</b><br><%= Number(g.attendance).toLocaleString('en-CA') %></p><% } %>
+          <% if (g.officials) { %><p><b>Officials</b><br><%= g.officials %></p><% } %>
+          <% if (g.game_number) { %><p><b>Game</b><br>#<%= g.game_number %></p><% } %>
+          <% if (g.notes) { %><p><b>Notes</b><br><%= g.notes %></p><% } %>
+          <% if (d.goalieChanges.some(x => x.player_id === null)) { %><p><b>Empty net</b><br><% for (const x of d.goalieChanges.filter(y => y.player_id === null)) { %><%= x.team.abbr %> pulled goalie <%= x.periodLabel %> <%= x.time %><br><% } %></p><% } %>
+        </div>
+      </div>
+    </aside>
+  </div>
+<% } %>
+</div></main>

@@ -1,0 +1,64 @@
+<%- include('_head', { topActions: isAdmin ? '<a class="btn" href="/admin/schedule/generate' + (sseason ? '?season=' + sseason.id : '') + '">🗓 Generate schedule</a> <a class="btn btn-primary" href="#add">+ Add game</a>' : '' }) %>
+<form method="get" class="page-tools" style="margin-bottom:14px;flex-wrap:wrap">
+  <select class="select" name="season" data-autosubmit aria-label="Season"><% for (const x of seasons) { %><option value="<%= x.id %>" <%= sseason && x.id === sseason.id ? 'selected' : '' %>><%= x.name %></option><% } %></select>
+  <select class="select" name="team" data-autosubmit aria-label="Team"><option value="">All teams</option><% for (const x of navTeams) { %><option value="<%= x.id %>" <%= teamId === x.id ? 'selected' : '' %>><%= x.city %> <%= x.name %></option><% } %></select>
+  <select class="select" name="status" data-autosubmit aria-label="Status"><option value="">Any status</option><% for (const x of ['scheduled', 'live', 'final', 'postponed', 'cancelled']) { %><option value="<%= x %>" <%= status === x ? 'selected' : '' %>><%= x[0].toUpperCase() + x.slice(1) %></option><% } %></select>
+  <select class="select" name="month" data-autosubmit aria-label="Month"><option value="">All months</option><% for (const m of months) { %><option value="<%= m %>" <%= month === m ? 'selected' : '' %>><%= fmt.MONTHS[Number(m.slice(5)) - 1] %> <%= m.slice(0, 4) %></option><% } %></select>
+  <span class="small muted"><%= list.length %> game<%= list.length === 1 ? '' : 's' %></span>
+</form>
+<div class="card" style="margin-bottom:18px"><div class="tbl-wrap"><table class="tbl admin-tbl">
+  <thead><tr><th>Date</th><th>Time</th><th>Type</th><th>Visitor</th><th>Home</th><th>Score</th><th>Status</th><th></th></tr></thead>
+  <tbody>
+  <% for (const g of list) { const past = g.date < today; %>
+    <tr class="<%= g.status === 'live' ? 'row-live' : '' %>">
+      <td class="nowrap"><%= fmt.fmtDate(g.date, 'short') %></td>
+      <td class="nowrap small"><%= fmt.fmtTime(g.time) %></td>
+      <td class="small"><%= g.game_type === 'regular' ? 'REG' : g.game_type === 'playoff' ? (g.series_label || 'Playoff') : 'EXH' %><%= g.game_number ? ' #' + g.game_number : '' %></td>
+      <td><span class="team-cell"><img src="<%= teamLogo(g.away) %>" alt=""><%= g.away.abbr %></span></td>
+      <td><span class="team-cell"><img src="<%= teamLogo(g.home) %>" alt=""><%= g.home.abbr %></span></td>
+      <td class="b nowrap"><%= ['scheduled', 'postponed', 'cancelled'].includes(g.status) ? '—' : g.away_score + '–' + g.home_score %><%= g.final_type && g.final_type !== 'REG' && g.status === 'final' ? ' ' + g.final_type : '' %></td>
+      <td><span class="status <%= g.status %>"><%= g.status === 'live' ? fmt.statusText(g) : g.status %></span><% if (past && g.status === 'scheduled') { %> <span class="small" style="color:var(--accent)">needs result</span><% } %></td>
+      <td class="nowrap" style="text-align:right">
+        <% if (canScore(g) && g.status !== 'cancelled') { %><a class="btn btn-sm <%= g.status === 'live' ? 'btn-primary' : '' %>" href="/admin/games/<%= g.id %>/live"><%= g.status === 'live' ? '● Live' : g.status === 'final' ? 'Scoresheet' : '▶ Score' %></a><% } %>
+        <a class="btn btn-sm btn-dark" href="/admin/games/<%= g.id %>">Edit</a>
+      </td>
+    </tr>
+  <% } %>
+  <% if (!list.length) { %><tr><td colspan="8" class="empty">No games match. <% if (isAdmin) { %><a href="/admin/schedule/generate">Generate a schedule</a> or add games below.<% } %></td></tr><% } %>
+  </tbody>
+</table></div></div>
+
+<% if (isAdmin && sseason) { %>
+<div class="grid g-2" style="align-items:start">
+  <div class="card" id="add"><div class="card-h"><h2>Add a game</h2></div><div class="card-b">
+    <form method="post" action="/admin/games?season=<%= sseason.id %>" class="form-grid">
+      <label class="field"><span>Visitor</span><select name="away_team_id" required><option value="">Choose…</option><% for (const x of navTeams) { %><option value="<%= x.id %>"><%= x.city %> <%= x.name %></option><% } %></select></label>
+      <label class="field"><span>Home</span><select name="home_team_id" required><option value="">Choose…</option><% for (const x of navTeams) { %><option value="<%= x.id %>"><%= x.city %> <%= x.name %></option><% } %></select></label>
+      <label class="field"><span>Date</span><input type="date" name="date" required></label>
+      <label class="field"><span>Time</span><input type="time" name="time" value="19:30"></label>
+      <label class="field"><span>Type</span><select name="game_type"><option value="regular">Regular season</option><option value="playoff">Playoff</option><option value="exhibition">Exhibition</option></select></label>
+      <label class="field"><span>Game #</span><input type="text" name="game_number"></label>
+      <label class="field"><span>Series (playoffs)</span><input type="text" name="series_label" placeholder="Division Final"></label>
+      <label class="field"><span>Venue</span><input type="text" name="venue" placeholder="Home team's arena"></label>
+      <div class="full"><button class="btn btn-primary">Add game</button></div>
+    </form>
+  </div></div>
+  <div class="stack">
+    <div class="card"><div class="card-h"><h2>Import from CSV</h2></div><div class="card-b">
+      <form method="post" action="/admin/schedule/import?season=<%= sseason.id %>" enctype="multipart/form-data" class="stack">
+        <p class="small muted" style="margin:0">Columns: <code>date, time, away, home, venue, type, game</code>. Teams can be the abbreviation, city or full name. Times like <code>7:30 PM</code> or <code>19:30</code>.</p>
+        <label class="field"><span>CSV file</span><input type="file" name="file" accept=".csv,text/csv"></label>
+        <label class="field"><span>…or paste CSV</span><textarea name="csv" rows="4" placeholder="date,time,away,home&#10;2027-01-08,7:30 PM,STB,MRT"></textarea></label>
+        <div><button class="btn btn-dark">Import games</button> <a class="btn" href="/schedule?season=<%= sseason.id %>&format=csv">Export CSV</a></div>
+      </form>
+    </div></div>
+    <details class="box"><summary>Danger zone</summary>
+      <form method="post" action="/admin/schedule/clear?season=<%= sseason.id %>" style="margin-top:10px">
+        <p class="small muted">Deletes every unplayed (scheduled, no events) game in <b><%= sseason.name %></b>. Played games are never touched.</p>
+        <button class="btn btn-danger" data-confirm="Delete all unplayed games in <%= sseason.name %>?">Clear unplayed games</button>
+      </form>
+    </details>
+  </div>
+</div>
+<% } %>
+<%- include('_foot') %>

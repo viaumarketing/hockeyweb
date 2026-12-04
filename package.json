@@ -1,0 +1,24 @@
+{
+  "name": "hockeyweb",
+  "version": "1.0.0",
+  "description": "Hockey league platform: league website, team websites, schedule, rosters, stats, standings, game results and live scoring.",
+  "main": "server.js",
+  "private": true,
+  "license": "UNLICENSED",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning server.js",
+    "dev": "node --disable-warning=ExperimentalWarning --watch server.js",
+    "demo": "DEMO_SIMULATOR=1 node --disable-warning=ExperimentalWarning server.js",
+    "seed": "node --disable-warning=ExperimentalWarning src/seed.js --demo",
+    "seed:blank": "node --disable-warning=ExperimentalWarning src/seed.js --blank",
+    "test": "node --disable-warning=ExperimentalWarning --test test/*.test.js"
+  },
+  "dependencies": {
+    "ejs": "^3.1.10",
+    "express": "^5.3.0",
+    "multer": "^2.5.0"
+  }
+}

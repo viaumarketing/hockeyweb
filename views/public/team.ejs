@@ -1,0 +1,57 @@
+<%- include('../partials/head') %>
+<% const c1 = fmt.safeColor(team.primary_color), c2 = fmt.safeColor(team.secondary_color, '#ffffff'); %>
+<section class="team-hero" style="--c1:<%= c1 %>;--c2:<%= c2 %>;--tt:<%= fmt.contrastText(c1) %>">
+  <div class="container">
+    <img class="logo" src="<%= teamLogo(team) %>" alt="<%= team.city %> <%= team.name %> logo">
+    <div>
+      <h1><small><%= team.city %></small><%= team.name %></h1>
+      <div class="hero-stats">
+        <div><b><%= rec ? `${rec.w}-${rec.l}-${rec.otl}-${rec.sol}` : '0-0-0-0' %></b>Record</div>
+        <div><b><%= rec ? rec.pts : 0 %></b>Points</div>
+        <% if (rec && rec.divRank) { %><div><b><%= rec.divRank %><%= ['th', 'st', 'nd', 'rd'][rec.divRank % 10 > 3 || [11, 12, 13].includes(rec.divRank % 100) ? 0 : rec.divRank % 10] %></b><%= rec.divName %></div><% } %>
+        <% if (rec && rec.streak) { %><div><b><%= rec.streak %></b>Streak</div><% } %>
+      </div>
+    </div>
+    <div class="hero-actions">
+      <a class="btn btn-ghost" href="<%= siteUrl %>">🌐 Team website</a>
+      <a class="btn btn-ghost" href="/teams/<%= team.slug %>/schedule.ics">📅 Add schedule to calendar</a>
+      <% if (team.tickets_url) { %><a class="btn btn-primary" href="<%= team.tickets_url %>" target="_blank" rel="noopener">🎟 Tickets</a><% } %>
+    </div>
+  </div>
+</section>
+<nav class="subnav"><div class="container">
+  <a class="on" href="#overview">Overview</a><a href="#roster">Roster</a><a href="#schedule">Schedule</a><a href="#stats">Stats</a><a href="#staff">Staff</a><a href="/news?team=<%= team.slug %>">News</a>
+</div></nav>
+<main id="main" class="page"><div class="container stack">
+  <section id="overview" class="layout">
+    <div class="stack">
+      <% if (liveGame) { %><div><div class="section-title"><h2><span class="live-dot"></span> Live</h2></div><%- include('../partials/game-card', { g: liveGame }) %></div><% } %>
+      <%- include('../partials/team-leaders') %>
+      <% if (recent.length) { %>
+      <div><div class="section-title"><h2>Recent Results</h2></div><div class="games-grid"><% for (const g of recent.slice(0, 3)) { %><%- include('../partials/game-card', { g }) %><% } %></div></div>
+      <% } %>
+      <% if (news.length) { %>
+      <div><div class="section-title"><h2>Team News</h2><a class="small" href="/news?team=<%= team.slug %>">More →</a></div><div class="news-grid"><% for (const n of news.slice(0, 3)) { %><%- include('../partials/news-card', { n }) %><% } %></div></div>
+      <% } %>
+    </div>
+    <aside class="stack">
+      <% if (next) { %><div><div class="section-title"><h2>Next Game</h2></div><%- include('../partials/game-card', { g: next }) %></div><% } %>
+      <div class="card">
+        <div class="card-h"><h3>Team Info</h3></div>
+        <div class="card-b small">
+          <% if (team.arena) { %><p><b>Home arena</b><br><%= team.arena %><% if (team.arena_address) { %><br><span class="muted"><%= team.arena_address %></span><% } %></p><% } %>
+          <% if (team.founded) { %><p><b>Founded</b><br><%= team.founded %></p><% } %>
+          <% if (ts) { %><p><b>Special teams</b><br>PP <%= ts.pppct == null ? '-' : fmt.num(ts.pppct * 100, 1) + '%' %> · PK <%= ts.pkpct == null ? '-' : fmt.num(ts.pkpct * 100, 1) + '%' %></p><% } %>
+          <% if (team.email) { %><p><b>Contact</b><br><a href="mailto:<%= team.email %>"><%= team.email %></a><% if (team.phone) { %><br><%= team.phone %><% } %></p><% } %>
+        </div>
+      </div>
+    </aside>
+  </section>
+  <section id="roster"><div class="section-title"><h2>Roster</h2><span class="small muted"><%= season ? season.name : '' %></span></div><%- include('../partials/team-roster') %></section>
+  <section id="schedule"><div class="section-title"><h2>Schedule &amp; Results</h2><a class="small" href="/schedule?team=<%= team.slug %>">Full schedule →</a></div><%- include('../partials/team-schedule') %></section>
+  <section id="stats"><div class="section-title"><h2>Statistics</h2></div><%- include('../partials/team-stats') %></section>
+  <section id="staff"><div class="section-title"><h2>Hockey Operations</h2></div>
+    <div class="card"><div class="bio-grid"><% for (const m of staff) { %><div><dt><%= m.role %></dt><dd><%= m.name %></dd></div><% } %><% if (!staff.length) { %><div class="empty">Staff not posted.</div><% } %></div></div>
+  </section>
+</div></main>
+<%- include('../partials/foot') %>

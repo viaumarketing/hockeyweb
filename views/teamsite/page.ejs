@@ -1,0 +1,62 @@
+<%- include('../partials/head') %>
+<% const T = siteTeam; %>
+<section class="page-head"><div class="container">
+  <div class="eyebrow"><%= T.city %> <%= T.name %><%= season ? ' · ' + season.name : '' %></div>
+  <h1><%= heading || title %></h1>
+  <% if (locals.sub) { %><div class="sub"><%= sub %></div><% } %>
+  <% if (locals.seasonPicker) { %>
+  <form class="page-tools" method="get"><select class="select" name="season" onchange="this.form.submit()" aria-label="Season"><% for (const x of seasons) { %><option value="<%= x.id %>" <%= season && x.id === season.id ? 'selected' : '' %>><%= x.name %></option><% } %></select>
+  <% if (locals.icsLink) { %><a class="btn btn-ghost btn-sm" href="<%= icsLink %>">📅 Add to calendar</a><% } %></form>
+  <% } %>
+</div></section>
+<main id="main" class="page"><div class="container">
+  <% if (view === 'schedule') { %>
+    <%- include('../partials/team-schedule', { team: T }) %>
+  <% } else if (view === 'roster') { %>
+    <div class="roster-grid" style="margin-bottom:28px">
+      <% for (const p of roster) { %>
+        <a class="roster-card" href="<%= base %>/players/<%= p.id %>">
+          <div class="rc-top"><span class="no"><%= p.number %></span><%- include('../partials/avatar', { avTeam: T, avNum: p.number, avPhoto: p.photo_url, avSize: '' }) %></div>
+          <div class="rc-b"><b><%= p.first_name %> <%= p.last_name %><% if (p.letter) { %> <span class="badge"><%= p.letter %></span><% } %></b><span><%= fmt.posName(p.position) %> · <%= p.hometown || '' %></span></div>
+        </a>
+      <% } %>
+    </div>
+    <%- include('../partials/team-roster', { team: T }) %>
+    <% if (staff.length) { %>
+    <div class="section-title" style="margin-top:28px"><h2>Hockey Operations</h2></div>
+    <div class="card"><div class="bio-grid"><% for (const m of staff) { %><div><dt><%= m.role %></dt><dd><%= m.name %></dd></div><% } %></div></div>
+    <% } %>
+  <% } else if (view === 'stats') { %>
+    <%- include('../partials/team-stats', { team: T }) %>
+  <% } else if (view === 'standings') { %>
+    <div class="stack">
+    <% for (const grp of sd.byDivision) { %>
+      <div class="card"><div class="card-h"><h2><%= grp.name %></h2></div><%- include('../partials/standings-table', { rows: grp.rows, sd, compact: false, hlTeam: T.id, cut: grp.rows.length > 4 ? 4 : 0 }) %></div>
+    <% } %>
+    </div>
+  <% } else if (view === 'news') { %>
+    <div class="news-grid"><% for (const n of items) { %><%- include('../partials/news-card', { n }) %><% } %></div>
+    <% if (!items.length) { %><div class="card empty">No stories yet.</div><% } %>
+  <% } else if (view === 'about') { %>
+    <div class="layout">
+      <div class="stack">
+        <div class="card"><div class="card-b prose" style="font-size:16px"><%- T.about ? md.render(T.about) : '<p>Team information coming soon.</p>' %></div></div>
+        <% if (staff.length) { %><div class="card"><div class="card-h"><h2>Front Office &amp; Coaching Staff</h2></div><div class="bio-grid"><% for (const m of staff) { %><div><dt><%= m.role %></dt><dd><%= m.name %></dd></div><% } %></div></div><% } %>
+      </div>
+      <aside class="stack">
+        <div class="card" id="tickets"><div class="card-h"><h3>Tickets</h3></div><div class="card-b small">
+          <p><%= T.tickets_info || 'Tickets available at the door.' %></p>
+          <% if (T.tickets_url) { %><a class="btn btn-primary btn-sm" href="<%= T.tickets_url %>" target="_blank" rel="noopener">Buy tickets online</a><% } %>
+        </div></div>
+        <div class="card"><div class="card-h"><h3>Home Arena</h3></div><div class="card-b small">
+          <p><b><%= T.arena || '' %></b><br><%= T.arena_address || '' %></p>
+          <% if (T.arena_address) { %><a class="btn btn-sm" href="https://www.google.com/maps/search/?api=1&query=<%= encodeURIComponent((T.arena || '') + ' ' + T.arena_address) %>" target="_blank" rel="noopener">Get directions</a><% } %>
+        </div></div>
+        <div class="card"><div class="card-h"><h3>Contact</h3></div><div class="card-b small">
+          <% if (T.email) { %><p><a href="mailto:<%= T.email %>"><%= T.email %></a></p><% } %><% if (T.phone) { %><p><%= T.phone %></p><% } %><% if (T.founded) { %><p>Founded <%= T.founded %></p><% } %>
+        </div></div>
+      </aside>
+    </div>
+  <% } %>
+</div></main>
+<%- include('../partials/foot') %>

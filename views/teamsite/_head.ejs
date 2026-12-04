@@ -1,0 +1,33 @@
+<% const T = siteTeam; const _tp = fmt.safeColor(T.primary_color), _ts = fmt.safeColor(T.secondary_color, '#ffffff'); %>
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title><%= title ? title + ' | ' : '' %><%= T.city %> <%= T.name %></title>
+<meta name="description" content="Official website of the <%= T.city %> <%= T.name %> — schedule, roster, stats, news and tickets.">
+<meta name="theme-color" content="<%= _tp %>">
+<link rel="icon" href="<%= teamLogo(T) %>">
+<%- include('../partials/fonts') %>
+<link rel="stylesheet" href="/static/css/site.css">
+<style>:root{--tp:<%= _tp %>;--ts:<%= _ts %>;--tpt:<%= fmt.contrastText(_tp) %>;--tst:<%= fmt.contrastText(_ts) %>;--brand:<%= _tp %>;--brand-2:color-mix(in srgb, <%= _tp %> 80%, #000)}</style>
+</head>
+<body class="site teamsite">
+<a class="skip" href="#main">Skip to content</a>
+<div class="league-bar"><div class="container">
+  <a href="<%= LG %>/" style="display:flex;align-items:center;gap:8px"><img src="<%= leagueLogo %>" alt=""><span>Proud member of the <%= s.league_name %></span></a>
+  <span class="lb-links"><a href="<%= LG %>/scores">League Scores</a><a href="<%= LG %>/standings">Standings</a><a href="<%= LG %>/stats">League Stats</a><a href="<%= LG %>/">League Site ↗</a></span>
+</div></div>
+<%- include('../partials/ticker') %>
+<header class="ts-head">
+  <div class="container">
+    <a class="ts-brand" href="<%= base %>/"><img src="<%= teamLogo(T) %>" alt=""><span><span class="city"><%= T.city %></span><span class="nick"><%= T.name %></span></span></a>
+    <nav class="ts-nav" aria-label="Team">
+      <% const _p = path.replace(/^\/sites\/[^/]+/, '') || '/'; %>
+      <% for (const [href, label] of [['/', 'Home'], ['/schedule', 'Schedule'], ['/roster', 'Roster'], ['/stats', 'Stats'], ['/news', 'News'], ['/standings', 'Standings'], ['/about', 'Team Info']]) { %>
+        <a href="<%= base %><%= href === '/' ? '/' : href %>" class="<%= (href === '/' ? _p === '/' : _p.startsWith(href)) ? 'on' : '' %>"><%= label %></a>
+      <% } %>
+      <a class="tix" href="<%= T.tickets_url || base + '/about#tickets' %>"<%- T.tickets_url ? ' target="_blank" rel="noopener"' : '' %>>Tickets</a>
+    </nav>
+  </div>
+</header>

@@ -1,0 +1,10 @@
+<% const _tk = ticker(); if (_tk.length) { %>
+<div class="ticker" aria-label="Scoreboard">
+  <div class="ticker-inner">
+    <div class="ticker-label"><a href="<%= LG %>/scores">Score<br>board</a></div>
+    <div class="ticker-track" data-ticker>
+      <% let _day = null; for (const g of _tk) { if (g.date !== _day) { _day = g.date; %><div class="tk-day"><%= g.date === today ? 'Today' : fmt.fmtDate(g.date, 'day') %></div><% } %><%- include('tk', { g }) %><% } %>
+    </div>
+  </div>
+</div>
+<% } %>

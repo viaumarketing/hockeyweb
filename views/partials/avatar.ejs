@@ -1,0 +1,2 @@
+<% const _tm = locals.avTeam || null; const _c1 = _tm ? fmt.safeColor(_tm.primary_color) : fmt.safeColor(s.primary_color); const _c2 = _tm ? fmt.safeColor(_tm.secondary_color, '#ffffff') : '#ffffff'; const _photo = fmt.safeUrl(locals.avPhoto); %>
+<span class="avatar <%= locals.avSize || '' %>" style="--c1:<%= _c1 %>;--c2:<%= _c2 %>;--ct:<%= fmt.contrastText(_c1) %>"><% if (_photo) { %><img src="<%= _photo %>" alt=""><% } else { %><%= locals.avNum ? '#' + locals.avNum : (locals.avInit || '') %><% } %></span>

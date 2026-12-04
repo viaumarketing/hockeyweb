@@ -1,0 +1,19 @@
+<% const _fin = g.status === 'final', _live = g.status === 'live', _st = _fin || _live; const _hw = _fin && g.home_score > g.away_score, _aw = _fin && g.away_score > g.home_score; %>
+<div class="game-card<%= _live ? ' is-live' : '' %>" data-game="<%= g.id %>">
+  <div class="gc-head">
+    <span style="display:flex;gap:7px;align-items:center"><% if (_live) { %><span class="live-dot"></span><% } %><span data-f="status"><%= fmt.statusText(g) %></span></span>
+    <span><%= g.game_type === 'playoff' ? (g.series_label || 'Playoffs') + (g.game_number ? ' · ' + g.game_number : '') : fmt.fmtDate(g.date) %></span>
+  </div>
+  <% for (const [side, t, sc, sog, rec, lost] of [['away', g.away, g.away_score, g.awayShots, g.awayRec, _hw], ['home', g.home, g.home_score, g.homeShots, g.homeRec, _aw]]) { %>
+  <div class="gc-team<%= lost ? ' lose' : '' %>">
+    <img src="<%= teamLogo(t) %>" alt="" loading="lazy">
+    <a class="gc-name" href="<%= LG %>/teams/<%= t.slug %>"><%= t.city %> <%= t.name %><small><%= rec %></small></a>
+    <span class="gc-sog"><% if (_st) { %>SOG <span data-f="<%= side === 'home' ? 'hsog' : 'asog' %>"><%= sog %></span><% } %></span>
+    <span class="gc-score" data-f="<%= side %>"><%= _st ? sc : '' %></span>
+  </div>
+  <% } %>
+  <% if (locals.goalLines && locals.goalLines.length) { %>
+  <div class="gc-goals"><% for (const gl of locals.goalLines) { %><div><span class="gt"><%= gl.t %></span><span><%= gl.txt %></span></div><% } %></div>
+  <% } %>
+  <div class="gc-foot"><span class="sr-venue"><%= g.venue || '' %></span><a href="<%= L %>/games/<%= g.id %>"><%= _live ? 'Live Game Centre' : _fin ? 'Box Score' : 'Preview' %> →</a></div>
+</div>

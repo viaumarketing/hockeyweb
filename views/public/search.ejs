@@ -1,0 +1,16 @@
+<%- include('../partials/head') %>
+<section class="page-head"><div class="container">
+  <h1>Search</h1>
+  <form class="page-tools" action="/search" role="search"><input class="select" style="min-width:min(420px,80vw);font-weight:500" type="search" name="q" value="<%= q %>" placeholder="Player, team or story" autofocus><button class="btn btn-primary">Search</button></form>
+</div></section>
+<main id="main" class="page"><div class="container stack">
+  <% if (q.length < 2) { %><div class="card empty">Type at least two characters to search players, teams and news.</div><% } else { %>
+    <% if (teams.length) { %><div class="card"><div class="card-h"><h2>Teams</h2></div><ul class="mini-games"><% for (const t of teams) { %><li><a href="/teams/<%= t.slug %>"><span class="mg-t"><img src="<%= teamLogo(t) %>" alt=""><%= t.city %> <%= t.name %></span><span class="mg-meta"><%= t.division_name || '' %></span></a></li><% } %></ul></div><% } %>
+    <div class="card"><div class="card-h"><h2>Players</h2><span class="small muted"><%= players.length %> found</span></div>
+      <ul class="mini-games"><% for (const p of players) { %><li><a href="/players/<%= p.id %>" style="grid-template-columns:auto 1fr auto;align-items:center"><%- include('../partials/avatar', { avTeam: p.team, avNum: p.number, avPhoto: p.photo_url, avSize: 'sm' }) %><span><b><%= p.first_name %> <%= p.last_name %></b><br><span class="small muted"><%= fmt.posName(p.position) %><%= p.hometown ? ' · ' + p.hometown : '' %></span></span><span class="mg-meta"><%= p.team ? p.team.abbr : 'Alumni' %></span></a></li><% } %></ul>
+      <% if (!players.length) { %><div class="empty">No players match “<%= q %>”.</div><% } %>
+    </div>
+    <% if (news.length) { %><div class="card"><div class="card-h"><h2>News</h2></div><ul class="headlines"><% for (const n of news) { %><li><a href="/news/<%= n.slug %>" style="grid-template-columns:1fr"><span><h4><%= n.title %></h4><span class="meta"><%= fmt.fmtDate(n.published_at.slice(0, 10), 'medium') %></span></span></a></li><% } %></ul></div><% } %>
+  <% } %>
+</div></main>
+<%- include('../partials/foot') %>

@@ -1,0 +1,200 @@
+/* HockeyWeb public site: navigation, tabs, sortable tables and LIVE scoring. */
+(function () {
+  'use strict';
+
+  // ---------- navigation ----------
+  var tog = document.querySelector('[data-nav-toggle]');
+  var nav = document.querySelector('[data-nav]');
+  if (tog && nav) {
+    tog.addEventListener('click', function () {
+      var o = nav.classList.toggle('open');
+      tog.setAttribute('aria-expanded', String(o));
+      document.body.style.overflow = o ? 'hidden' : '';
+    });
+  }
+  document.querySelectorAll('[data-menu] > button').forEach(function (b) {
+    b.addEventListener('click', function (e) {
+      var li = b.parentElement;
+      var o = li.classList.toggle('open');
+      b.setAttribute('aria-expanded', String(o));
+      e.stopPropagation();
+    });
+  });
+  document.addEventListener('click', function (e) {
+    document.querySelectorAll('[data-menu].open').forEach(function (li) { if (!li.contains(e.target)) li.classList.remove('open'); });
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') document.querySelectorAll('[data-menu].open').forEach(function (li) { li.classList.remove('open'); });
+  });
+
+  // ---------- tabs ----------
+  var selectedTabs = {};
+  function initTabs(root) {
+    root.querySelectorAll('[data-tabs]').forEach(function (tabs, i) {
+      var scope = tabs.parentElement;
+      var btns = tabs.querySelectorAll('[data-tab]');
+      function select(key) {
+        btns.forEach(function (b) { b.setAttribute('aria-selected', String(b.dataset.tab === key)); });
+        scope.querySelectorAll('[data-panel]').forEach(function (p) {
+          if (p.parentElement === scope) p.hidden = p.dataset.panel !== key;
+        });
+        selectedTabs[i] = key;
+      }
+      btns.forEach(function (btn) { btn.addEventListener('click', function () { select(btn.dataset.tab); }); });
+      if (selectedTabs[i]) select(selectedTabs[i]);
+    });
+  }
+
+  // ---------- sortable tables ----------
+  function cellVal(td, type) {
+    var t = (td ? td.textContent : '').trim();
+    if (type === 's') return t.toLowerCase();
+    var n = parseFloat(t.replace(/[^0-9.+\-]/g, ''));
+    return isNaN(n) ? -Infinity : n;
+  }
+  function initSort(root) {
+    root.querySelectorAll('table[data-sortable]').forEach(function (tbl) {
+      tbl.querySelectorAll('th[data-sort]').forEach(function (th) {
+        th.addEventListener('click', function () {
+          var idx = Array.prototype.indexOf.call(th.parentElement.children, th);
+          var type = th.dataset.sort;
+          var dir = th.dataset.dir ? (th.dataset.dir === 'desc' ? 'asc' : 'desc') : (type === 's' ? 'asc' : 'desc');
+          var tb = tbl.tBodies[0];
+          var rows = Array.prototype.slice.call(tb.rows);
+          rows.sort(function (a, b) {
+            var x = cellVal(a.cells[idx], type), y = cellVal(b.cells[idx], type);
+            var c = x < y ? -1 : x > y ? 1 : 0;
+            return dir === 'asc' ? c : -c;
+          });
+          tbl.querySelectorAll('th').forEach(function (x) { x.classList.remove('sorted'); if (x !== th) delete x.dataset.dir; });
+          th.classList.add('sorted');
+          th.dataset.dir = dir;
+          rows.forEach(function (r, i) {
+            Array.prototype.forEach.call(r.cells, function (c, ci) { c.classList.toggle('sorted', ci === idx); });
+            var rk = r.querySelector('td.rank');
+            if (rk) rk.textContent = String(i + 1);
+            r.classList.remove('cut');
+            tb.appendChild(r);
+          });
+        });
+      });
+    });
+  }
+
+  initTabs(document);
+  initSort(document);
+
+  // ---------- countdown (team sites) ----------
+  document.querySelectorAll('[data-countdown]').forEach(function (el) {
+    var target = Number(el.dataset.countdown);
+    function upd() {
+      var d = Math.max(0, Math.floor((target - Date.now()) / 1000));
+      var parts = [Math.floor(d / 86400), Math.floor(d % 86400 / 3600), Math.floor(d % 3600 / 60), d % 60];
+      el.querySelectorAll('b').forEach(function (b, i) { b.textContent = String(parts[i]).padStart(2, '0'); });
+    }
+    upd();
+    setInterval(upd, 1000);
+  });
+
+  // ---------- LIVE scoring ----------
+  var state = {};
+  function mmss(s) { s = Math.max(0, Math.round(s)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function remaining(st) {
+    var r = st.clock.remaining;
+    if (r == null) return null;
+    if (st.clock.running) r = Math.max(0, r - Math.floor((Date.now() - st._rx) / 1000));
+    return r;
+  }
+  function statusText(st) {
+    if (st.status === 'final') return st.finalType && st.finalType !== 'REG' ? 'Final/' + st.finalType : 'Final';
+    if (st.status === 'live') {
+      if (st.intermission) return 'End ' + st.periodLabel;
+      var r = remaining(st);
+      return (st.periodLabel || '1st') + (r != null ? ' ' + mmss(r) : '');
+    }
+    if (st.status === 'postponed') return 'Postponed';
+    if (st.status === 'cancelled') return 'Cancelled';
+    return st.timeText;
+  }
+  function setText(el, v) {
+    v = String(v);
+    if (el.textContent !== v) { el.textContent = v; return true; }
+    return false;
+  }
+  function flash(el) {
+    el.classList.remove('flash');
+    void el.offsetWidth;
+    el.classList.add('flash');
+  }
+  function render(st, animate) {
+    var started = st.status === 'live' || st.status === 'final';
+    document.querySelectorAll('[data-game="' + st.id + '"]').forEach(function (card) {
+      if (card.classList.contains('tk') || card.classList.contains('game-card')) card.classList.toggle('is-live', st.status === 'live');
+      card.querySelectorAll('[data-f="status"]').forEach(function (e) { setText(e, statusText(st)); });
+      if (!started) return;
+      card.querySelectorAll('[data-f="home"]').forEach(function (e) { if (setText(e, st.home.score) && animate) flash(e); });
+      card.querySelectorAll('[data-f="away"]').forEach(function (e) { if (setText(e, st.away.score) && animate) flash(e); });
+      card.querySelectorAll('[data-f="hsog"]').forEach(function (e) { setText(e, st.home.shots); });
+      card.querySelectorAll('[data-f="asog"]').forEach(function (e) { setText(e, st.away.shots); });
+    });
+  }
+  function tick() {
+    Object.keys(state).forEach(function (id) {
+      var st = state[id];
+      if (st.status !== 'live' || !st.clock.running) return;
+      document.querySelectorAll('[data-game="' + id + '"] [data-f="status"]').forEach(function (e) { setText(e, statusText(st)); });
+    });
+  }
+  setInterval(tick, 1000);
+
+  function toast(st) {
+    var lg = st.lastGoal;
+    if (!lg) return;
+    var el = document.createElement('a');
+    el.className = 'goal-toast';
+    el.href = (document.querySelector('[data-game-page]') ? location.pathname : '/games/' + st.id);
+    el.innerHTML = '<span class="gt-b">Goal!</span><span class="gt-t"><b>' + esc(lg.team) + '</b> · ' + esc(lg.scorer) + (lg.strength && lg.strength !== 'EV' ? ' (' + esc(lg.strength) + ')' : '') +
+      '<br><small>' + esc(st.away.abbr) + ' ' + st.away.score + ' – ' + st.home.score + ' ' + esc(st.home.abbr) + ' · ' + esc(lg.period) + '</small></span>';
+    document.body.appendChild(el);
+    setTimeout(function () { el.classList.add('show'); }, 20);
+    setTimeout(function () { el.classList.remove('show'); setTimeout(function () { el.remove(); }, 400); }, 6000);
+  }
+
+  var page = document.querySelector('[data-game-page]');
+  var refreshTimer = null;
+  function refreshFragment() {
+    if (!page) return;
+    clearTimeout(refreshTimer);
+    refreshTimer = setTimeout(function () {
+      fetch(page.dataset.fragmentUrl, { headers: { 'X-Requested-With': 'fetch' } })
+        .then(function (r) { return r.ok ? r.text() : null; })
+        .then(function (html) {
+          if (!html) return;
+          page.innerHTML = html;
+          initTabs(page);
+          initSort(page);
+          Object.keys(state).forEach(function (id) { render(state[id]); });
+        });
+    }, 350);
+  }
+
+  var ids = {};
+  document.querySelectorAll('[data-game]').forEach(function (e) { ids[e.dataset.game] = 1; });
+  var list = Object.keys(ids).slice(0, 100);
+  if (list.length && window.EventSource && window.fetch) {
+    var q = list.join(',');
+    fetch('/api/live/state?ids=' + q).then(function (r) { return r.json(); }).then(function (arr) {
+      arr.forEach(function (st) { st._rx = Date.now(); state[st.id] = st; render(st); });
+    }).catch(function () {});
+    var es = new EventSource('/api/live?games=' + q);
+    es.addEventListener('game', function (e) {
+      var st = JSON.parse(e.data);
+      st._rx = Date.now();
+      state[st.id] = st;
+      render(st, true);
+      if (st.event && st.event.kind === 'goal') toast(st);
+      if (page && String(st.id) === page.dataset.gamePage) refreshFragment();
+    });
+  }
+})();

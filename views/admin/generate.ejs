@@ -1,0 +1,60 @@
+<%- include('_head', { topActions: '<a class="btn" href="/admin/schedule">← Back to schedule</a>' }) %>
+<% const has = (arr, v) => (arr || []).map(String).includes(String(v)); const dayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']; %>
+<div class="notice small" style="margin-bottom:16px">Builds a balanced round-robin: every team plays every other team the chosen number of times, home and away alternate, nobody plays twice in a day, and games are spread across your game nights. Preview first — nothing is saved until you click <b>Create games</b>.</div>
+<form method="post" action="/admin/schedule/generate?season=<%= gseason ? gseason.id : '' %>">
+  <div class="grid g-2" style="align-items:start">
+    <div class="card"><div class="card-h"><h2>Season &amp; dates</h2></div><div class="card-b">
+      <div class="form-grid">
+        <label class="field"><span>Season</span><input type="text" value="<%= gseason ? gseason.name : '' %>" disabled></label>
+        <label class="field"><span>Game type</span><select name="game_type"><option value="regular">Regular season</option><option value="exhibition" <%= form.game_type === 'exhibition' ? 'selected' : '' %>>Exhibition</option></select></label>
+        <label class="field"><span>First game date</span><input type="date" name="start_date" value="<%= form.start_date || '' %>" required></label>
+        <label class="field"><span>Last possible date</span><input type="date" name="end_date" value="<%= form.end_date || '' %>"></label>
+        <label class="field"><span>Times each pair meets</span><input type="number" name="meetings" value="<%= form.meetings || 4 %>" min="1" max="12"></label>
+        <label class="field"><span>Random seed</span><input type="number" name="seed" value="<%= form.seed || '' %>" placeholder="auto"><small>Same seed = same schedule. Change it to shuffle.</small></label>
+        <label class="field full"><span>Skip dates (holidays, tournaments)</span><textarea name="skip" rows="2" placeholder="2026-12-24, 2026-12-25, 2026-12-31"><%= form.skip || '' %></textarea></label>
+      </div>
+    </div></div>
+    <div class="card"><div class="card-h"><h2>Game nights</h2></div><div class="card-b">
+      <% for (const d of [5, 6, 0, 1, 2, 3, 4]) { %>
+        <div style="display:grid;grid-template-columns:150px 1fr;gap:10px;align-items:center;margin-bottom:8px">
+          <label class="check"><input type="checkbox" name="days" value="<%= d %>" <%= has(form.days, d) ? 'checked' : '' %>> <%= dayNames[d] %></label>
+          <input class="input" type="time" name="t<%= d %>" value="<%= form['t' + d] || '19:30' %>" style="max-width:150px" aria-label="<%= dayNames[d] %> start time">
+        </div>
+      <% } %>
+    </div></div>
+  </div>
+  <div class="card" style="margin-top:18px"><div class="card-h"><h2>Teams</h2><span class="small muted">Uncheck teams that sit out</span></div><div class="card-b" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px">
+    <% for (const x of navTeams) { %><label class="check"><input type="checkbox" name="teams" value="<%= x.id %>" <%= has(form.teams, x.id) ? 'checked' : '' %>> <img src="<%= teamLogo(x) %>" alt="" width="22" height="22"> <%= x.city %> <%= x.name %></label><% } %>
+  </div></div>
+  <div class="form-actions" style="margin-top:16px">
+    <button class="btn btn-dark" name="preview" value="1">Preview schedule</button>
+    <% if (preview && !preview.error && preview.games.length) { %>
+      <label class="check"><input type="checkbox" name="replace" value="1"> Replace existing unplayed <%= form.game_type === 'exhibition' ? 'exhibition' : 'regular-season' %> games</label>
+      <button class="btn btn-primary" name="commit" value="1" data-confirm="Create <%= preview.games.length %> games in <%= gseason ? gseason.name : 'this season' %>?">✓ Create <%= preview.games.length %> games</button>
+    <% } %>
+  </div>
+</form>
+
+<% if (preview) { %>
+  <% if (preview.error) { %><div class="alert alert-err" style="margin-top:16px">⚠ <%= preview.error %></div><% } else { %>
+  <div class="stat-tiles" style="margin-top:18px">
+    <div class="tile"><b><%= preview.games.length %></b><span>Games</span></div>
+    <div class="tile"><b><%= preview.rounds %></b><span>Rounds</span></div>
+    <div class="tile"><b><%= preview.datesAvailable %></b><span>Game dates available</span></div>
+    <div class="tile <%= preview.unscheduled ? 'live' : '' %>"><b><%= preview.unscheduled %></b><span>Couldn't fit</span></div>
+  </div>
+  <% if (preview.unscheduled) { %><div class="alert alert-err">⚠ <%= preview.unscheduled %> games didn't fit before the end date. Add game nights, move the end date, or reduce meetings.</div><% } %>
+  <% const per = new Map(); for (const g of preview.games) { for (const [tid, k] of [[g.home_team_id, 'h'], [g.away_team_id, 'a']]) { const r = per.get(tid) || { h: 0, a: 0 }; r[k]++; per.set(tid, r); } } %>
+  <div class="grid g-2" style="align-items:start">
+    <div class="card"><div class="card-h"><h3>Preview</h3><span class="small muted">First 60 games</span></div><div class="tbl-wrap"><table class="tbl admin-tbl">
+      <thead><tr><th>Date</th><th>Time</th><th>Visitor</th><th>Home</th></tr></thead>
+      <tbody><% for (const g of preview.games.slice(0, 60)) { %><tr><td class="nowrap"><%= fmt.fmtDate(g.date, 'short') %></td><td class="small"><%= fmt.fmtTime(g.time) %></td><td><%= g.away ? g.away.abbr : '' %></td><td><%= g.home ? g.home.abbr : '' %></td></tr><% } %></tbody>
+    </table></div></div>
+    <div class="card"><div class="card-h"><h3>Balance check</h3></div><div class="tbl-wrap"><table class="tbl admin-tbl">
+      <thead><tr><th>Team</th><th>Home</th><th>Away</th><th>Total</th></tr></thead>
+      <tbody><% for (const x of navTeams) { const r = per.get(x.id); if (!r) continue; %><tr><td><span class="team-cell"><img src="<%= teamLogo(x) %>" alt=""><%= x.abbr %></span></td><td><%= r.h %></td><td><%= r.a %></td><td class="b"><%= r.h + r.a %></td></tr><% } %></tbody>
+    </table></div></div>
+  </div>
+  <% } %>
+<% } %>
+<%- include('_foot') %>

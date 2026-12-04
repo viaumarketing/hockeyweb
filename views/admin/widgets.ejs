@@ -1,0 +1,49 @@
+<%- include('_head') %>
+<% const ex = (t) => `<iframe src="${origin}${t}" style="width:100%;border:0;min-height:420px" loading="lazy" title="${s.league_short} widget"></iframe>`; const first = navTeams[0]; %>
+<div class="grid g-2" style="align-items:start">
+  <div class="stack">
+    <div class="card"><div class="card-h"><h2>🌐 Team websites</h2></div><div class="card-b stack">
+      <p style="margin:0">Every team automatically gets a full website — home page, schedule, roster, stats, standings, news and team info — branded in its colours and fed live from the league. Scores update live there too.</p>
+      <div class="tbl-wrap"><table class="tbl admin-tbl">
+        <thead><tr><th>Team</th><th>Website</th></tr></thead>
+        <tbody><% for (const t of navTeams) { %><tr><td><span class="team-cell"><img src="<%= teamLogo(t) %>" alt=""><%= t.abbr %></span></td><td class="small"><a href="/sites/<%= t.slug %>" target="_blank"><%= origin %>/sites/<%= t.slug %></a><% if (t.custom_domain) { %><br>↳ <a href="https://<%= t.custom_domain %>" target="_blank"><%= t.custom_domain %></a><% } %><% if (s.base_domain) { %><br>↳ <%= t.slug %>.<%= s.base_domain %><% } %></td></tr><% } %></tbody>
+      </table></div>
+      <details class="box"><summary>Use a team's own domain (e.g. www.stallionshockey.ca)</summary>
+        <ol class="small">
+          <li>In the team's DNS, create a <b>CNAME</b> record for <code>www</code> pointing to this server's hostname (<code><%= origin.replace(/^https?:\/\//, '') %></code>).</li>
+          <li>Add the domain to the hosting provider (e.g. Railway → Settings → Domains) so HTTPS is issued.</li>
+          <li>Enter it under <b>Teams → Edit → Custom domain</b>. That's it — the team site is served at the root of that domain and links back to the league site.</li>
+        </ol>
+      </details>
+      <details class="box"><summary>Subdomains for every team (e.g. stallions.myleague.ca)</summary>
+        <p class="small">Set <b>Base domain</b> in Settings, add a wildcard DNS record <code>*.myleague.ca</code> pointing here, and each team's slug or abbreviation works as a subdomain automatically.</p>
+      </details>
+    </div></div>
+    <div class="card"><div class="card-h"><h2>🔌 JSON API</h2></div><div class="card-b stack">
+      <p class="small" style="margin:0">Open, read-only, CORS-enabled — perfect for a team's existing website, an app or a scoreboard display. Add <code>?season=ID</code> to most endpoints.</p>
+      <div class="code"><% for (const e of ['/api/v1/league', '/api/v1/teams', '/api/v1/teams/' + (first ? first.slug : ':slug'), '/api/v1/standings', '/api/v1/schedule?team=' + (first ? first.slug : ':slug') + '&from=2026-01-01', '/api/v1/scoreboard?date=' + today, '/api/v1/games/:id', '/api/v1/stats/skaters?team=' + (first ? first.slug : ':slug'), '/api/v1/stats/goalies', '/api/v1/stats/teams', '/api/v1/players/:id', '/api/v1/news?team=' + (first ? first.slug : ':slug')]) { %><a href="<%= e.includes(':id') ? '#' : e %>" target="_blank"><%= origin %><%= e %></a><br><% } %></div>
+      <p class="small" style="margin:0"><b>Live scores:</b> <code>new EventSource('<%= origin %>/api/live?games=12,13')</code> streams a <code>game</code> event every time a goal, shot, penalty or clock change happens.</p>
+      <p class="small" style="margin:0"><b>Calendars:</b> fans can subscribe to <code><%= origin %>/schedule.ics</code> or <code><%= origin %>/teams/<%= first ? first.slug : ':slug' %>/schedule.ics</code> in Google/Apple/Outlook calendars.</p>
+    </div></div>
+  </div>
+  <div class="stack">
+    <div class="card"><div class="card-h"><h2>🧩 Embeddable widgets</h2></div><div class="card-b stack">
+      <p class="small" style="margin:0">Paste these into any website (WordPress, Wix, Squarespace, a team's existing site). They update live.</p>
+      <% const widgets = [
+        ['Live scoreboard', '/embed/scoreboard' + (first ? '?team=' + first.slug : '')],
+        ['Standings (division)', '/embed/standings?compact=1' + (first ? '&team=' + first.slug : '')],
+        ['Upcoming games', '/embed/schedule' + (first ? '?team=' + first.slug : '') + '&limit=6'],
+        ['League leaders', '/embed/leaders'],
+        ['Latest news', '/embed/news?limit=5'],
+      ]; %>
+      <% for (const [name, url] of widgets) { %>
+        <div>
+          <div style="display:flex;justify-content:space-between;align-items:center"><b><%= name %></b><a class="small" href="<%= url %>" target="_blank">Preview ↗</a></div>
+          <textarea class="input code" rows="3" readonly onclick="this.select()" style="font-size:12px;width:100%"><%= ex(url) %></textarea>
+        </div>
+      <% } %>
+      <p class="small muted" style="margin:0">Options: <code>team=slug</code> (highlight/filter a team), <code>division=Name</code>, <code>view=league</code>, <code>limit=N</code>, <code>compact=1</code>.</p>
+    </div></div>
+  </div>
+</div>
+<%- include('_foot') %>

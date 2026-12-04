@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title><%= title %> · Admin · <%= s.league_short %></title>
+<link rel="icon" href="<%= leagueLogo %>">
+<%- include('../partials/fonts') %>
+<link rel="stylesheet" href="/static/css/site.css">
+<link rel="stylesheet" href="/static/css/admin.css">
+<%- include('../partials/brandvars') %>
+</head>
+<body class="admin">
+<div class="adm">
+  <aside class="adm-side" data-adm-side>
+    <a class="brand" href="/admin"><img src="<%= leagueLogo %>" alt=""><span><span class="brand-name"><%= s.league_short %> Admin</span><span class="brand-tag"><%= u.role === 'team' && myTeam ? myTeam.city + ' ' + myTeam.name : u.role === 'scorekeeper' ? 'Scorekeeper' : 'League office' %></span></span></a>
+    <% const _on = (p) => path === p || (p !== '/admin' && path.startsWith(p)) ? 'on' : ''; const _p = path.replace(/\/$/, '') || '/admin'; %>
+    <ul class="adm-nav">
+      <li><a class="<%= _p === '/admin' ? 'on' : '' %>" href="/admin"><span class="ic">🏠</span>Dashboard</a></li>
+      <li><a class="<%= _p.startsWith('/admin/schedule') || _p.startsWith('/admin/games') ? 'on' : '' %>" href="/admin/schedule"><span class="ic">📅</span>Schedule &amp; Results</a></li>
+      <% if (isAdmin) { %>
+        <li><a class="<%= _p.startsWith('/admin/teams') ? 'on' : '' %>" href="/admin/teams"><span class="ic">🛡</span>Teams &amp; Rosters</a></li>
+      <% } else if (u.role === 'team' && myTeam) { %>
+        <li><a class="<%= _p === '/admin/teams/' + myTeam.id ? 'on' : '' %>" href="/admin/teams/<%= myTeam.id %>"><span class="ic">🛡</span>Team Profile &amp; Website</a></li>
+        <li><a class="<%= _p.startsWith('/admin/teams/' + myTeam.id + '/roster') ? 'on' : '' %>" href="/admin/teams/<%= myTeam.id %>/roster"><span class="ic">👥</span>Roster</a></li>
+      <% } %>
+      <% if (u.role !== 'scorekeeper') { %>
+        <li><a class="<%= _p.startsWith('/admin/players') ? 'on' : '' %>" href="/admin/players"><span class="ic">🏒</span>Players</a></li>
+        <li><a class="<%= _p.startsWith('/admin/news') ? 'on' : '' %>" href="/admin/news"><span class="ic">📰</span>News</a></li>
+        <li><a class="<%= _p.startsWith('/admin/sponsors') ? 'on' : '' %>" href="/admin/sponsors"><span class="ic">🤝</span>Sponsors</a></li>
+      <% } %>
+      <% if (isAdmin) { %>
+        <li class="hd">League</li>
+        <li><a class="<%= _p.startsWith('/admin/league') ? 'on' : '' %>" href="/admin/league"><span class="ic">🗂</span>Seasons &amp; Divisions</a></li>
+        <li><a class="<%= _p.startsWith('/admin/settings') ? 'on' : '' %>" href="/admin/settings"><span class="ic">⚙️</span>Settings &amp; Branding</a></li>
+        <li><a class="<%= _p.startsWith('/admin/users') ? 'on' : '' %>" href="/admin/users"><span class="ic">🔑</span>Users &amp; Access</a></li>
+      <% } %>
+      <li class="hd">Share</li>
+      <li><a class="<%= _p.startsWith('/admin/widgets') ? 'on' : '' %>" href="/admin/widgets"><span class="ic">🧩</span>Widgets &amp; API</a></li>
+      <li><a href="/" target="_blank"><span class="ic">↗</span>View league site</a></li>
+      <% if (myTeam) { %><li><a href="/sites/<%= myTeam.slug %>" target="_blank"><span class="ic">↗</span>View team website</a></li><% } %>
+    </ul>
+    <div class="adm-user">
+      <b><%= u.name || u.email %></b><span class="small"><%= u.email %></span><br>
+      <a href="/admin/account" style="color:#93c5fd">My account</a> ·
+      <form class="inline-form" method="post" action="/logout"><button>Sign out</button></form>
+    </div>
+  </aside>
+  <main class="adm-main">
+    <div class="adm-top">
+      <div>
+        <button class="btn btn-sm adm-menu-btn" data-adm-toggle>☰ Menu</button>
+        <h1><%= title %></h1>
+      </div>
+      <% if (locals.topActions) { %><div class="form-actions" style="margin:0"><%- topActions %></div><% } %>
+    </div>
+    <% if (msg) { %><div class="alert alert-ok">✓ <%= msg %></div><% } %>
+    <% if (err) { %><div class="alert alert-err">⚠ <%= err %></div><% } %>

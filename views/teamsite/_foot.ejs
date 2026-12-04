@@ -1,0 +1,31 @@
+<% const T = siteTeam; const _sp = locals.teamSponsors || []; %>
+<% if (_sp.length) { %>
+<section style="background:#fff;border-top:1px solid var(--line);padding:28px 0"><div class="container">
+  <div class="section-title"><h2>Thank you to our partners</h2></div>
+  <div class="sponsors"><% for (const sp of _sp) { %><a class="sponsor" href="<%= sp.url || '#' %>" target="_blank" rel="noopener sponsored"><% if (fmt.safeUrl(sp.logo_url)) { %><img src="<%= sp.logo_url %>" alt="<%= sp.name %>"><% } else { %><span><%= sp.name %><small><%= sp.tier || '' %></small></span><% } %></a><% } %></div>
+</div></section>
+<% } %>
+<footer class="foot" style="border-top:6px solid var(--ts)">
+  <div class="container">
+    <div class="foot-grid">
+      <div>
+        <a class="ts-brand" href="<%= base %>/" style="color:#fff"><img src="<%= teamLogo(T) %>" alt="" style="width:52px;height:52px"><span><span class="city"><%= T.city %></span><span class="nick" style="font-size:24px"><%= T.name %></span></span></a>
+        <p style="margin-top:14px">Official website of the <%= T.city %> <%= T.name %>.</p>
+        <div class="social">
+          <% if (T.facebook) { %><a href="<%= T.facebook %>" target="_blank" rel="noopener" aria-label="Facebook">f</a><% } %>
+          <% if (T.instagram) { %><a href="<%= T.instagram %>" target="_blank" rel="noopener" aria-label="Instagram">ig</a><% } %>
+          <% if (T.twitter) { %><a href="<%= T.twitter %>" target="_blank" rel="noopener" aria-label="X">x</a><% } %>
+          <% if (T.youtube) { %><a href="<%= T.youtube %>" target="_blank" rel="noopener" aria-label="YouTube">▶</a><% } %>
+        </div>
+      </div>
+      <div><h4>Team</h4><ul><li><a href="<%= base %>/schedule">Schedule</a></li><li><a href="<%= base %>/roster">Roster</a></li><li><a href="<%= base %>/stats">Stats</a></li><li><a href="<%= base %>/news">News</a></li><li><a href="<%= base %>/about">Arena &amp; Tickets</a></li><li><a href="<%= LG %>/teams/<%= T.slug %>/schedule.ics">Add schedule to calendar</a></li></ul></div>
+      <div><h4>Home Arena</h4><p><%= T.arena || '' %><br><span class="small"><%= T.arena_address || '' %></span></p><% if (T.email) { %><p><a href="mailto:<%= T.email %>"><%= T.email %></a><% if (T.phone) { %><br><%= T.phone %><% } %></p><% } %></div>
+      <div><h4>League</h4><a href="<%= LG %>/" style="display:flex;align-items:center;gap:10px"><img src="<%= leagueLogo %>" alt="" style="width:44px;height:44px"><span><%= s.league_name %></span></a>
+        <ul style="margin-top:10px"><li><a href="<%= LG %>/scores">League scores</a></li><li><a href="<%= LG %>/standings">League standings</a></li><li><a href="<%= LG %>/stats">League stats</a></li></ul></div>
+    </div>
+    <div class="foot-bottom"><span>© <%= new Date().getFullYear() %> <%= T.city %> <%= T.name %>. A member club of the <%= s.league_name %>.</span><span><% if (user) { %><a href="/admin">Admin dashboard</a><% } else { %><a href="/login">Team login</a><% } %></span></div>
+  </div>
+</footer>
+<script src="/static/js/site.js" defer></script>
+</body>
+</html>

@@ -1,0 +1,30 @@
+<%- include('../partials/head') %>
+<section class="page-head"><div class="container"><div class="eyebrow"><%= navTeams.length %> member clubs</div><h1>Teams</h1></div></section>
+<main id="main" class="page"><div class="container stack">
+  <% for (const grp of groups) { %>
+  <section>
+    <div class="section-title"><h2><%= grp.name %></h2></div>
+    <div class="grid g-3">
+      <% for (const r of grp.teams) { const t = r.team; %>
+      <div class="card" style="border-top:5px solid <%= fmt.safeColor(t.primary_color) %>">
+        <div class="card-b" style="display:grid;grid-template-columns:84px 1fr;gap:16px;align-items:center">
+          <img src="<%= teamLogo(t) %>" alt="" style="width:84px;height:84px;object-fit:contain">
+          <div>
+            <div class="small muted" style="text-transform:uppercase;letter-spacing:.1em;font-weight:700"><%= t.city %></div>
+            <h3 style="margin:0;font-size:24px;text-transform:uppercase"><%= t.name %></h3>
+            <div class="small muted"><%= r.w %>-<%= r.l %>-<%= r.otl %>-<%= r.sol %> · <b style="color:var(--ink)"><%= r.pts %> pts</b> · <%= t.arena || '' %></div>
+          </div>
+        </div>
+        <div class="gc-foot" style="justify-content:flex-start;gap:16px">
+          <a href="/teams/<%= t.slug %>">Team page</a>
+          <a href="<%= t.custom_domain ? 'https://' + t.custom_domain : '/sites/' + t.slug %>">Website ↗</a>
+          <a href="/schedule?team=<%= t.slug %>">Schedule</a>
+          <a href="/teams/<%= t.slug %>#roster">Roster</a>
+        </div>
+      </div>
+      <% } %>
+    </div>
+  </section>
+  <% } %>
+</div></main>
+<%- include('../partials/foot') %>

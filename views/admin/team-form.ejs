@@ -1,0 +1,65 @@
+<%- include('_head', { topActions: t.id ? `<a class="btn" href="/admin/teams/${t.id}/roster">👥 Roster</a> <a class="btn" href="/sites/${t.slug}" target="_blank">🌐 View website</a> <a class="btn" href="/teams/${t.slug}" target="_blank">League page ↗</a>` : '' }) %>
+<form method="post" action="<%= t.id ? '/admin/teams/' + t.id : '/admin/teams' %>" enctype="multipart/form-data">
+  <div class="card" style="margin-bottom:18px"><div class="card-h"><h2>Identity</h2></div><div class="card-b">
+    <div class="form-grid">
+      <label class="field"><span>City / location</span><input type="text" name="city" value="<%= t.city || '' %>" required></label>
+      <label class="field"><span>Team name</span><input type="text" name="name" value="<%= t.name || '' %>" required></label>
+      <label class="field"><span>Abbreviation</span><input type="text" name="abbr" value="<%= t.abbr || '' %>" maxlength="5" required></label>
+      <% if (isAdmin) { %>
+      <label class="field"><span>Division</span><select name="division_id"><option value="">—</option><% for (const d of divisions) { %><option value="<%= d.id %>" <%= t.division_id === d.id ? 'selected' : '' %>><%= d.name %></option><% } %></select></label>
+      <label class="field"><span>URL slug</span><input type="text" name="slug" value="<%= t.slug || '' %>" placeholder="auto"></label>
+      <label class="check" style="align-self:end"><input type="checkbox" name="active" value="1" <%= t.active ? 'checked' : '' %>> Active this season</label>
+      <% } %>
+      <label class="field"><span>Primary colour</span><input type="color" name="primary_color" value="<%= t.primary_color %>"></label>
+      <label class="field"><span>Secondary colour</span><input type="color" name="secondary_color" value="<%= t.secondary_color %>"></label>
+      <div class="field"><span>Logo</span>
+        <div style="display:flex;gap:10px;align-items:center"><% if (t.id) { %><img class="logo-prev" src="<%= teamLogo(t) %>" alt=""><% } %><input type="file" name="logo_url" accept="image/png,image/jpeg,image/webp,image/gif"></div>
+        <input type="text" name="logo_url" value="<%= t.logo_url || '' %>" placeholder="…or image URL">
+        <% if (t.logo_url) { %><label class="check"><input type="checkbox" name="logo_url_clear" value="1"> Use generated logo</label><% } %>
+      </div>
+      <label class="field"><span>Founded</span><input type="text" name="founded" value="<%= t.founded || '' %>"></label>
+    </div>
+  </div></div>
+  <div class="card" style="margin-bottom:18px"><div class="card-h"><h2>Team Website Content</h2><% if (t.id) { %><a class="more" href="/sites/<%= t.slug %>" target="_blank">Preview site ↗</a><% } %></div><div class="card-b">
+    <div class="form-grid">
+      <label class="field full"><span>About the team</span><textarea name="about" rows="6"><%= t.about || '' %></textarea><small>Shown on the team website's Team Info page. Supports simple Markdown.</small></label>
+      <label class="field"><span>Home arena</span><input type="text" name="arena" value="<%= t.arena || '' %>"></label>
+      <label class="field full"><span>Arena address</span><input type="text" name="arena_address" value="<%= t.arena_address || '' %>"></label>
+      <label class="field full"><span>Ticket information</span><input type="text" name="tickets_info" value="<%= t.tickets_info || '' %>" placeholder="Adults $12 · Students $8 · Kids free"></label>
+      <label class="field"><span>Online tickets URL</span><input type="url" name="tickets_url" value="<%= t.tickets_url || '' %>"></label>
+      <label class="field"><span>Email</span><input type="email" name="email" value="<%= t.email || '' %>"></label>
+      <label class="field"><span>Phone</span><input type="text" name="phone" value="<%= t.phone || '' %>"></label>
+      <label class="field"><span>Facebook</span><input type="url" name="facebook" value="<%= t.facebook || '' %>"></label>
+      <label class="field"><span>Instagram</span><input type="url" name="instagram" value="<%= t.instagram || '' %>"></label>
+      <label class="field"><span>X / Twitter</span><input type="url" name="twitter" value="<%= t.twitter || '' %>"></label>
+      <label class="field"><span>YouTube</span><input type="url" name="youtube" value="<%= t.youtube || '' %>"></label>
+      <% if (isAdmin) { %>
+      <label class="field"><span>Custom domain</span><input type="text" name="custom_domain" value="<%= t.custom_domain || '' %>" placeholder="www.stallionshockey.ca"><small>Point the domain's DNS at this server and the team website is served there automatically.</small></label>
+      <% } %>
+      <label class="field"><span>Existing external website</span><input type="url" name="website" value="<%= t.website || '' %>"></label>
+    </div>
+  </div></div>
+  <div class="form-actions">
+    <button class="btn btn-primary"><%= t.id ? 'Save team' : 'Create team' %></button>
+    <% if (t.id && isAdmin) { %><button class="btn btn-danger" name="action" value="delete" data-confirm="Delete this team? Only possible if it has no games.">Delete team</button><% } %>
+  </div>
+</form>
+
+<% if (t.id) { %>
+<div class="card" id="staff" style="margin-top:22px">
+  <div class="card-h"><h2>Staff</h2></div>
+  <div class="tbl-wrap"><table class="tbl admin-tbl">
+    <thead><tr><th>Name</th><th>Role</th><th>Email</th><th></th></tr></thead>
+    <tbody>
+      <% for (const m of staff) { %><tr><td><%= m.name %></td><td><%= m.role %></td><td><%= m.email || '' %></td><td style="text-align:right"><form class="inline-form" method="post" action="/admin/staff/<%= m.id %>/delete"><button class="btn btn-sm btn-danger" data-confirm="Remove <%= m.name %>?">Remove</button></form></td></tr><% } %>
+    </tbody>
+  </table></div>
+  <div class="card-b">
+    <form method="post" action="/admin/teams/<%= t.id %>/staff" style="display:grid;grid-template-columns:1fr 1fr 1fr 70px auto;gap:8px">
+      <input class="input" name="name" placeholder="Name" required><input class="input" name="role" placeholder="Role (e.g. Head Coach)" required list="roles"><input class="input" name="email" placeholder="Email (optional)"><input class="input" type="number" name="sort_order" value="<%= staff.length %>" aria-label="Order"><button class="btn btn-sm btn-primary">Add</button>
+      <datalist id="roles"><option>General Manager</option><option>Head Coach</option><option>Associate Coach</option><option>Assistant Coach</option><option>Goaltending Coach</option><option>Athletic Therapist</option><option>Equipment Manager</option><option>President</option><option>Director of Scouting</option></datalist>
+    </form>
+  </div>
+</div>
+<% } %>
+<%- include('_foot') %>

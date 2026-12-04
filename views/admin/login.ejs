@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex">
+<title>Sign in · <%= s.league_name %></title>
+<%- include('../partials/fonts') %>
+<link rel="stylesheet" href="/static/css/site.css"><link rel="stylesheet" href="/static/css/admin.css">
+<%- include('../partials/brandvars') %>
+</head>
+<body>
+<div class="login-wrap">
+  <form class="login-card" method="post" action="/login">
+    <a class="brand" href="/"><img src="<%= leagueLogo %>" alt=""><span class="brand-name"><%= s.league_name %></span></a>
+    <h2 style="text-align:center;margin-bottom:6px">Sign in</h2>
+    <p class="muted small" style="text-align:center">League office, team managers and scorekeepers.</p>
+    <% if (error) { %><div class="alert alert-err"><%= error %></div><% } %>
+    <input type="hidden" name="next" value="<%= next %>">
+    <div class="field" style="margin-bottom:12px"><span>Email</span><input type="email" name="email" required autocomplete="username" autofocus></div>
+    <div class="field" style="margin-bottom:18px"><span>Password</span><input type="password" name="password" required autocomplete="current-password"></div>
+    <button class="btn btn-primary" style="width:100%;padding:13px">Sign in</button>
+    <p class="small muted" style="text-align:center;margin-top:16px"><a href="/">← Back to <%= s.league_short %> website</a></p>
+  </form>
+</div>
+</body>
+</html>

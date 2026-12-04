@@ -1,0 +1,115 @@
+<%- include('../partials/head') %>
+<main id="main" class="page">
+<div class="container">
+
+  <section class="hero">
+    <% if (featured) { %>
+    <article class="hero-main">
+      <%- include('../partials/art', { artTeam: featured.team, artCls: 'art', artImg: featured.image_url }) %>
+      <a class="cover" href="/news/<%= featured.slug %>" aria-label="<%= featured.title %>"></a>
+      <div class="txt">
+        <span class="badge badge-accent"><%= featured.team ? featured.team.name : 'Top Story' %></span>
+        <h2><%= featured.title %></h2>
+        <% if (featured.summary) { %><p><%= featured.summary %></p><% } %>
+        <span class="small" style="color:#cbd5e1"><%= fmt.fmtDate(featured.published_at.slice(0, 10), 'long') %></span>
+      </div>
+    </article>
+    <% } else { %>
+    <article class="hero-main"><%- include('../partials/art', { artTeam: null, artCls: 'art', artImg: '' }) %><div class="txt"><span class="badge badge-accent">Welcome</span><h2><%= s.league_name %></h2><p><%= s.tagline %></p></div></article>
+    <% } %>
+    <aside class="card hero-side">
+      <div class="card-h"><h2>Headlines</h2><a class="more" href="/news">All news →</a></div>
+      <ul class="headlines">
+        <% for (const n of news.slice(0, 5)) { const _c = n.team ? n.team : null; %>
+        <li><a href="/news/<%= n.slug %>">
+          <span class="thumb" style="background:<%= _c ? fmt.safeColor(_c.primary_color) : fmt.safeColor(s.primary_color) %>"><img src="<%= _c ? teamLogo(_c) : leagueLogo %>" alt=""></span>
+          <span><h4><%= n.title %></h4><span class="meta"><%= n.team ? n.team.city + ' ' + n.team.name : 'League' %> · <%= fmt.fmtDate(n.published_at.slice(0, 10), 'day') %></span></span>
+        </a></li>
+        <% } %>
+        <% if (!news.length) { %><li class="empty">No news yet.</li><% } %>
+      </ul>
+    </aside>
+  </section>
+
+  <% const liveNow = todays.filter(g => g.status === 'live'); %>
+  <% if (liveNow.length) { %>
+  <section style="margin-bottom:28px">
+    <div class="section-title"><h2><span class="live-dot" style="margin-right:2px"></span> Live Now</h2><a class="small" href="/scores">Full scoreboard →</a></div>
+    <div class="games-grid"><% for (const g of liveNow) { %><%- include('../partials/game-card', { g }) %><% } %></div>
+  </section>
+  <% } %>
+
+  <div class="layout">
+    <div class="stack">
+      <% const tonight = todays.filter(g => g.status !== 'live'); %>
+      <% if (tonight.length) { %>
+      <section>
+        <div class="section-title"><h2>Today's Games</h2><a class="small" href="/scores?date=<%= today %>">Scoreboard →</a></div>
+        <div class="games-grid"><% for (const g of tonight) { %><%- include('../partials/game-card', { g }) %><% } %></div>
+      </section>
+      <% } %>
+      <% if (recent.length) { %>
+      <section>
+        <div class="section-title"><h2>Latest Results</h2><a class="small" href="/scores?date=<%= recentDate %>"><%= fmt.fmtDate(recentDate, 'medium') %> →</a></div>
+        <div class="games-grid"><% for (const g of recent) { %><%- include('../partials/game-card', { g }) %><% } %></div>
+      </section>
+      <% } %>
+
+      <section>
+        <div class="section-title"><h2>League Leaders</h2><a class="small" href="/stats">All stats →</a></div>
+        <div class="leaders-grid">
+          <%- include('../partials/leader-card', { cat: 'Points', rows: leaders.points, val: r => r.pts }) %>
+          <%- include('../partials/leader-card', { cat: 'Goals', rows: leaders.goals, val: r => r.g }) %>
+          <%- include('../partials/leader-card', { cat: 'Assists', rows: leaders.assists, val: r => r.a }) %>
+          <%- include('../partials/leader-card', { cat: 'Goals Against Avg', rows: leaders.gaa, val: r => fmt.num(r.gaa) }) %>
+          <%- include('../partials/leader-card', { cat: 'Save Percentage', rows: leaders.svp, val: r => fmt.pct(r.svp) }) %>
+          <%- include('../partials/leader-card', { cat: 'Goalie Wins', rows: leaders.wins, val: r => r.w }) %>
+        </div>
+      </section>
+
+      <section>
+        <div class="section-title"><h2>Around the League</h2><a class="small" href="/news">More news →</a></div>
+        <div class="news-grid"><% for (const n of news.slice(0, 6)) { %><%- include('../partials/news-card', { n }) %><% } %></div>
+      </section>
+    </div>
+
+    <aside class="stack">
+      <div class="card">
+        <div class="card-h"><h2>Standings</h2><a class="more" href="/standings">Full →</a></div>
+        <% if (standings.byDivision.length > 1) { %>
+        <div class="tabs" role="tablist" data-tabs>
+          <% standings.byDivision.forEach((d, i) => { %><button role="tab" aria-selected="<%= i === 0 %>" data-tab="div<%= i %>"><%= d.name.replace(/ Division$/, '') %></button><% }) %>
+        </div>
+        <% } %>
+        <% standings.byDivision.forEach((d, i) => { %>
+        <div role="tabpanel" data-panel="div<%= i %>" <%= i ? 'hidden' : '' %>><%- include('../partials/standings-table', { rows: d.rows, sd: standings, compact: true }) %></div>
+        <% }) %>
+      </div>
+
+      <div class="card">
+        <div class="card-h"><h2>Upcoming</h2><a class="more" href="/schedule">Schedule →</a></div>
+        <ul class="mini-games"><% for (const g of upcoming) { %><%- include('../partials/mini-game', { g }) %><% } %></ul>
+        <% if (!upcoming.length) { %><div class="empty">No upcoming games scheduled.</div><% } %>
+      </div>
+
+      <div class="card">
+        <div class="card-h"><h2>Never miss a game</h2></div>
+        <div class="card-b">
+          <p class="muted small">Add the full league schedule — or just your team — to Google, Apple or Outlook calendar. Updates automatically.</p>
+          <a class="btn btn-dark" href="/schedule.ics">📅 Subscribe to league calendar</a>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <% if (sponsors.length) { %>
+  <section style="margin-top:34px">
+    <div class="section-title"><h2>Our Partners</h2></div>
+    <div class="sponsors">
+      <% for (const sp of sponsors) { %><a class="sponsor" href="<%= sp.url || '#' %>" target="_blank" rel="noopener sponsored"><% if (fmt.safeUrl(sp.logo_url)) { %><img src="<%= sp.logo_url %>" alt="<%= sp.name %>"><% } else { %><span><%= sp.name %><small><%= sp.tier || '' %></small></span><% } %></a><% } %>
+    </div>
+  </section>
+  <% } %>
+</div>
+</main>
+<%- include('../partials/foot') %>

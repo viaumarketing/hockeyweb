@@ -1,0 +1,67 @@
+<%- include('_head', { topActions: `<a class="btn" href="/admin/teams/${t.id}">Team profile</a> <a class="btn" href="/sites/${t.slug}/roster" target="_blank">View on website ↗</a>` }) %>
+<div class="page-tools" style="margin-bottom:14px">
+  <form method="get"><label class="small muted">Season <select class="select" name="season" data-autosubmit><% for (const x of seasons) { %><option value="<%= x.id %>" <%= rseason && x.id === rseason.id ? 'selected' : '' %>><%= x.name %></option><% } %></select></label></form>
+  <span class="small muted"><%= roster.filter(r => r.status !== 'released').length %> active · <%= roster.length %> total</span>
+</div>
+<% if (!rseason) { %><div class="notice">Create a season first (Seasons &amp; Divisions).</div><% } else { %>
+<div class="card" style="margin-bottom:18px">
+  <div class="tbl-wrap"><table class="tbl admin-tbl">
+    <thead><tr><th>#</th><th>Player</th><th>Pos</th><th>Born</th><th>Hometown</th><th>Status</th><th>Letter</th><th></th></tr></thead>
+    <tbody>
+    <% for (const r of roster) { const fid = 'r' + r.roster_id; %>
+      <tr<%- r.status === 'released' ? ' style="opacity:.5"' : '' %>>
+        <td><input class="input" form="<%= fid %>" name="number" value="<%= r.number || '' %>" style="width:58px" aria-label="Number"></td>
+        <td><a class="b" href="/admin/players/<%= r.id %>"><%= r.last_name %>, <%= r.first_name %></a></td>
+        <td><%= r.position %></td>
+        <td class="small nowrap"><%= r.birthdate ? fmt.fmtDate(r.birthdate, 'medium') : '' %></td>
+        <td class="small"><%= r.hometown || '' %></td>
+        <td><select class="select" form="<%= fid %>" name="status"><% for (const x of ['active', 'injured', 'suspended', 'AP', 'released']) { %><option value="<%= x %>" <%= r.status === x ? 'selected' : '' %>><%= x === 'AP' ? 'Affiliate (AP)' : x[0].toUpperCase() + x.slice(1) %></option><% } %></select></td>
+        <td><select class="select" form="<%= fid %>" name="letter"><option value="">—</option><option <%= r.letter === 'C' ? 'selected' : '' %>>C</option><option <%= r.letter === 'A' ? 'selected' : '' %>>A</option></select></td>
+        <td class="nowrap" style="text-align:right">
+          <form id="<%= fid %>" class="inline-form" method="post" action="/admin/roster/<%= r.roster_id %>">
+            <button class="btn btn-sm">Save</button>
+            <button class="btn btn-sm btn-danger" name="action" value="delete" data-confirm="Remove <%= r.first_name %> <%= r.last_name %> from this roster?">✕</button>
+          </form>
+          <% if (isAdmin) { %>
+          <details style="display:inline-block;position:relative"><summary class="btn btn-sm">Move</summary>
+            <form method="post" action="/admin/roster/<%= r.roster_id %>" style="position:absolute;right:0;z-index:5;background:#fff;border:1px solid var(--line);border-radius:10px;padding:10px;box-shadow:var(--shadow-lg);display:flex;gap:6px">
+              <input type="hidden" name="action" value="move">
+              <select class="select" name="to_team"><% for (const x of navTeams) { if (x.id !== t.id) { %><option value="<%= x.id %>"><%= x.city %> <%= x.name %></option><% } } %></select>
+              <button class="btn btn-sm btn-primary">Move</button>
+            </form>
+          </details>
+          <% } %>
+        </td>
+      </tr>
+    <% } %>
+    <% if (!roster.length) { %><tr><td colspan="8" class="empty">No players on this roster yet.</td></tr><% } %>
+    </tbody>
+  </table></div>
+</div>
+<div class="grid g-2" style="align-items:start">
+  <div class="card"><div class="card-h"><h2>Add a player</h2></div><div class="card-b">
+    <form method="post" action="/admin/teams/<%= t.id %>/roster?season=<%= rseason.id %>" class="form-grid">
+      <label class="field"><span>First name</span><input type="text" name="first_name" required></label>
+      <label class="field"><span>Last name</span><input type="text" name="last_name" required></label>
+      <label class="field"><span>Number</span><input type="text" name="number" maxlength="3"></label>
+      <label class="field"><span>Position</span><select name="position"><% for (const p of ['C', 'LW', 'RW', 'F', 'D', 'G']) { %><option><%= p %></option><% } %></select></label>
+      <label class="field"><span>Shoots / catches</span><select name="shoots"><option value="">—</option><option>L</option><option>R</option></select></label>
+      <label class="field"><span>Birthdate</span><input type="date" name="birthdate"></label>
+      <label class="field"><span>Hometown</span><input type="text" name="hometown"></label>
+      <label class="field"><span>Height</span><input type="text" name="height" placeholder="6'1&quot;"></label>
+      <label class="field"><span>Weight (lbs)</span><input type="number" name="weight"></label>
+      <label class="field"><span>Status</span><select name="status"><option value="active">Active</option><option value="AP">Affiliate (AP)</option><option value="injured">Injured</option></select></label>
+      <div class="full"><button class="btn btn-primary">Add to roster</button></div>
+    </form>
+  </div></div>
+  <div class="card"><div class="card-h"><h2>Import from CSV</h2></div><div class="card-b">
+    <form method="post" action="/admin/teams/<%= t.id %>/roster/import?season=<%= rseason.id %>" enctype="multipart/form-data" class="stack">
+      <p class="small muted" style="margin:0">Columns (header row required): <code>number, first_name, last_name, position, shoots, birthdate, hometown, height, weight</code>. Existing players are updated, new ones are created.</p>
+      <label class="field"><span>CSV file</span><input type="file" name="file" accept=".csv,text/csv"></label>
+      <label class="field"><span>…or paste CSV</span><textarea name="csv" rows="5" placeholder="number,first_name,last_name,position,shoots,birthdate,hometown&#10;9,Alex,Morin,C,L,2006-03-14,Ottawa ON"></textarea></label>
+      <div><button class="btn btn-dark">Import players</button></div>
+    </form>
+  </div></div>
+</div>
+<% } %>
+<%- include('_foot') %>

@@ -1,0 +1,412 @@
+'use strict';
+const express = require('express');
+const { all, get } = require('../db');
+const st = require('../lib/stats');
+const fmt = require('../lib/format');
+const { teamLogoSvg, leagueLogoSvg } = require('../lib/logo');
+const { buildCalendar } = require('../lib/ics');
+const csv = require('../lib/csv');
+const { getSettings } = require('../lib/settings');
+
+const router = express.Router();
+
+// ---------- shared helpers (also used by team sites) ----------
+function notFound(msg = 'Not found') { const e = new Error(msg); e.status = 404; return e; }
+
+function newsList({ teamId, leagueOnly, limit = 12, offset = 0 } = {}) {
+  const where = ['n.published = 1'];
+  const p = [];
+  if (teamId) { where.push('n.team_id = ?'); p.push(teamId); }
+  if (leagueOnly) where.push('n.team_id IS NULL');
+  return all(`SELECT n.*, t.slug AS team_slug, t.city AS team_city, t.name AS team_name, t.primary_color, t.secondary_color, t.abbr AS team_abbr, t.logo_url AS team_logo_url
+    FROM news n LEFT JOIN teams t ON t.id = n.team_id WHERE ${where.join(' AND ')}
+    ORDER BY n.published_at DESC, n.id DESC LIMIT ? OFFSET ?`, ...p, limit, offset)
+    .map(n => ({ ...n, team: n.team_id ? { id: n.team_id, slug: n.team_slug, city: n.team_city, name: n.team_name, abbr: n.team_abbr, primary_color: n.primary_color, secondary_color: n.secondary_color, logo_url: n.team_logo_url } : null }));
+}
+
+function tickerGames(seasonId, today) {
+  if (!seasonId) return [];
+  const near = all(`SELECT * FROM games WHERE season_id = ? AND date BETWEEN ? AND ? ORDER BY date, time, id`, seasonId, fmt.addDays(today, -1), fmt.addDays(today, 1));
+  let rows = near;
+  if (near.length < 6) {
+    const past = all(`SELECT * FROM games WHERE season_id = ? AND date < ? AND status = 'final' ORDER BY date DESC, time DESC LIMIT 6`, seasonId, today);
+    const fut = all(`SELECT * FROM games WHERE season_id = ? AND date > ? ORDER BY date, time LIMIT 6`, seasonId, today);
+    const m = new Map();
+    for (const g of [...past, ...near, ...fut]) m.set(g.id, g);
+    rows = [...m.values()].sort((a, b) => (a.date + (a.time || '')).localeCompare(b.date + (b.time || '')) || a.id - b.id);
+  }
+  return st.decorateGames(rows.slice(0, 24));
+}
+
+function teamRecord(seasonId, teamId) {
+  const sd = st.standings(seasonId);
+  const r = sd.rows.find(x => x.team.id === teamId);
+  if (!r) return null;
+  const div = sd.byDivision.find(d => d.rows.includes(r));
+  return { ...r, divRank: div ? div.rows.indexOf(r) + 1 : null, divName: div ? div.name : '' };
+}
+
+function recStr(r) { return r ? `${r.w}-${r.l}-${r.otl}-${r.sol}` : ''; }
+
+function recordsMap(seasonId) {
+  const m = new Map();
+  for (const r of st.standings(seasonId).rows) m.set(r.team.id, recStr(r));
+  return m;
+}
+
+// Compact game-card data for lists (scores, shots, records).
+function cards(games, seasonId) {
+  const shots = st.shotTotalsFor(games.filter(g => g.status !== 'scheduled').map(g => g.id));
+  const recs = seasonId ? recordsMap(seasonId) : new Map();
+  return games.map(g => ({
+    ...g,
+    homeShots: shots.get(`${g.id}:${g.home_team_id}`) || 0,
+    awayShots: shots.get(`${g.id}:${g.away_team_id}`) || 0,
+    homeRec: recs.get(g.home_team_id) || '',
+    awayRec: recs.get(g.away_team_id) || '',
+  }));
+}
+
+function sponsors(teamId = null) {
+  return teamId ? all('SELECT * FROM sponsors WHERE team_id = ? ORDER BY sort_order, name', teamId)
+    : all('SELECT * FROM sponsors WHERE team_id IS NULL ORDER BY sort_order, name');
+}
+
+function projectedBracket(seasonId) {
+  const sd = st.standings(seasonId);
+  return sd.byDivision.map(d => {
+    const r = d.rows;
+    const pairs = [];
+    if (r.length >= 4) pairs.push([r[0], r[3]], [r[1], r[2]]);
+    else if (r.length >= 2) pairs.push([r[0], r[1]]);
+    return { name: d.name, pairs };
+  });
+}
+
+const helpers = { newsList, tickerGames, teamRecord, cards, sponsors, recStr };
+
+router.use((req, res, next) => {
+  const season = res.locals.season;
+  res.locals.ticker = () => cards(tickerGames(season && season.id === res.locals.currentSeasonId ? season.id : res.locals.currentSeasonId, res.locals.today), res.locals.currentSeasonId);
+  next();
+});
+
+// ---------- logos ----------
+router.get('/logo/league.svg', (req, res) => {
+  res.type('image/svg+xml').set('Cache-Control', 'public, max-age=86400').send(leagueLogoSvg(getSettings()));
+});
+router.get('/logo/:slug.svg', (req, res, next) => {
+  const t = st.teamsMap().bySlug.get(req.params.slug);
+  if (!t) return next();
+  res.type('image/svg+xml').set('Cache-Control', 'public, max-age=86400').send(teamLogoSvg(t));
+});
+
+// ---------- home ----------
+router.get('/', (req, res) => {
+  const season = res.locals.season;
+  const today = res.locals.today;
+  const sid = season ? season.id : 0;
+  const news = newsList({ limit: 9 });
+  const featured = news.find(n => n.featured) || news[0] || null;
+  const todays = cards(st.scheduleFor(sid, { from: today, to: today }), sid);
+  const lastDate = get(`SELECT MAX(date) AS d FROM games WHERE season_id = ? AND date < ? AND status = 'final'`, sid, today);
+  const recent = lastDate && lastDate.d ? cards(st.scheduleFor(sid, { from: lastDate.d, to: lastDate.d }), sid) : [];
+  const upcoming = cards(all(`SELECT * FROM games WHERE season_id = ? AND date > ? AND status = 'scheduled' ORDER BY date, time LIMIT 8`, sid, today).map(g => st.decorateGames([g])[0]), sid);
+  res.render('public/home', {
+    title: '', featured, news: news.filter(n => n !== featured).slice(0, 6),
+    todays, recent, recentDate: lastDate && lastDate.d, upcoming,
+    standings: st.standings(sid), leaders: st.leaders(sid, 5), sponsors: sponsors(),
+  });
+});
+
+// ---------- scores (day view) ----------
+router.get('/scores', (req, res) => {
+  const sid = res.locals.season ? res.locals.season.id : 0;
+  const today = res.locals.today;
+  const dates = all('SELECT DISTINCT date FROM games WHERE season_id = ? ORDER BY date', sid).map(r => r.date);
+  let date = /^\d{4}-\d{2}-\d{2}$/.test(req.query.date || '') ? req.query.date : null;
+  if (!date) date = dates.includes(today) ? today : ([...dates].reverse().find(d => d <= today) || dates[0] || today);
+  const idx = dates.indexOf(date);
+  const prev = idx > 0 ? dates[idx - 1] : [...dates].reverse().find(d => d < date);
+  const next = idx >= 0 ? dates[idx + 1] : dates.find(d => d > date);
+  const games = cards(st.scheduleFor(sid, { from: date, to: date }), sid);
+  // goal summaries for finished/live games
+  const ids = games.filter(g => g.status !== 'scheduled').map(g => g.id);
+  const goals = ids.length ? all(`SELECT e.game_id, e.team_id, e.period, e.elapsed, e.strength, p.first_name, p.last_name FROM game_events e LEFT JOIN players p ON p.id = e.player_id
+    WHERE e.type = 'goal' AND e.game_id IN (${ids.map(() => '?').join(',')}) ORDER BY e.period, e.elapsed`, ...ids) : [];
+  const stars = ids.length ? all(`SELECT g.id AS game_id, p1.first_name AS f1, p1.last_name AS l1, p2.first_name AS f2, p2.last_name AS l2, p3.first_name AS f3, p3.last_name AS l3
+    FROM games g LEFT JOIN players p1 ON p1.id = g.star1_id LEFT JOIN players p2 ON p2.id = g.star2_id LEFT JOIN players p3 ON p3.id = g.star3_id
+    WHERE g.id IN (${ids.map(() => '?').join(',')})`, ...ids) : [];
+  // week strip around the selected date
+  const strip = [];
+  for (let i = -3; i <= 3; i++) {
+    const d = fmt.addDays(date, i);
+    strip.push({ date: d, has: dates.includes(d) });
+  }
+  res.render('public/scores', { title: `Scores · ${fmt.fmtDate(date, 'medium')}`, date, prev, next, games, goals, stars, strip });
+});
+
+// ---------- schedule ----------
+router.get('/schedule', (req, res) => {
+  const sid = res.locals.season ? res.locals.season.id : 0;
+  const team = req.query.team ? st.teamsMap().bySlug.get(req.query.team) : null;
+  const type = ['regular', 'playoff', 'exhibition'].includes(req.query.type) ? req.query.type : null;
+  let games = st.scheduleFor(sid, { teamId: team && team.id, gameType: type });
+  const months = [...new Set(games.map(g => g.date.slice(0, 7)))];
+  const month = months.includes(req.query.month) ? req.query.month : null;
+  if (month) games = games.filter(g => g.date.startsWith(month));
+  const byDate = [];
+  for (const g of cards(games, sid)) {
+    const last = byDate[byDate.length - 1];
+    if (last && last.date === g.date) last.games.push(g); else byDate.push({ date: g.date, games: [g] });
+  }
+  if (req.query.format === 'csv') {
+    res.type('text/csv').attachment('schedule.csv');
+    return res.send(csv.stringify(['Game', 'Date', 'Time', 'Away', 'Home', 'Venue', 'Status', 'Away Score', 'Home Score', 'Result'],
+      games.map(g => [g.game_number || g.id, g.date, g.time, fmt.teamName(g.away), fmt.teamName(g.home), g.venue, g.status,
+        g.status === 'final' ? g.away_score : '', g.status === 'final' ? g.home_score : '', g.final_type || ''])));
+  }
+  res.render('public/schedule', { title: team ? `${fmt.teamName(team)} Schedule` : 'Schedule & Results', byDate, team, type, months, month, total: games.length });
+});
+
+// ---------- standings ----------
+router.get('/standings', (req, res) => {
+  const sid = res.locals.season ? res.locals.season.id : 0;
+  const sd = st.standings(sid);
+  const view = ['division', 'conference', 'league'].includes(req.query.view) ? req.query.view : 'division';
+  let groups;
+  if (view === 'league') groups = [{ name: 'League Standings', rows: sd.rows }];
+  else if (view === 'conference' && sd.hasConferences) groups = sd.byConference;
+  else groups = sd.byDivision;
+  res.render('public/standings', { title: 'Standings', sd, groups, view });
+});
+
+// ---------- stats ----------
+function sortRows(rows, key, dir, defaults) {
+  if (!key) return rows;
+  const d = dir === 'asc' ? 1 : -1;
+  const val = r => {
+    if (key === 'name') return r.player ? r.player.last_name : r.team.city;
+    if (key === 'team') return r.team.abbr;
+    return r[key];
+  };
+  return [...rows].sort((a, b) => {
+    const x = val(a), y = val(b);
+    if (x == null && y == null) return 0;
+    if (x == null) return 1;
+    if (y == null) return -1;
+    if (typeof x === 'string') return d * x.localeCompare(y);
+    return d * (x - y) || defaults(a, b);
+  });
+}
+
+router.get('/stats', (req, res) => {
+  const sid = res.locals.season ? res.locals.season.id : 0;
+  const tab = ['skaters', 'goalies', 'teams'].includes(req.query.tab) ? req.query.tab : 'skaters';
+  const type = req.query.type === 'playoff' ? 'playoff' : 'regular';
+  const team = req.query.team ? st.teamsMap().bySlug.get(req.query.team) : null;
+  const pos = ['F', 'D'].includes(req.query.pos) ? req.query.pos : null;
+  let rows;
+  if (tab === 'skaters') {
+    rows = st.skaterStats(sid, type).filter(r => r.pos !== 'G' && r.gp > 0);
+    if (team) rows = rows.filter(r => r.team_id === team.id);
+    if (pos === 'D') rows = rows.filter(r => r.pos === 'D');
+    if (pos === 'F') rows = rows.filter(r => r.pos !== 'D');
+    rows = sortRows(rows, req.query.sort, req.query.dir, (a, b) => b.pts - a.pts);
+  } else if (tab === 'goalies') {
+    rows = st.goalieStats(sid, type).filter(r => r.gp > 0);
+    if (team) rows = rows.filter(r => r.team_id === team.id);
+    rows = sortRows(rows, req.query.sort, req.query.dir, (a, b) => b.w - a.w);
+  } else {
+    rows = sortRows(st.teamStats(sid, type), req.query.sort, req.query.dir, (a, b) => b.gfpg - a.gfpg);
+  }
+  if (req.query.format === 'csv') {
+    res.type('text/csv').attachment(`${tab}-stats.csv`);
+    if (tab === 'skaters') return res.send(csv.stringify(['Player', 'Team', 'Pos', 'GP', 'G', 'A', 'PTS', 'PIM', 'PPG', 'PPA', 'SHG', 'GWG', 'P/GP'],
+      rows.map(r => [`${r.player.first_name} ${r.player.last_name}`, r.team.abbr, r.pos, r.gp, r.g, r.a, r.pts, r.pim, r.ppg, r.ppa, r.shg, r.gwg, r.ptsPg.toFixed(2)])));
+    if (tab === 'goalies') return res.send(csv.stringify(['Goalie', 'Team', 'GP', 'W', 'L', 'OTL', 'SOL', 'MIN', 'SA', 'GA', 'SV', 'SV%', 'GAA', 'SO'],
+      rows.map(r => [`${r.player.first_name} ${r.player.last_name}`, r.team.abbr, r.gp, r.w, r.l, r.otl, r.sol, r.min, r.sa, r.ga, r.sv, r.svp == null ? '' : r.svp.toFixed(3), r.gaa == null ? '' : r.gaa.toFixed(2), r.so])));
+    return res.send(csv.stringify(['Team', 'GP', 'GF', 'GA', 'GF/GP', 'GA/GP', 'SF/GP', 'SA/GP', 'PPG', 'PPO', 'PP%', 'PK%', 'SHG', 'PIM/GP'],
+      rows.map(r => [fmt.teamName(r.team), r.gp, r.gf, r.ga, r.gfpg.toFixed(2), r.gapg.toFixed(2), r.sfpg.toFixed(1), r.sapg.toFixed(1), r.ppg, r.ppo, r.pppct == null ? '' : (r.pppct * 100).toFixed(1), r.pkpct == null ? '' : (r.pkpct * 100).toFixed(1), r.shg, r.pimpg.toFixed(1)])));
+  }
+  res.render('public/stats', { title: 'Statistics', tab, type, team, pos, rows, sort: req.query.sort || '', dir: req.query.dir || 'desc', leaders: st.leaders(sid, 5, type) });
+});
+
+// ---------- teams ----------
+router.get('/teams', (req, res) => {
+  const sid = res.locals.season ? res.locals.season.id : 0;
+  const sd = st.standings(sid);
+  const groups = sd.byDivision.map(d => ({ name: d.name, teams: d.rows }));
+  res.render('public/teams', { title: 'Teams', groups });
+});
+
+function teamPageData(team, seasonId, today) {
+  const rec = teamRecord(seasonId, team.id);
+  const games = cards(st.scheduleFor(seasonId, { teamId: team.id }), seasonId);
+  const next = games.find(g => g.status === 'scheduled' && g.date >= today) || null;
+  const liveGame = games.find(g => g.status === 'live') || null;
+  const recent = games.filter(g => g.status === 'final').slice(-5).reverse();
+  const roster = st.teamRoster(seasonId, team.id);
+  const skaters = st.skaterStats(seasonId).filter(r => r.team_id === team.id && r.pos !== 'G');
+  const goalies = st.goalieStats(seasonId).filter(r => r.team_id === team.id);
+  const pstat = new Map(skaters.map(r => [r.player_id, r]));
+  const gstat = new Map(goalies.map(r => [r.player_id, r]));
+  const leaders = {
+    points: [...skaters].sort((a, b) => b.pts - a.pts || b.g - a.g)[0],
+    goals: [...skaters].sort((a, b) => b.g - a.g || b.pts - a.pts)[0],
+    assists: [...skaters].sort((a, b) => b.a - a.a || b.pts - a.pts)[0],
+    goalie: [...goalies].sort((a, b) => b.gp - a.gp)[0],
+  };
+  const staff = all('SELECT * FROM staff WHERE team_id = ? ORDER BY sort_order, id', team.id);
+  const ts = st.teamStats(seasonId).find(r => r.team.id === team.id) || null;
+  return { rec, games, next, liveGame, recent, roster, skaters, goalies, pstat, gstat, leaders, staff, ts };
+}
+helpers.teamPageData = teamPageData;
+
+router.get('/teams/:slug', (req, res, next) => {
+  const team = st.teamsMap().bySlug.get(req.params.slug);
+  if (!team) return next();
+  const sid = res.locals.season ? res.locals.season.id : 0;
+  const data = teamPageData(team, sid, res.locals.today);
+  const siteUrl = team.custom_domain ? `https://${team.custom_domain}` : `/sites/${team.slug}`;
+  res.render('public/team', { title: fmt.teamName(team), team, siteUrl, news: newsList({ teamId: team.id, limit: 4 }), ...data });
+});
+
+function calendar(req, res, games, name) {
+  const s = getSettings();
+  res.type('text/calendar').set('Content-Disposition', 'inline; filename="schedule.ics"');
+  res.send(buildCalendar({ name, games, tz: s.timezone, host: req.headers.host || 'localhost' }));
+}
+router.get('/teams/:slug/schedule.ics', (req, res, next) => {
+  const team = st.teamsMap().bySlug.get(req.params.slug);
+  if (!team || !res.locals.season) return next();
+  calendar(req, res, st.scheduleFor(res.locals.season.id, { teamId: team.id }), `${fmt.teamName(team)} Schedule`);
+});
+router.get('/schedule.ics', (req, res) => {
+  const sid = res.locals.season ? res.locals.season.id : 0;
+  calendar(req, res, st.scheduleFor(sid), `${getSettings().league_name} Schedule`);
+});
+
+// ---------- players ----------
+function playerPageData(id, seasonId) {
+  const p = get('SELECT * FROM players WHERE id = ?', Number(id));
+  if (!p) return null;
+  const seasons = st.playerSeasons(p.id);
+  const cur = seasons.find(x => x.season_id === seasonId) || seasons[0] || null;
+  const team = cur ? st.teamsMap().map.get(cur.team_id) : null;
+  const isG = p.position === 'G';
+  const career = [];
+  const seen = new Set();
+  for (const ss of seasons) {
+    if (seen.has(ss.season_id)) continue;
+    seen.add(ss.season_id);
+    for (const type of ['regular', 'playoff']) {
+      const rows = isG ? st.goalieStats(ss.season_id, type).filter(r => r.player_id === p.id)
+        : st.skaterStats(ss.season_id, type).filter(r => r.player_id === p.id);
+      for (const r of rows) career.push({ season: ss.season_name, type, ...r });
+      if (!rows.length && type === 'regular') {
+        const t = st.teamsMap().map.get(ss.team_id);
+        career.push({ season: ss.season_name, type, team: t, gp: 0, g: 0, a: 0, pts: 0, pim: 0, ppg: 0, shg: 0, gwg: 0, w: 0, l: 0, otl: 0, sol: 0, so: 0, sa: 0, ga: 0, svp: null, gaa: null, min: 0 });
+      }
+    }
+  }
+  const log = cur ? st.playerGameLog(p.id, cur.season_id) : [];
+  const line = career.find(c => cur && c.season === cur.season_name && c.type === 'regular') || null;
+  return { title: `${p.first_name} ${p.last_name}`, p, cur, team, career, log, line, isG };
+}
+helpers.playerPageData = playerPageData;
+
+router.get('/players/:id', (req, res, next) => {
+  const data = playerPageData(req.params.id, res.locals.season && res.locals.season.id);
+  if (!data) return next();
+  res.render('public/player', data);
+});
+
+// ---------- game centre ----------
+function gamePageData(id) {
+  const d = st.gameDetail(Number(id));
+  if (!d) return null;
+  const g = d.game;
+  const data = { title: `${d.away.abbr} @ ${d.home.abbr} · ${fmt.fmtDate(g.date, 'medium')}`, d, g };
+  if (g.status === 'scheduled' || g.status === 'postponed' || g.status === 'cancelled') {
+    const h2h = st.headToHead(g.season_id, g.home_team_id, g.away_team_id);
+    const recH = teamRecord(g.season_id, g.home_team_id), recA = teamRecord(g.season_id, g.away_team_id);
+    const ts = st.teamStats(g.season_id);
+    const tsH = ts.find(r => r.team.id === g.home_team_id), tsA = ts.find(r => r.team.id === g.away_team_id);
+    const sk = st.skaterStats(g.season_id).filter(r => r.pos !== 'G');
+    const gs = st.goalieStats(g.season_id);
+    const topH = sk.filter(r => r.team_id === g.home_team_id).slice(0, 3);
+    const topA = sk.filter(r => r.team_id === g.away_team_id).slice(0, 3);
+    const gH = gs.filter(r => r.team_id === g.home_team_id).sort((a, b) => b.gp - a.gp).slice(0, 2);
+    const gA = gs.filter(r => r.team_id === g.away_team_id).sort((a, b) => b.gp - a.gp).slice(0, 2);
+    Object.assign(data, { preview: true, h2h, recH, recA, tsH, tsA, topH, topA, gH, gA });
+  }
+  return data;
+}
+helpers.gamePageData = gamePageData;
+
+router.get('/games/:id', (req, res, next) => {
+  const data = gamePageData(req.params.id);
+  if (!data) return next();
+  if (req.query.fragment) return res.render('public/_gamebox', data);
+  res.render('public/game', data);
+});
+
+// ---------- playoffs ----------
+router.get('/playoffs', (req, res) => {
+  const sid = res.locals.season ? res.locals.season.id : 0;
+  const rounds = st.playoffSeries(sid);
+  const projected = rounds.length ? null : projectedBracket(sid);
+  let champion = null;
+  if (rounds.length) {
+    const last = rounds[rounds.length - 1];
+    if (last.series.length === 1) {
+      const sr = last.series[0];
+      const need = sr.label.match(/final/i) ? 4 : 3;
+      for (const t of [sr.teamA, sr.teamB]) if (sr.wins[t.id] >= need) champion = t;
+    }
+  }
+  res.render('public/playoffs', { title: 'Playoffs', rounds, projected, champion });
+});
+
+// ---------- news ----------
+router.get('/news', (req, res) => {
+  const team = req.query.team ? st.teamsMap().bySlug.get(req.query.team) : null;
+  const page = Math.max(1, Number(req.query.page) || 1);
+  const per = 12;
+  const items = newsList({ teamId: team && team.id, limit: per + 1, offset: (page - 1) * per });
+  res.render('public/news', { title: 'News', items: items.slice(0, per), hasMore: items.length > per, page, team });
+});
+
+router.get('/news/:slug', (req, res, next) => {
+  const n = get(`SELECT n.*, t.slug AS team_slug FROM news n LEFT JOIN teams t ON t.id = n.team_id WHERE n.slug = ? AND n.published = 1`, req.params.slug);
+  if (!n) return next();
+  const team = n.team_id ? st.teamsMap().map.get(n.team_id) : null;
+  res.render('public/article', { title: n.title, n, team, more: newsList({ limit: 5 }).filter(x => x.id !== n.id).slice(0, 4) });
+});
+
+// ---------- search ----------
+router.get('/search', (req, res) => {
+  const q = String(req.query.q || '').trim().slice(0, 60);
+  let players = [], teams = [], news = [];
+  if (q.length >= 2) {
+    const like = `%${q.replace(/[%_]/g, '')}%`;
+    const sid = res.locals.currentSeasonId;
+    players = all(`SELECT p.*, r.number, r.team_id FROM players p LEFT JOIN roster r ON r.player_id = p.id AND r.season_id = ?
+      WHERE (p.first_name || ' ' || p.last_name) LIKE ? OR p.last_name LIKE ? ORDER BY p.last_name, p.first_name LIMIT 40`, sid, like, like)
+      .map(p => ({ ...p, team: p.team_id ? st.teamsMap().map.get(p.team_id) : null }));
+    teams = st.teamsMap().rows.filter(t => `${t.city} ${t.name} ${t.abbr}`.toLowerCase().includes(q.toLowerCase()));
+    news = all('SELECT * FROM news WHERE published = 1 AND (title LIKE ? OR summary LIKE ?) ORDER BY published_at DESC LIMIT 10', like, like);
+  }
+  res.render('public/search', { title: 'Search', q, players, teams, news });
+});
+
+// ---------- about ----------
+router.get('/about', (req, res) => {
+  const sid = res.locals.season ? res.locals.season.id : 0;
+  res.render('public/about', { title: 'About the League', groups: st.standings(sid).byDivision, sponsors: sponsors() });
+});
+
+module.exports = router;
+module.exports.helpers = helpers;
+module.exports.notFound = notFound;

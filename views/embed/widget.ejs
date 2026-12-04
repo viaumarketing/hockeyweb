@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title><%= title %> | <%= s.league_name %></title>
+<base target="_blank">
+<%- include('../partials/fonts') %>
+<link rel="stylesheet" href="/static/css/site.css">
+<%- include('../partials/brandvars') %>
+<style>body{background:transparent;padding:8px}.games-grid{grid-template-columns:repeat(auto-fill,minmax(250px,1fr))}</style>
+</head>
+<body class="embed">
+<% if (view === 'scoreboard') { %>
+  <div class="ticker" style="border-radius:12px;overflow:hidden"><div class="ticker-inner"><div class="ticker-label"><a href="<%= LG %>/scores"><%= s.league_short %><br>Scores</a></div><div class="ticker-track">
+    <% for (const g of games) { %><%- include('../partials/tk', { g }) %><% } %>
+    <% if (!games.length) { %><div class="tk">No games</div><% } %>
+  </div></div></div>
+<% } else if (view === 'standings') { %>
+  <% for (const grp of groups) { %>
+  <div class="card" style="margin-bottom:12px"><div class="card-h"><h3><%= grp.name %></h3><a class="more" href="<%= LG %>/standings">Full standings ↗</a></div>
+    <%- include('../partials/standings-table', { rows: grp.rows, sd, compact: compactEmbed, hlTeam: team ? team.id : null }) %></div>
+  <% } %>
+<% } else if (view === 'schedule') { %>
+  <div class="card">
+    <div class="card-h"><h3><%= team ? team.name + ' ' : '' %>Schedule</h3><a class="more" href="<%= LG %><%= team ? '/teams/' + team.slug : '/schedule' %>">Full schedule ↗</a></div>
+    <% if (upcoming.length) { %><div class="tl-period">Upcoming</div><ul class="mini-games"><% for (const g of upcoming) { %><%- include('../partials/mini-game', { g }) %><% } %></ul><% } %>
+    <% if (recent.length) { %><div class="tl-period">Recent results</div><ul class="mini-games"><% for (const g of recent) { %><%- include('../partials/mini-game', { g }) %><% } %></ul><% } %>
+  </div>
+<% } else if (view === 'leaders') { %>
+  <div class="leaders-grid">
+    <%- include('../partials/leader-card', { cat: 'Points', rows: leaders.points, val: r => r.pts }) %>
+    <%- include('../partials/leader-card', { cat: 'Goals', rows: leaders.goals, val: r => r.g }) %>
+    <%- include('../partials/leader-card', { cat: 'GAA', rows: leaders.gaa, val: r => fmt.num(r.gaa) }) %>
+  </div>
+<% } else if (view === 'news') { %>
+  <div class="news-grid"><% for (const n of items) { %><%- include('../partials/news-card', { n }) %><% } %></div>
+<% } %>
+<div class="embed-foot">Powered by <a href="<%= LG %>/"><%= s.league_name %></a></div>
+<script src="/static/js/site.js" defer></script>
+</body>
+</html>

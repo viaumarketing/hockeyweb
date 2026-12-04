@@ -1,0 +1,27 @@
+<%- include('../partials/head') %>
+<section class="page-head"><div class="container"><div class="eyebrow"><%= s.league_short %></div><h1>About the League</h1><div class="sub"><%= s.tagline %></div></div></section>
+<main id="main" class="page"><div class="container">
+  <div class="layout">
+    <div class="stack">
+      <div class="card"><div class="card-b prose" style="font-size:16px"><%- s.about ? md.render(s.about) : '<p>Tell fans about your league from Admin → Settings.</p>' %></div></div>
+      <% for (const grp of groups) { %>
+      <div class="card"><div class="card-h"><h2><%= grp.name %></h2></div>
+        <ul class="mini-games"><% for (const r of grp.rows) { const t = r.team; %><li><a href="/teams/<%= t.slug %>"><span class="mg-t"><img src="<%= teamLogo(t) %>" alt=""><%= t.city %> <%= t.name %></span><span class="mg-meta"><%= t.arena || '' %></span></a></li><% } %></ul>
+      </div>
+      <% } %>
+    </div>
+    <aside class="stack">
+      <div class="card"><div class="card-h"><h3>Contact</h3></div><div class="card-b small">
+        <% if (s.address) { %><p><b>League office</b><br><%= s.address %></p><% } %>
+        <% if (s.contact_email) { %><p><b>Email</b><br><a href="mailto:<%= s.contact_email %>"><%= s.contact_email %></a></p><% } %>
+        <% if (s.contact_phone) { %><p><b>Phone</b><br><%= s.contact_phone %></p><% } %>
+      </div></div>
+      <div class="card"><div class="card-h"><h3>Point System</h3></div><div class="card-b small">
+        <p>Win: <b><%= s.points_win %></b> pts · Overtime loss: <b><%= s.points_otl %></b> · Shootout loss: <b><%= s.points_sol %></b></p>
+        <p>Periods are <%= s.period_minutes %> minutes. Regular-season overtime is <%= s.ot_minutes %> minutes followed by a shootout; playoff overtime periods are <%= s.playoff_ot_minutes %> minutes.</p>
+      </div></div>
+      <% if (sponsors.length) { %><div class="card"><div class="card-h"><h3>Partners</h3></div><div class="card-b"><div class="sponsors" style="grid-template-columns:1fr 1fr"><% for (const sp of sponsors) { %><a class="sponsor" href="<%= sp.url || '#' %>" target="_blank" rel="noopener sponsored" style="font-size:14px;min-height:64px"><%= sp.name %></a><% } %></div></div></div><% } %>
+    </aside>
+  </div>
+</div></main>
+<%- include('../partials/foot') %>

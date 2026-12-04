@@ -1,0 +1,48 @@
+<% if (locals.siteTeam) { %><%- include('../teamsite/_foot') %><% } else { %>
+<footer class="foot">
+  <div class="container">
+    <div class="foot-grid">
+      <div>
+        <a class="brand" href="/"><img src="<%= leagueLogo %>" alt="" style="width:46px;height:46px"><span class="brand-name" style="font-size:19px"><%= s.league_name %></span></a>
+        <p style="margin-top:14px"><%= s.tagline %></p>
+        <div class="social">
+          <% if (s.facebook) { %><a href="<%= s.facebook %>" aria-label="Facebook" target="_blank" rel="noopener">f</a><% } %>
+          <% if (s.instagram) { %><a href="<%= s.instagram %>" aria-label="Instagram" target="_blank" rel="noopener">ig</a><% } %>
+          <% if (s.twitter) { %><a href="<%= s.twitter %>" aria-label="X" target="_blank" rel="noopener">x</a><% } %>
+          <% if (s.youtube) { %><a href="<%= s.youtube %>" aria-label="YouTube" target="_blank" rel="noopener">▶</a><% } %>
+        </div>
+      </div>
+      <div>
+        <h4>League</h4>
+        <ul>
+          <li><a href="/scores">Scores</a></li><li><a href="/schedule">Schedule &amp; Results</a></li><li><a href="/standings">Standings</a></li>
+          <li><a href="/stats">Statistics</a></li><li><a href="/playoffs">Playoffs</a></li><li><a href="/news">News</a></li><li><a href="/about">About &amp; Contact</a></li>
+        </ul>
+      </div>
+      <div>
+        <h4>Fans</h4>
+        <ul>
+          <li><a href="/schedule.ics">Subscribe to calendar</a></li>
+          <li><a href="/schedule?format=csv">Download schedule (CSV)</a></li>
+          <li><a href="/teams">Team websites</a></li>
+          <li><a href="/search">Player search</a></li>
+        </ul>
+      </div>
+      <div>
+        <h4>Teams</h4>
+        <div class="foot-teams">
+          <% for (const t of navTeams) { %><a href="/teams/<%= t.slug %>" title="<%= t.city %> <%= t.name %>"><img src="<%= teamLogo(t) %>" alt="<%= t.city %> <%= t.name %>" loading="lazy"></a><% } %>
+        </div>
+        <% if (s.contact_email) { %><p style="margin-top:16px"><a href="mailto:<%= s.contact_email %>"><%= s.contact_email %></a><% if (s.contact_phone) { %><br><%= s.contact_phone %><% } %></p><% } %>
+      </div>
+    </div>
+    <div class="foot-bottom">
+      <span>© <%= new Date().getFullYear() %> <%= s.league_name %>. All rights reserved.</span>
+      <span><% if (user) { %><a href="/admin">Admin dashboard</a><% } else { %><a href="/login">Team &amp; league login</a><% } %></span>
+    </div>
+  </div>
+</footer>
+<script src="/static/js/site.js" defer></script>
+</body>
+</html>
+<% } %>

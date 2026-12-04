@@ -1,0 +1,48 @@
+<%- include('_head') %>
+<form method="post" action="/admin/settings" enctype="multipart/form-data">
+  <div class="card" style="margin-bottom:18px"><div class="card-h"><h2>Branding</h2></div><div class="card-b">
+    <div class="form-grid">
+      <label class="field"><span>League name</span><input type="text" name="league_name" value="<%= s.league_name %>" required></label>
+      <label class="field"><span>Short name / abbreviation</span><input type="text" name="league_short" value="<%= s.league_short %>" maxlength="8"></label>
+      <label class="field full"><span>Tagline</span><input type="text" name="tagline" value="<%= s.tagline %>"></label>
+      <label class="field"><span>Primary colour</span><input type="color" name="primary_color" value="<%= s.primary_color %>"></label>
+      <label class="field"><span>Accent colour</span><input type="color" name="accent_color" value="<%= s.accent_color %>"></label>
+      <div class="field"><span>League logo</span>
+        <div style="display:flex;gap:10px;align-items:center"><img class="logo-prev" src="<%= leagueLogo %>" alt=""><input type="file" name="logo_url" accept="image/png,image/jpeg,image/webp,image/gif"></div>
+        <input type="text" name="logo_url" placeholder="…or paste an image URL" value="<%= s.logo_url %>">
+        <% if (s.logo_url) { %><label class="check"><input type="checkbox" name="logo_url_clear" value="1"> Use generated logo</label><% } %>
+      </div>
+    </div>
+  </div></div>
+  <div class="card" style="margin-bottom:18px"><div class="card-h"><h2>Rules &amp; Points</h2></div><div class="card-b">
+    <div class="form-grid">
+      <label class="field"><span>Points for a win</span><input type="number" name="points_win" value="<%= s.points_win %>" min="0" max="5"></label>
+      <label class="field"><span>Points for an OT loss</span><input type="number" name="points_otl" value="<%= s.points_otl %>" min="0" max="5"></label>
+      <label class="field"><span>Points for a shootout loss</span><input type="number" name="points_sol" value="<%= s.points_sol %>" min="0" max="5"></label>
+      <label class="field"><span>Period length (minutes)</span><input type="number" name="period_minutes" value="<%= s.period_minutes %>" min="1" max="30"></label>
+      <label class="field"><span>Regular-season OT (minutes)</span><input type="number" name="ot_minutes" value="<%= s.ot_minutes %>" min="1" max="20"></label>
+      <label class="field"><span>Playoff OT period (minutes)</span><input type="number" name="playoff_ot_minutes" value="<%= s.playoff_ot_minutes %>" min="1" max="30"></label>
+      <label class="field"><span>League time zone</span><select name="timezone"><% for (const z of tzs) { %><option <%= z === s.timezone ? 'selected' : '' %>><%= z %></option><% } %></select></label>
+    </div>
+  </div></div>
+  <div class="card" style="margin-bottom:18px"><div class="card-h"><h2>About &amp; Contact</h2></div><div class="card-b">
+    <div class="form-grid">
+      <label class="field full"><span>About the league</span><textarea name="about" rows="6"><%= s.about %></textarea><small>Supports **bold**, *italics*, [links](https://…), lists and ## headings.</small></label>
+      <label class="field"><span>Contact email</span><input type="email" name="contact_email" value="<%= s.contact_email %>"></label>
+      <label class="field"><span>Phone</span><input type="text" name="contact_phone" value="<%= s.contact_phone %>"></label>
+      <label class="field full"><span>Office address</span><input type="text" name="address" value="<%= s.address %>"></label>
+      <label class="field"><span>Facebook URL</span><input type="url" name="facebook" value="<%= s.facebook %>"></label>
+      <label class="field"><span>Instagram URL</span><input type="url" name="instagram" value="<%= s.instagram %>"></label>
+      <label class="field"><span>X / Twitter URL</span><input type="url" name="twitter" value="<%= s.twitter %>"></label>
+      <label class="field"><span>YouTube URL</span><input type="url" name="youtube" value="<%= s.youtube %>"></label>
+    </div>
+  </div></div>
+  <div class="card" style="margin-bottom:18px"><div class="card-h"><h2>Domains &amp; Team Websites</h2></div><div class="card-b">
+    <div class="form-grid">
+      <label class="field"><span>League website URL</span><input type="url" name="site_url" value="<%= s.site_url %>" placeholder="https://www.myleague.ca"><small>Used for links back to the league from team sites on their own domains.</small></label>
+      <label class="field"><span>Base domain for team subdomains</span><input type="text" name="base_domain" value="<%= s.base_domain %>" placeholder="myleague.ca"><small>With this set, <b>stallions.myleague.ca</b> (team nickname, abbreviation or URL slug) serves that team's website. Point a wildcard DNS record at this server.</small></label>
+    </div>
+  </div></div>
+  <button class="btn btn-primary">Save settings</button>
+</form>
+<%- include('_foot') %>

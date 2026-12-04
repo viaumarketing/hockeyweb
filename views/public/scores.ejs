@@ -1,0 +1,29 @@
+<%- include('../partials/head') %>
+<section class="page-head"><div class="container">
+  <div class="eyebrow"><%= season ? season.name : '' %> Season</div>
+  <h1>Scores</h1>
+  <div class="sub"><%= fmt.fmtDate(date, 'long') %></div>
+</div></section>
+<main id="main" class="page"><div class="container">
+  <nav class="datestrip" aria-label="Dates">
+    <a class="arrow" href="/scores?date=<%= prev || fmt.addDays(date, -1) %>" aria-label="Previous game day">‹</a>
+    <% for (const d of strip) { %>
+      <a href="/scores?date=<%= d.date %>" class="<%= d.date === date ? 'on' : '' %><%= d.has ? '' : ' none' %>"><%= d.date === today ? 'Today' : fmt.fmtDate(d.date, 'dow') %><b><%= Number(d.date.slice(8)) %></b><%= fmt.MONTHS[Number(d.date.slice(5, 7)) - 1].slice(0, 3) %></a>
+    <% } %>
+    <a class="arrow" href="/scores?date=<%= next || fmt.addDays(date, 1) %>" aria-label="Next game day">›</a>
+  </nav>
+  <% if (!games.length) { %>
+    <div class="card empty">No games on this date. <% if (next) { %><a href="/scores?date=<%= next %>">Next game day: <%= fmt.fmtDate(next, 'medium') %> →</a><% } %></div>
+  <% } else { %>
+  <div class="games-grid">
+    <% for (const g of games) {
+      const lines = goals.filter(x => x.game_id === g.id).map(x => ({ t: fmt.periodLabel(x.period, g.game_type) + ' ' + fmt.mmss(x.elapsed), txt: (x.team_id === g.home_team_id ? g.home.abbr : g.away.abbr) + ' · ' + (x.last_name ? x.first_name.charAt(0) + '. ' + x.last_name : 'Unknown') + (x.strength && x.strength !== 'EV' ? ' (' + x.strength + ')' : '') }));
+      const stx = stars.find(x => x.game_id === g.id);
+      if (stx && stx.l1) lines.push({ t: '★ Stars', txt: [[stx.f1, stx.l1], [stx.f2, stx.l2], [stx.f3, stx.l3]].filter(x => x[1]).map(x => x[0].charAt(0) + '. ' + x[1]).join(', ') });
+    %>
+      <%- include('../partials/game-card', { g, goalLines: lines }) %>
+    <% } %>
+  </div>
+  <% } %>
+</div></main>
+<%- include('../partials/foot') %>

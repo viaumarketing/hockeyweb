@@ -1,0 +1,11 @@
+<%- include('_head') %>
+<div class="card" style="max-width:560px"><div class="card-b">
+  <form method="post" action="/admin/account" class="form-grid" style="grid-template-columns:1fr">
+    <label class="field"><span>Email</span><input type="email" value="<%= u.email %>" disabled></label>
+    <label class="field"><span>Display name</span><input type="text" name="name" value="<%= u.name || '' %>"></label>
+    <label class="field"><span>Current password</span><input type="password" name="current" required autocomplete="current-password"></label>
+    <label class="field"><span>New password</span><input type="password" name="password" minlength="8" required autocomplete="new-password"></label>
+    <div><button class="btn btn-primary">Update password</button></div>
+  </form>
+</div></div>
+<%- include('_foot') %>

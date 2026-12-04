@@ -1,0 +1,41 @@
+<%- include('_head', { topActions: `<a class="btn" href="/players/${p.id}" target="_blank">Public profile ↗</a>` }) %>
+<div class="layout">
+<form method="post" action="/admin/players/<%= p.id %>" enctype="multipart/form-data" class="card">
+  <div class="card-h"><h2>Player details</h2></div>
+  <div class="card-b">
+    <div class="form-grid">
+      <label class="field"><span>First name</span><input type="text" name="first_name" value="<%= p.first_name %>" required></label>
+      <label class="field"><span>Last name</span><input type="text" name="last_name" value="<%= p.last_name %>" required></label>
+      <label class="field"><span>Position</span><select name="position"><% for (const x of ['C', 'LW', 'RW', 'F', 'D', 'G']) { %><option <%= p.position === x ? 'selected' : '' %>><%= x %></option><% } %></select></label>
+      <label class="field"><span>Shoots / catches</span><select name="shoots"><option value="">—</option><option <%= p.shoots === 'L' ? 'selected' : '' %>>L</option><option <%= p.shoots === 'R' ? 'selected' : '' %>>R</option></select></label>
+      <label class="field"><span>Birthdate</span><input type="date" name="birthdate" value="<%= p.birthdate || '' %>"></label>
+      <label class="field"><span>Hometown</span><input type="text" name="hometown" value="<%= p.hometown || '' %>"></label>
+      <label class="field"><span>Height</span><input type="text" name="height" value="<%= p.height || '' %>"></label>
+      <label class="field"><span>Weight (lbs)</span><input type="number" name="weight" value="<%= p.weight || '' %>"></label>
+      <div class="field full"><span>Photo</span>
+        <div style="display:flex;gap:10px;align-items:center"><% if (p.photo_url) { %><img class="logo-prev" src="<%= p.photo_url %>" alt=""><% } %><input type="file" name="photo_url" accept="image/png,image/jpeg,image/webp,image/gif"></div>
+        <input type="text" name="photo_url" value="<%= p.photo_url || '' %>" placeholder="…or image URL">
+        <% if (p.photo_url) { %><label class="check"><input type="checkbox" name="photo_url_clear" value="1"> Remove photo</label><% } %>
+      </div>
+      <label class="field full"><span>Bio</span><textarea name="bio" rows="6"><%= p.bio || '' %></textarea></label>
+    </div>
+    <div class="form-actions">
+      <button class="btn btn-primary">Save player</button>
+      <% if (isAdmin) { %><button class="btn btn-danger" name="action" value="delete" data-confirm="Delete this player and all their roster history? Game events stay but lose the name.">Delete player</button><% } %>
+    </div>
+  </div>
+</form>
+<aside class="card">
+  <div class="card-h"><h3>Roster history</h3></div>
+  <div class="tbl-wrap"><table class="tbl admin-tbl">
+    <thead><tr><th>Season</th><th>Team</th><th>#</th><th>Status</th></tr></thead>
+    <tbody>
+    <% for (const h of history) { const tm = navTeams.find(x => x.id === h.team_id) || {}; %>
+      <tr><td><%= h.season_name %></td><td><a href="/admin/teams/<%= h.team_id %>/roster?season=<%= h.season_id %>"><%= tm.abbr || '' %></a></td><td><%= h.number || '' %></td><td class="small"><%= h.status %></td></tr>
+    <% } %>
+    <% if (!history.length) { %><tr><td colspan="4" class="empty">Not on any roster.</td></tr><% } %>
+    </tbody>
+  </table></div>
+</aside>
+</div>
+<%- include('_foot') %>

@@ -1,0 +1,32 @@
+<%- include('_head') %>
+<div class="grid g-3" style="margin-bottom:16px">
+  <div class="notice small"><b>League admin</b> — everything: settings, all teams, schedule, users.</div>
+  <div class="notice small"><b>Team manager</b> — their own team profile &amp; website, roster, news, sponsors, and scoring their team's games.</div>
+  <div class="notice small"><b>Scorekeeper</b> — runs the live console and enters results for any game. Nothing else.</div>
+</div>
+<div class="card" style="margin-bottom:18px"><div class="tbl-wrap"><table class="tbl admin-tbl">
+  <thead><tr><th>Email</th><th>Name</th><th>Role</th><th>Team</th><th>New password</th><th></th></tr></thead>
+  <tbody>
+  <% for (const x of users) { const fid = 'u' + x.id; %>
+    <tr>
+      <td class="b"><%= x.email %><% if (x.id === u.id) { %> <span class="badge">You</span><% } %></td>
+      <td><input class="input" form="<%= fid %>" name="name" value="<%= x.name || '' %>"></td>
+      <td><select class="select" form="<%= fid %>" name="role"><% for (const [v, l] of [['admin', 'League admin'], ['team', 'Team manager'], ['scorekeeper', 'Scorekeeper']]) { %><option value="<%= v %>" <%= x.role === v ? 'selected' : '' %>><%= l %></option><% } %></select></td>
+      <td><select class="select" form="<%= fid %>" name="team_id"><option value="">—</option><% for (const t of navTeams) { %><option value="<%= t.id %>" <%= x.team_id === t.id ? 'selected' : '' %>><%= t.abbr %></option><% } %></select></td>
+      <td><input class="input" form="<%= fid %>" type="password" name="password" placeholder="unchanged" autocomplete="new-password" style="width:140px"></td>
+      <td class="nowrap" style="text-align:right"><form id="<%= fid %>" class="inline-form" method="post" action="/admin/users"><input type="hidden" name="id" value="<%= x.id %>"><button class="btn btn-sm">Save</button><% if (x.id !== u.id) { %> <button class="btn btn-sm btn-danger" name="action" value="delete" data-confirm="Delete <%= x.email %>?">✕</button><% } %></form></td>
+    </tr>
+  <% } %>
+  </tbody>
+</table></div></div>
+<div class="card"><div class="card-h"><h2>Invite a user</h2></div><div class="card-b">
+  <form method="post" action="/admin/users" class="form-grid">
+    <label class="field"><span>Email</span><input type="email" name="email" required autocomplete="off"></label>
+    <label class="field"><span>Name</span><input type="text" name="name"></label>
+    <label class="field"><span>Temporary password</span><input type="text" name="password" minlength="8" required autocomplete="off"><small>At least 8 characters. They can change it under My Account.</small></label>
+    <label class="field"><span>Role</span><select name="role"><option value="scorekeeper">Scorekeeper</option><option value="team">Team manager</option><option value="admin">League admin</option></select></label>
+    <label class="field"><span>Team (for team managers)</span><select name="team_id"><option value="">—</option><% for (const t of navTeams) { %><option value="<%= t.id %>"><%= t.city %> <%= t.name %></option><% } %></select></label>
+    <div class="full"><button class="btn btn-primary">Create user</button></div>
+  </form>
+</div></div>
+<%- include('_foot') %>

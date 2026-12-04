@@ -1,0 +1,15 @@
+<%- include('_head', { topActions: '<a class="btn btn-primary" href="/admin/teams/new">+ Add team</a>' }) %>
+<div class="card"><div class="tbl-wrap"><table class="tbl admin-tbl">
+  <thead><tr><th>Team</th><th>Division</th><th>Arena</th><th>Players</th><th>Website</th><th></th></tr></thead>
+  <tbody>
+  <% for (const t of teams) { %>
+    <tr<%- t.active ? '' : ' style="opacity:.55"' %>>
+      <td><span class="team-cell"><img src="<%= teamLogo(t) %>" alt=""><%= t.city %> <%= t.name %> <span class="muted">(<%= t.abbr %>)</span></span></td>
+      <td><%= t.division_name || '—' %></td><td class="small"><%= t.arena || '' %></td><td><%= t.players %></td>
+      <td class="small"><a href="/sites/<%= t.slug %>" target="_blank"><%= t.custom_domain || '/sites/' + t.slug %></a></td>
+      <td class="nowrap" style="text-align:right"><a class="btn btn-sm" href="/admin/teams/<%= t.id %>/roster">Roster</a> <a class="btn btn-sm btn-dark" href="/admin/teams/<%= t.id %>">Edit</a></td>
+    </tr>
+  <% } %>
+  </tbody>
+</table></div></div>
+<%- include('_foot') %>

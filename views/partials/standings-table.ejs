@@ -1,0 +1,28 @@
+<% const _compact = !!locals.compact; const _hl = locals.hlTeam || null; const _cut = locals.cut || 0; %>
+<div class="tbl-wrap">
+<table class="tbl<%= _compact ? ' compact' : '' %>" data-sortable>
+  <thead><tr>
+    <th class="rank">#</th><th class="l sticky">Team</th><th data-sort="n" title="Games played">GP</th><th data-sort="n" title="Wins">W</th><th data-sort="n" title="Regulation losses">L</th><th data-sort="n" title="Overtime losses">OTL</th>
+    <% if (!_compact) { %><th data-sort="n" title="Shootout losses">SOL</th><% if (sd.hasTies) { %><th data-sort="n">T</th><% } %><% } %>
+    <th class="sorted b" data-sort="n" title="Points">PTS</th>
+    <% if (!_compact) { %><th data-sort="n" title="Points percentage">P%</th><th data-sort="n" title="Regulation wins">RW</th><th data-sort="n" title="Goals for">GF</th><th data-sort="n" title="Goals against">GA</th><th data-sort="n" title="Goal differential">DIFF</th><th title="Home record">HOME</th><th title="Away record">AWAY</th><th title="Last 10 games">L10</th><th title="Current streak">STRK</th><% } %>
+  </tr></thead>
+  <tbody>
+  <% rows.forEach((r, i) => { %>
+    <tr class="<%= _hl && _hl === r.team.id ? 'hl' : '' %><%= _cut && i === _cut - 1 && i < rows.length - 1 ? ' cut' : '' %>"<%- _hl && _hl === r.team.id ? ' style="background:#fffbeb"' : '' %>>
+      <td class="rank"><%= i + 1 %></td>
+      <td class="l sticky"><a class="team-cell" href="<%= LG %>/teams/<%= r.team.slug %>"><img src="<%= teamLogo(r.team) %>" alt="" loading="lazy"><span class="full"><%= _compact ? r.team.city : r.team.city + ' ' + r.team.name %></span><span class="abbr"><%= r.team.abbr %></span></a></td>
+      <td><%= r.gp %></td><td><%= r.w %></td><td><%= r.l %></td><td><%= r.otl %></td>
+      <% if (!_compact) { %><td><%= r.sol %></td><% if (sd.hasTies) { %><td><%= r.t %></td><% } %><% } %>
+      <td class="b sorted"><%= r.pts %></td>
+      <% if (!_compact) { %>
+      <td><%= fmt.pct(r.pct) %></td><td><%= r.rw %></td><td><%= r.gf %></td><td><%= r.ga %></td>
+      <td class="<%= r.diff > 0 ? 'W' : r.diff < 0 ? 'L' : '' %>"><%= r.diff > 0 ? '+' + r.diff : r.diff %></td>
+      <td><%= r.homeRec %></td><td><%= r.awayRec %></td><td><%= r.l10 %></td>
+      <td class="<%= r.streak.startsWith('W') ? 'W' : r.streak.startsWith('L') ? 'L' : 'OT' %>"><%= r.streak %></td>
+      <% } %>
+    </tr>
+  <% }) %>
+  </tbody>
+</table>
+</div>

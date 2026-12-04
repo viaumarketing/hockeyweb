@@ -1,0 +1,63 @@
+'use strict';
+const { all, get, run, getVersion } = require('../db');
+
+const DEFAULTS = {
+  league_name: 'Junior Hockey League',
+  league_short: 'JHL',
+  tagline: 'Where the next generation of hockey plays.',
+  logo_url: '',
+  primary_color: '#0b2346',
+  accent_color: '#c8102e',
+  timezone: 'America/Toronto',
+  points_win: '2',
+  points_otl: '1',
+  points_sol: '1',
+  period_minutes: '20',
+  ot_minutes: '5',
+  playoff_ot_minutes: '20',
+  contact_email: '',
+  contact_phone: '',
+  address: '',
+  facebook: '',
+  instagram: '',
+  twitter: '',
+  youtube: '',
+  about: '',
+  site_url: '',
+  base_domain: '',
+};
+
+const NUMERIC = ['points_win', 'points_otl', 'points_sol', 'period_minutes', 'ot_minutes', 'playoff_ot_minutes'];
+
+let cache = null;
+let cacheV = 0;
+
+function getSettings() {
+  const v = getVersion();
+  if (cache && cacheV === v) return cache;
+  const s = { ...DEFAULTS };
+  for (const row of all('SELECT key, value FROM settings')) s[row.key] = row.value ?? '';
+  for (const k of NUMERIC) s[k] = Number(s[k]) || Number(DEFAULTS[k]);
+  cache = s;
+  cacheV = v;
+  return s;
+}
+
+function setSettings(obj) {
+  for (const [k, v] of Object.entries(obj)) {
+    if (!(k in DEFAULTS)) continue;
+    run('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', k, v == null ? '' : String(v));
+  }
+}
+
+function currentSeason() {
+  return get('SELECT * FROM seasons WHERE is_current = 1 ORDER BY id DESC LIMIT 1')
+    || get('SELECT * FROM seasons ORDER BY id DESC LIMIT 1')
+    || null;
+}
+
+function allSeasons() {
+  return all('SELECT * FROM seasons ORDER BY start_date DESC, id DESC');
+}
+
+module.exports = { DEFAULTS, getSettings, setSettings, currentSeason, allSeasons };

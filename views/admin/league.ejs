@@ -1,0 +1,60 @@
+<%- include('_head') %>
+<div class="grid g-2" style="align-items:start">
+  <div class="stack">
+    <div class="card">
+      <div class="card-h"><h2>Seasons</h2></div>
+      <div class="tbl-wrap"><table class="tbl admin-tbl">
+        <thead><tr><th>Season</th><th>Dates</th><th>Games</th><th></th></tr></thead>
+        <tbody>
+        <% for (const x of seasonsList) { %>
+          <tr><td colspan="4" style="padding:10px 12px">
+            <form method="post" action="/admin/seasons/<%= x.id %>" style="display:grid;grid-template-columns:1.2fr 1fr 1fr auto;gap:8px;align-items:center">
+              <input class="input" name="name" value="<%= x.name %>" aria-label="Season name">
+              <input class="input" type="date" name="start_date" value="<%= x.start_date || '' %>" aria-label="Start">
+              <input class="input" type="date" name="end_date" value="<%= x.end_date || '' %>" aria-label="End">
+              <span class="nowrap"><button class="btn btn-sm">Save</button>
+                <% if (x.is_current) { %><span class="status live">Current</span><% } else { %><button class="btn btn-sm" name="action" value="current">Make current</button><% } %>
+                <% if (!x.games) { %><button class="btn btn-sm btn-danger" name="action" value="delete" data-confirm="Delete this season?">Delete</button><% } %></span>
+            </form>
+            <div class="small muted" style="margin-top:4px"><%= x.games %> games · <%= x.players %> roster spots</div>
+          </td></tr>
+        <% } %>
+        </tbody>
+      </table></div>
+    </div>
+    <div class="card"><div class="card-h"><h2>New season</h2></div><div class="card-b">
+      <form method="post" action="/admin/seasons" class="form-grid">
+        <label class="field"><span>Name</span><input type="text" name="name" placeholder="2027-28" required></label>
+        <label class="field"><span>Start</span><input type="date" name="start_date"></label>
+        <label class="field"><span>End</span><input type="date" name="end_date"></label>
+        <label class="field"><span>Copy rosters from</span><select name="copy_from"><option value="">— Start with empty rosters —</option><% for (const x of seasonsList) { %><option value="<%= x.id %>"><%= x.name %></option><% } %></select><small>Carries every non-released player forward (great for roll-over).</small></label>
+        <label class="check full"><input type="checkbox" name="is_current" value="1"> Make this the current season</label>
+        <div class="full"><button class="btn btn-primary">Create season</button></div>
+      </form>
+    </div></div>
+  </div>
+  <div class="stack">
+    <div class="card">
+      <div class="card-h"><h2>Divisions &amp; Conferences</h2></div>
+      <div class="card-b">
+        <% for (const d of divisions) { %>
+          <form method="post" action="/admin/divisions/<%= d.id %>" style="display:grid;grid-template-columns:1.3fr 1fr 70px auto;gap:8px;align-items:center;margin-bottom:8px">
+            <input class="input" name="name" value="<%= d.name %>" aria-label="Division">
+            <input class="input" name="conference" value="<%= d.conference || '' %>" placeholder="Conference (optional)" aria-label="Conference">
+            <input class="input" type="number" name="sort_order" value="<%= d.sort_order %>" aria-label="Order">
+            <span class="nowrap"><button class="btn btn-sm">Save</button><% if (!d.teams) { %> <button class="btn btn-sm btn-danger" name="action" value="delete" data-confirm="Delete division?">✕</button><% } %></span>
+          </form>
+          <div class="small muted" style="margin:-4px 0 10px"><%= d.teams %> teams</div>
+        <% } %>
+        <form method="post" action="/admin/divisions" style="display:grid;grid-template-columns:1.3fr 1fr 70px auto;gap:8px;align-items:center;margin-top:16px;padding-top:16px;border-top:1px solid var(--line-2)">
+          <input class="input" name="name" placeholder="New division name" required>
+          <input class="input" name="conference" placeholder="Conference (optional)">
+          <input class="input" type="number" name="sort_order" value="<%= divisions.length + 1 %>">
+          <button class="btn btn-sm btn-primary">Add</button>
+        </form>
+      </div>
+    </div>
+    <div class="notice small">Standings group teams by division. Add a conference name to divisions to enable a Conference standings view.</div>
+  </div>
+</div>
+<%- include('_foot') %>

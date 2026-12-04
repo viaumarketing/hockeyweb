@@ -1,0 +1,74 @@
+'use strict';
+const { DatabaseSync } = require('node:sqlite');
+const fs = require('fs');
+const path = require('path');
+
+const DATA_DIR = path.resolve(process.env.DATA_DIR || path.join(__dirname, '..', 'data'));
+const UPLOAD_DIR = path.join(DATA_DIR, 'uploads');
+fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+
+const DB_PATH = process.env.DB_PATH || path.join(DATA_DIR, 'league.db');
+const db = new DatabaseSync(DB_PATH);
+db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
+db.exec(fs.readFileSync(path.join(__dirname, 'schema.sql'), 'utf8'));
+
+// Data version: bumped on every write so computed stats can be cached safely.
+let version = 1;
+const getVersion = () => version;
+const bump = () => { version++; };
+
+const stmts = new Map();
+function stmt(sql) {
+  let s = stmts.get(sql);
+  if (!s) { s = db.prepare(sql); stmts.set(sql, s); }
+  return s;
+}
+const all = (sql, ...p) => stmt(sql).all(...p);
+const get = (sql, ...p) => stmt(sql).get(...p);
+function run(sql, ...p) { bump(); return stmt(sql).run(...p); }
+
+let depth = 0;
+function tx(fn) {
+  if (depth > 0) return fn();
+  depth++;
+  db.exec('BEGIN');
+  try {
+    const r = fn();
+    db.exec('COMMIT');
+    return r;
+  } catch (e) {
+    db.exec('ROLLBACK');
+    throw e;
+  } finally {
+    depth--;
+    bump();
+  }
+}
+
+const IDENT = /^[a-z_][a-z0-9_]*$/;
+function checkIdent(...names) {
+  for (const n of names) if (!IDENT.test(n)) throw new Error('Bad identifier: ' + n);
+}
+
+function insert(table, obj) {
+  const keys = Object.keys(obj);
+  checkIdent(table, ...keys);
+  const sql = `INSERT INTO ${table} (${keys.join(',')}) VALUES (${keys.map(() => '?').join(',')})`;
+  return Number(run(sql, ...keys.map(k => norm(obj[k]))).lastInsertRowid);
+}
+
+function update(table, id, obj) {
+  const keys = Object.keys(obj);
+  if (!keys.length) return;
+  checkIdent(table, ...keys);
+  const sql = `UPDATE ${table} SET ${keys.map(k => `${k} = ?`).join(', ')} WHERE id = ?`;
+  run(sql, ...keys.map(k => norm(obj[k])), id);
+}
+
+function norm(v) {
+  if (v === undefined) return null;
+  if (typeof v === 'boolean') return v ? 1 : 0;
+  return v;
+}
+
+module.exports = { db, all, get, run, tx, insert, update, getVersion, bump, DATA_DIR, UPLOAD_DIR, DB_PATH };

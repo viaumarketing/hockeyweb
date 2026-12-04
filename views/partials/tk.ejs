@@ -1,0 +1,6 @@
+<% const _fin = g.status === 'final', _live = g.status === 'live', _st = _fin || _live; %>
+<a class="tk<%= _live ? ' is-live' : '' %>" href="<%= L %>/games/<%= g.id %>" data-game="<%= g.id %>">
+  <div class="tk-status"><% if (_live) { %><span class="live-dot"></span><% } %><span data-f="status"><%= fmt.statusText(g) %></span></div>
+  <div class="tk-row<%= _fin && g.home_score > g.away_score ? ' lose' : '' %>"><img src="<%= teamLogo(g.away) %>" alt="" loading="lazy"><span class="tk-abbr"><%= g.away.abbr %></span><span class="tk-score" data-f="away"><%= _st ? g.away_score : '' %></span></div>
+  <div class="tk-row<%= _fin && g.away_score > g.home_score ? ' lose' : '' %>"><img src="<%= teamLogo(g.home) %>" alt="" loading="lazy"><span class="tk-abbr"><%= g.home.abbr %></span><span class="tk-score" data-f="home"><%= _st ? g.home_score : '' %></span></div>
+</a>

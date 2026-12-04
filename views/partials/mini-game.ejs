@@ -1,0 +1,8 @@
+<% const _fin = g.status === 'final', _live = g.status === 'live'; %>
+<li data-game="<%= g.id %>"><a href="<%= L %>/games/<%= g.id %>">
+  <div class="mg-teams">
+    <div class="mg-t<%= _fin && g.home_score > g.away_score ? ' lose' : '' %>"><img src="<%= teamLogo(g.away) %>" alt=""><span><%= g.away.city %></span><b data-f="away"><%= _fin || _live ? g.away_score : '' %></b></div>
+    <div class="mg-t<%= _fin && g.away_score > g.home_score ? ' lose' : '' %>"><img src="<%= teamLogo(g.home) %>" alt=""><span><%= g.home.city %></span><b data-f="home"><%= _fin || _live ? g.home_score : '' %></b></div>
+  </div>
+  <div class="mg-meta"><% if (_live) { %><span class="badge badge-live"><span class="live-dot"></span><span data-f="status"><%= fmt.statusText(g) %></span></span><% } else { %><b><%= fmt.fmtDate(g.date, 'day') %></b><br><span data-f="status"><%= fmt.statusText(g) %></span><% } %></div>
+</a></li>

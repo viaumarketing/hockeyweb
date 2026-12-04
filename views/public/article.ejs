@@ -1,0 +1,27 @@
+<%- include('../partials/head', { description: n.summary || '' }) %>
+<main id="main" class="page"><div class="container">
+  <div class="layout">
+    <article class="article">
+      <%- include('../partials/art', { artTeam: team, artCls: '', artImg: n.image_url }) %>
+      <div class="article-body">
+        <span class="tag"><%= team ? team.city + ' ' + team.name : 'League News' %></span>
+        <h1><%= n.title %></h1>
+        <div class="byline"><span><%= fmt.fmtDate(n.published_at.slice(0, 10), 'long') %></span><% if (n.author) { %><span>· By <%= n.author %></span><% } %></div>
+        <% if (n.summary) { %><p style="font-size:19px;color:var(--ink-2);font-weight:500"><%= n.summary %></p><% } %>
+        <div class="prose"><%- md.render(n.body) %></div>
+      </div>
+    </article>
+    <aside class="stack">
+      <% if (team) { %>
+      <div class="card"><div class="card-b" style="display:flex;gap:14px;align-items:center"><img src="<%= teamLogo(team) %>" alt="" style="width:64px;height:64px"><div><b><%= team.city %> <%= team.name %></b><br><a class="small" href="<%= LG %>/teams/<%= team.slug %>">Team page →</a></div></div></div>
+      <% } %>
+      <div class="card">
+        <div class="card-h"><h3>More News</h3></div>
+        <ul class="headlines">
+          <% for (const m of more) { %><li><a href="<%= L %>/news/<%= m.slug %>"><span class="thumb" style="background:<%= m.team ? fmt.safeColor(m.team.primary_color) : fmt.safeColor(s.primary_color) %>"><img src="<%= m.team ? teamLogo(m.team) : leagueLogo %>" alt=""></span><span><h4><%= m.title %></h4><span class="meta"><%= fmt.fmtDate(m.published_at.slice(0, 10), 'day') %></span></span></a></li><% } %>
+        </ul>
+      </div>
+    </aside>
+  </div>
+</div></main>
+<%- include('../partials/foot') %>

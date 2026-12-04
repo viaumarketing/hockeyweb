@@ -1,0 +1,702 @@
+'use strict';
+// Admin panel: league setup, teams, rosters, schedule, results, live scorekeeping, news, sponsors, users.
+const express = require('express');
+const path = require('path');
+const crypto = require('crypto');
+const multer = require('multer');
+
+const { all, get, run, tx, insert, update, UPLOAD_DIR } = require('../db');
+const { getSettings, setSettings, DEFAULTS } = require('../lib/settings');
+const { requireLogin, requireRole, canManageTeam, canScore, hashPassword, verifyPassword } = require('../lib/auth');
+const st = require('../lib/stats');
+const fmt = require('../lib/format');
+const games = require('../lib/games');
+const schedule = require('../lib/schedule');
+const csv = require('../lib/csv');
+const live = require('../lib/live');
+
+const router = express.Router();
+
+const IMG_TYPES = { 'image/png': '.png', 'image/jpeg': '.jpg', 'image/gif': '.gif', 'image/webp': '.webp' };
+const upload = multer({
+  storage: multer.diskStorage({
+    destination: UPLOAD_DIR,
+    filename: (req, file, cb) => cb(null, crypto.randomBytes(12).toString('hex') + IMG_TYPES[file.mimetype]),
+  }),
+  limits: { fileSize: 5 * 1024 * 1024, files: 4 },
+  fileFilter: (req, file, cb) => cb(null, !!IMG_TYPES[file.mimetype]),
+});
+const csvUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 2 * 1024 * 1024 } });
+
+router.use(requireLogin);
+router.use((req, res, next) => {
+  res.locals.u = req.user;
+  res.locals.isAdmin = req.user.role === 'admin';
+  res.locals.myTeam = req.user.team_id ? st.teamsMap().map.get(req.user.team_id) : null;
+  res.set('Cache-Control', 'no-store');
+  next();
+});
+
+const adminOnly = requireRole('admin');
+function forbid() { const e = new Error('You do not have permission to do that.'); e.status = 403; return e; }
+function notFound() { const e = new Error('Not found'); e.status = 404; return e; }
+function guardTeam(req, teamId) { if (!canManageTeam(req.user, teamId)) throw forbid(); }
+function back(res, url, msg, isErr) { res.redirect(`${url}${url.includes('?') ? '&' : '?'}${isErr ? 'err' : 'ok'}=${encodeURIComponent(msg)}`); }
+const str = v => (v == null ? '' : String(v).trim());
+const nul = v => (str(v) === '' ? null : str(v));
+const color = (v, d) => fmt.safeColor(str(v), d);
+function imageField(req, field, current) {
+  const f = (req.files || []).find(x => x.fieldname === field);
+  if (f) return `/uploads/${f.filename}`;
+  if (req.body[`${field}_clear`]) return null;
+  const url = str(req.body[field]);
+  if (url) return fmt.safeUrl(url) || current || null;
+  return current || null;
+}
+function seasonParam(req) {
+  const id = Number(req.query.season || (req.body && req.body.season_id));
+  return (id && get('SELECT * FROM seasons WHERE id = ?', id)) || require('../lib/settings').currentSeason();
+}
+
+// ---------------------------------------------------------------------------
+// Dashboard
+// ---------------------------------------------------------------------------
+router.get('/', (req, res) => {
+  const s = getSettings();
+  const today = fmt.todayISO(s.timezone);
+  const season = res.locals.season;
+  const sid = season ? season.id : 0;
+  let todays = st.scheduleFor(sid, { from: today, to: today });
+  let needs = st.decorateGames(all(`SELECT * FROM games WHERE season_id = ? AND date < ? AND status IN ('scheduled', 'live') ORDER BY date DESC LIMIT 20`, sid, today));
+  let upcoming = st.decorateGames(all(`SELECT * FROM games WHERE season_id = ? AND date > ? AND status = 'scheduled' ORDER BY date, time LIMIT 8`, sid, today));
+  if (req.user.role === 'team') {
+    const mine = g => g.home_team_id === req.user.team_id || g.away_team_id === req.user.team_id;
+    todays = todays.filter(mine); needs = needs.filter(mine); upcoming = upcoming.filter(mine);
+  }
+  const counts = {
+    teams: get('SELECT COUNT(*) AS n FROM teams WHERE active = 1').n,
+    players: get('SELECT COUNT(*) AS n FROM roster WHERE season_id = ?', sid).n,
+    played: get("SELECT COUNT(*) AS n FROM games WHERE season_id = ? AND status = 'final'", sid).n,
+    scheduled: get("SELECT COUNT(*) AS n FROM games WHERE season_id = ? AND status = 'scheduled'", sid).n,
+    live: get("SELECT COUNT(*) AS n FROM games WHERE status = 'live'").n,
+    viewers: live.clientCount(),
+  };
+  res.render('admin/dashboard', { title: 'Dashboard', todays, needs, upcoming, counts, canScore: g => canScore(req.user, g) });
+});
+
+// ---------------------------------------------------------------------------
+// Settings
+// ---------------------------------------------------------------------------
+router.get('/settings', adminOnly, (req, res) => {
+  res.render('admin/settings', { title: 'League Settings', tzs: Intl.supportedValuesOf ? Intl.supportedValuesOf('timeZone').filter(z => /^America\//.test(z)) : ['America/Toronto'] });
+});
+router.post('/settings', adminOnly, upload.any(), (req, res) => {
+  const s = getSettings();
+  const b = req.body;
+  const out = {};
+  for (const k of Object.keys(DEFAULTS)) if (k in b && k !== 'logo_url') out[k] = str(b[k]);
+  out.primary_color = color(b.primary_color, s.primary_color);
+  out.accent_color = color(b.accent_color, s.accent_color);
+  out.logo_url = imageField(req, 'logo_url', s.logo_url) || '';
+  for (const k of ['points_win', 'points_otl', 'points_sol', 'period_minutes', 'ot_minutes', 'playoff_ot_minutes']) {
+    if (k in b) out[k] = String(Math.max(0, Math.min(60, Number(b[k]) || 0)));
+  }
+  out.base_domain = str(b.base_domain).toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '');
+  if (!out.league_name) out.league_name = s.league_name;
+  setSettings(out);
+  back(res, '/admin/settings', 'Settings saved');
+});
+
+// ---------------------------------------------------------------------------
+// Seasons & divisions
+// ---------------------------------------------------------------------------
+router.get('/league', adminOnly, (req, res) => {
+  const seasons = all(`SELECT s.*, (SELECT COUNT(*) FROM games g WHERE g.season_id = s.id) AS games,
+    (SELECT COUNT(*) FROM roster r WHERE r.season_id = s.id) AS players FROM seasons s ORDER BY start_date DESC, id DESC`);
+  const divisions = all('SELECT d.*, (SELECT COUNT(*) FROM teams t WHERE t.division_id = d.id) AS teams FROM divisions d ORDER BY sort_order, name');
+  res.render('admin/league', { title: 'Seasons & Divisions', seasonsList: seasons, divisions });
+});
+router.post('/seasons', adminOnly, (req, res) => {
+  const name = str(req.body.name);
+  if (!name) return back(res, '/admin/league', 'Season name is required', true);
+  tx(() => {
+    const id = insert('seasons', { name, start_date: nul(req.body.start_date), end_date: nul(req.body.end_date), is_current: 0 });
+    if (req.body.is_current) { run('UPDATE seasons SET is_current = 0'); run('UPDATE seasons SET is_current = 1 WHERE id = ?', id); }
+    const from = Number(req.body.copy_from);
+    if (from) {
+      run(`INSERT OR IGNORE INTO roster (season_id, team_id, player_id, number, status, letter)
+        SELECT ?, team_id, player_id, number, status, letter FROM roster WHERE season_id = ? AND status != 'released'`, id, from);
+    }
+  });
+  back(res, '/admin/league', 'Season created');
+});
+router.post('/seasons/:id', adminOnly, (req, res) => {
+  const id = Number(req.params.id);
+  if (req.body.action === 'current') {
+    tx(() => { run('UPDATE seasons SET is_current = 0'); run('UPDATE seasons SET is_current = 1 WHERE id = ?', id); });
+    return back(res, '/admin/league', 'Current season updated');
+  }
+  if (req.body.action === 'delete') {
+    const n = get('SELECT COUNT(*) AS n FROM games WHERE season_id = ?', id).n;
+    if (n) return back(res, '/admin/league', 'Delete the season\'s games first', true);
+    run('DELETE FROM seasons WHERE id = ?', id);
+    return back(res, '/admin/league', 'Season deleted');
+  }
+  update('seasons', id, { name: str(req.body.name) || 'Season', start_date: nul(req.body.start_date), end_date: nul(req.body.end_date) });
+  back(res, '/admin/league', 'Season saved');
+});
+router.post('/divisions', adminOnly, (req, res) => {
+  if (!str(req.body.name)) return back(res, '/admin/league', 'Division name is required', true);
+  insert('divisions', { name: str(req.body.name), conference: nul(req.body.conference), sort_order: Number(req.body.sort_order) || 0 });
+  back(res, '/admin/league', 'Division added');
+});
+router.post('/divisions/:id', adminOnly, (req, res) => {
+  const id = Number(req.params.id);
+  if (req.body.action === 'delete') { run('DELETE FROM divisions WHERE id = ?', id); return back(res, '/admin/league', 'Division deleted'); }
+  update('divisions', id, { name: str(req.body.name), conference: nul(req.body.conference), sort_order: Number(req.body.sort_order) || 0 });
+  back(res, '/admin/league', 'Division saved');
+});
+
+// ---------------------------------------------------------------------------
+// Teams
+// ---------------------------------------------------------------------------
+router.get('/teams', (req, res) => {
+  if (req.user.role !== 'admin') {
+    if (req.user.team_id) return res.redirect(`/admin/teams/${req.user.team_id}`);
+    throw forbid();
+  }
+  const sid = res.locals.season ? res.locals.season.id : 0;
+  const teams = all(`SELECT t.*, d.name AS division_name, (SELECT COUNT(*) FROM roster r WHERE r.team_id = t.id AND r.season_id = ?) AS players
+    FROM teams t LEFT JOIN divisions d ON d.id = t.division_id ORDER BY t.active DESC, d.sort_order, t.city`, sid);
+  res.render('admin/teams', { title: 'Teams', teams });
+});
+
+function teamFields(req, current = {}) {
+  const b = req.body;
+  const out = {
+    city: str(b.city) || current.city, name: str(b.name) || current.name,
+    abbr: (str(b.abbr) || current.abbr || '').toUpperCase().slice(0, 5),
+    primary_color: color(b.primary_color, current.primary_color || '#0b2346'),
+    secondary_color: color(b.secondary_color, current.secondary_color || '#f2c14e'),
+    logo_url: imageField(req, 'logo_url', current.logo_url),
+    arena: nul(b.arena), arena_address: nul(b.arena_address), website: nul(b.website), email: nul(b.email), phone: nul(b.phone),
+    facebook: nul(b.facebook), instagram: nul(b.instagram), twitter: nul(b.twitter), youtube: nul(b.youtube),
+    tickets_url: nul(b.tickets_url), tickets_info: nul(b.tickets_info), about: nul(b.about), founded: nul(b.founded),
+  };
+  if (req.user.role === 'admin') {
+    out.division_id = Number(b.division_id) || null;
+    out.custom_domain = nul(str(b.custom_domain).toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, ''));
+    out.active = b.active ? 1 : 0;
+    const slug = fmt.slugify(str(b.slug) || `${out.city} ${out.name}`);
+    if (slug) out.slug = slug;
+  }
+  return out;
+}
+
+router.get('/teams/new', adminOnly, (req, res) => {
+  res.render('admin/team-form', { title: 'New Team', t: { active: 1, primary_color: '#0b2346', secondary_color: '#f2c14e' }, staff: [], divisions: all('SELECT * FROM divisions ORDER BY sort_order, name') });
+});
+router.post('/teams', adminOnly, upload.any(), (req, res) => {
+  const f = teamFields(req);
+  if (!f.city || !f.name || !f.abbr) return back(res, '/admin/teams/new', 'City, name and abbreviation are required', true);
+  if (get('SELECT id FROM teams WHERE slug = ?', f.slug)) f.slug = `${f.slug}-${Date.now().toString(36).slice(-4)}`;
+  const id = insert('teams', f);
+  back(res, `/admin/teams/${id}`, 'Team created');
+});
+router.get('/teams/:id', (req, res) => {
+  const t = get('SELECT * FROM teams WHERE id = ?', Number(req.params.id));
+  if (!t) throw notFound();
+  guardTeam(req, t.id);
+  res.render('admin/team-form', {
+    title: `${t.city} ${t.name}`, t, staff: all('SELECT * FROM staff WHERE team_id = ? ORDER BY sort_order, id', t.id),
+    divisions: all('SELECT * FROM divisions ORDER BY sort_order, name'),
+  });
+});
+router.post('/teams/:id', upload.any(), (req, res) => {
+  const t = get('SELECT * FROM teams WHERE id = ?', Number(req.params.id));
+  if (!t) throw notFound();
+  guardTeam(req, t.id);
+  if (req.body.action === 'delete' && req.user.role === 'admin') {
+    const n = get('SELECT COUNT(*) AS n FROM games WHERE home_team_id = ? OR away_team_id = ?', t.id, t.id).n;
+    if (n) return back(res, `/admin/teams/${t.id}`, 'This team has games. Mark it inactive instead.', true);
+    run('DELETE FROM teams WHERE id = ?', t.id);
+    return back(res, '/admin/teams', 'Team deleted');
+  }
+  const f = teamFields(req, t);
+  if (f.slug && f.slug !== t.slug && get('SELECT id FROM teams WHERE slug = ? AND id != ?', f.slug, t.id)) delete f.slug;
+  if (f.custom_domain && get('SELECT id FROM teams WHERE custom_domain = ? AND id != ?', f.custom_domain, t.id)) return back(res, `/admin/teams/${t.id}`, 'That domain is used by another team', true);
+  update('teams', t.id, f);
+  back(res, `/admin/teams/${t.id}`, 'Team saved');
+});
+router.post('/teams/:id/staff', (req, res) => {
+  const id = Number(req.params.id);
+  guardTeam(req, id);
+  if (str(req.body.name) && str(req.body.role)) {
+    insert('staff', { team_id: id, name: str(req.body.name), role: str(req.body.role), email: nul(req.body.email), sort_order: Number(req.body.sort_order) || 0 });
+  }
+  back(res, `/admin/teams/${id}#staff`, 'Staff updated');
+});
+router.post('/staff/:id/delete', (req, res) => {
+  const m = get('SELECT * FROM staff WHERE id = ?', Number(req.params.id));
+  if (!m) throw notFound();
+  guardTeam(req, m.team_id);
+  run('DELETE FROM staff WHERE id = ?', m.id);
+  back(res, `/admin/teams/${m.team_id}#staff`, 'Staff member removed');
+});
+
+// ---------------------------------------------------------------------------
+// Rosters & players
+// ---------------------------------------------------------------------------
+router.get('/teams/:id/roster', (req, res) => {
+  const t = get('SELECT * FROM teams WHERE id = ?', Number(req.params.id));
+  if (!t) throw notFound();
+  guardTeam(req, t.id);
+  const season = seasonParam(req);
+  const roster = season ? st.teamRoster(season.id, t.id) : [];
+  res.render('admin/roster', { title: `${t.name} Roster`, t, rseason: season, roster });
+});
+
+function playerFields(b) {
+  return {
+    first_name: str(b.first_name), last_name: str(b.last_name),
+    position: ['C', 'LW', 'RW', 'F', 'D', 'G'].includes(b.position) ? b.position : 'F',
+    shoots: ['L', 'R'].includes(b.shoots) ? b.shoots : null,
+    birthdate: /^\d{4}-\d{2}-\d{2}$/.test(str(b.birthdate)) ? str(b.birthdate) : null,
+    hometown: nul(b.hometown), height: nul(b.height), weight: Number(b.weight) || null,
+  };
+}
+
+router.post('/teams/:id/roster', (req, res) => {
+  const t = get('SELECT * FROM teams WHERE id = ?', Number(req.params.id));
+  if (!t) throw notFound();
+  guardTeam(req, t.id);
+  const season = seasonParam(req);
+  const url = `/admin/teams/${t.id}/roster?season=${season.id}`;
+  let pid = Number(req.body.player_id);
+  if (!pid) {
+    const f = playerFields(req.body);
+    if (!f.first_name || !f.last_name) return back(res, url, 'First and last name are required', true);
+    pid = insert('players', f);
+  }
+  run(`INSERT INTO roster (season_id, team_id, player_id, number, status, letter) VALUES (?, ?, ?, ?, ?, ?)
+    ON CONFLICT(season_id, team_id, player_id) DO UPDATE SET number = excluded.number, status = excluded.status`,
+  season.id, t.id, pid, nul(req.body.number), str(req.body.status) || 'active', nul(req.body.letter));
+  back(res, url, 'Player added to roster');
+});
+
+router.post('/teams/:id/roster/import', csvUpload.single('file'), (req, res) => {
+  const t = get('SELECT * FROM teams WHERE id = ?', Number(req.params.id));
+  if (!t) throw notFound();
+  guardTeam(req, t.id);
+  const season = seasonParam(req);
+  const url = `/admin/teams/${t.id}/roster?season=${season.id}`;
+  const text = req.file ? req.file.buffer.toString('utf8') : str(req.body.csv);
+  const rows = csv.parseObjects(text);
+  let n = 0;
+  tx(() => {
+    for (const r of rows) {
+      const first = r.first_name || r.first || (r.name || '').split(' ')[0];
+      const last = r.last_name || r.last || (r.name || '').split(' ').slice(1).join(' ');
+      if (!first || !last) continue;
+      const pos = String(r.position || r.pos || 'F').toUpperCase();
+      const f = playerFields({ first_name: first, last_name: last, position: pos, shoots: String(r.shoots || r.catches || '').toUpperCase(), birthdate: r.birthdate || r.dob, hometown: r.hometown, height: r.height, weight: r.weight });
+      const existing = get(`SELECT p.id FROM players p JOIN roster ro ON ro.player_id = p.id WHERE ro.team_id = ? AND p.first_name = ? AND p.last_name = ? LIMIT 1`, t.id, f.first_name, f.last_name);
+      let pid;
+      if (existing) { pid = existing.id; update('players', pid, f); } else pid = insert('players', f);
+      run(`INSERT INTO roster (season_id, team_id, player_id, number) VALUES (?, ?, ?, ?)
+        ON CONFLICT(season_id, team_id, player_id) DO UPDATE SET number = excluded.number`, season.id, t.id, pid, nul(r.number || r.no || r.jersey));
+      n++;
+    }
+  });
+  back(res, url, `Imported ${n} player${n === 1 ? '' : 's'}`, n === 0);
+});
+
+router.post('/roster/:id', (req, res) => {
+  const r = get('SELECT * FROM roster WHERE id = ?', Number(req.params.id));
+  if (!r) throw notFound();
+  guardTeam(req, r.team_id);
+  const url = `/admin/teams/${r.team_id}/roster?season=${r.season_id}`;
+  if (req.body.action === 'delete') {
+    run('DELETE FROM roster WHERE id = ?', r.id);
+    return back(res, url, 'Removed from roster');
+  }
+  if (req.body.action === 'move' && req.user.role === 'admin') {
+    const to = Number(req.body.to_team);
+    if (to && to !== r.team_id) {
+      tx(() => {
+        run("UPDATE roster SET status = 'released' WHERE id = ?", r.id);
+        run(`INSERT INTO roster (season_id, team_id, player_id, number, status) VALUES (?, ?, ?, ?, 'active')
+          ON CONFLICT(season_id, team_id, player_id) DO UPDATE SET status = 'active'`, r.season_id, to, r.player_id, r.number);
+      });
+      return back(res, url, 'Player moved (trade/transfer recorded)');
+    }
+  }
+  update('roster', r.id, { number: nul(req.body.number), status: ['active', 'injured', 'suspended', 'released', 'AP'].includes(req.body.status) ? req.body.status : 'active', letter: ['C', 'A'].includes(req.body.letter) ? req.body.letter : null });
+  back(res, url, 'Roster updated');
+});
+
+router.get('/players', (req, res) => {
+  const q = str(req.query.q);
+  const sid = res.locals.season ? res.locals.season.id : 0;
+  const where = [];
+  const p = [sid];
+  if (q) { where.push("(p.first_name || ' ' || p.last_name) LIKE ?"); p.push(`%${q.replace(/[%_]/g, '')}%`); }
+  if (req.user.role === 'team') { where.push('r.team_id = ?'); p.push(req.user.team_id); }
+  const players = all(`SELECT p.*, r.number, r.team_id, r.status FROM players p LEFT JOIN roster r ON r.player_id = p.id AND r.season_id = ?
+    ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY p.last_name, p.first_name LIMIT 300`, ...p)
+    .map(x => ({ ...x, team: x.team_id ? st.teamsMap().map.get(x.team_id) : null }));
+  res.render('admin/players', { title: 'Players', players, q });
+});
+
+function canEditPlayer(user, playerId) {
+  if (user.role === 'admin') return true;
+  if (user.role !== 'team') return false;
+  return !!get('SELECT 1 FROM roster WHERE player_id = ? AND team_id = ?', playerId, user.team_id);
+}
+router.get('/players/:id', (req, res) => {
+  const p = get('SELECT * FROM players WHERE id = ?', Number(req.params.id));
+  if (!p) throw notFound();
+  if (!canEditPlayer(req.user, p.id)) throw forbid();
+  res.render('admin/player-form', { title: `${p.first_name} ${p.last_name}`, p, history: st.playerSeasons(p.id) });
+});
+router.post('/players/:id', upload.any(), (req, res) => {
+  const p = get('SELECT * FROM players WHERE id = ?', Number(req.params.id));
+  if (!p) throw notFound();
+  if (!canEditPlayer(req.user, p.id)) throw forbid();
+  if (req.body.action === 'delete' && req.user.role === 'admin') {
+    run('DELETE FROM players WHERE id = ?', p.id);
+    return back(res, '/admin/players', 'Player deleted');
+  }
+  const f = playerFields(req.body);
+  if (!f.first_name || !f.last_name) return back(res, `/admin/players/${p.id}`, 'Name is required', true);
+  f.bio = nul(req.body.bio);
+  f.photo_url = imageField(req, 'photo_url', p.photo_url);
+  update('players', p.id, f);
+  back(res, `/admin/players/${p.id}`, 'Player saved');
+});
+
+// ---------------------------------------------------------------------------
+// Schedule & games
+// ---------------------------------------------------------------------------
+router.get('/schedule', (req, res) => {
+  const season = seasonParam(req);
+  const teamId = Number(req.query.team) || (req.user.role === 'team' ? req.user.team_id : null);
+  const status = ['scheduled', 'live', 'final', 'postponed', 'cancelled'].includes(req.query.status) ? req.query.status : null;
+  let list = season ? st.scheduleFor(season.id, { teamId, status }) : [];
+  const month = /^\d{4}-\d{2}$/.test(req.query.month || '') ? req.query.month : null;
+  const months = [...new Set(list.map(g => g.date.slice(0, 7)))];
+  if (month) list = list.filter(g => g.date.startsWith(month));
+  res.render('admin/schedule', { title: 'Schedule & Results', list, sseason: season, teamId, status, month, months, canScore: g => canScore(req.user, g) });
+});
+
+function gameFields(b) {
+  const home = Number(b.home_team_id), away = Number(b.away_team_id);
+  if (!home || !away || home === away) { const e = new Error('Choose two different teams'); e.status = 400; throw e; }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(str(b.date))) { const e = new Error('A valid date is required'); e.status = 400; throw e; }
+  const homeTeam = get('SELECT arena FROM teams WHERE id = ?', home);
+  return {
+    date: str(b.date), time: /^\d{2}:\d{2}$/.test(str(b.time)) ? str(b.time) : null,
+    home_team_id: home, away_team_id: away, venue: nul(b.venue) || (homeTeam && homeTeam.arena) || null,
+    game_type: ['regular', 'playoff', 'exhibition'].includes(b.game_type) ? b.game_type : 'regular',
+    game_number: nul(b.game_number), series_label: nul(b.series_label), notes: nul(b.notes),
+  };
+}
+
+router.post('/games', adminOnly, (req, res) => {
+  const season = seasonParam(req);
+  try {
+    const f = gameFields(req.body);
+    const id = insert('games', { ...f, season_id: season.id });
+    live.publish(id);
+    back(res, `/admin/schedule?season=${season.id}`, `Game added (${fmt.fmtDate(f.date, 'medium')})`);
+  } catch (e) { back(res, `/admin/schedule?season=${season.id}`, e.message, true); }
+});
+
+router.get('/schedule/generate', adminOnly, (req, res) => {
+  const season = seasonParam(req);
+  res.render('admin/generate', { title: 'Schedule Generator', gseason: season, preview: null, form: { start_date: season && season.start_date, end_date: season && season.end_date, meetings: 4, days: ['5', '6', '0'], t5: '19:30', t6: '19:00', t0: '14:00', teams: st.teamsMap().rows.filter(t => t.active).map(t => String(t.id)) } });
+});
+router.post('/schedule/generate', adminOnly, (req, res) => {
+  const season = seasonParam(req);
+  const b = req.body;
+  const arr = v => (Array.isArray(v) ? v : v == null ? [] : [v]);
+  const form = { ...b, days: arr(b.days), teams: arr(b.teams) };
+  const times = {};
+  for (let d = 0; d < 7; d++) if (b[`t${d}`]) times[d] = str(b[`t${d}`]);
+  const result = schedule.generate({
+    teamIds: form.teams.map(Number), startDate: str(b.start_date), endDate: nul(b.end_date), days: form.days.map(Number),
+    times, meetings: Number(b.meetings) || 1, skip: str(b.skip).split(/[\s,]+/), seed: Number(b.seed) || Date.now() % 100000,
+  });
+  const teams = st.teamsMap().map;
+  if (b.commit && !result.error) {
+    const n = tx(() => {
+      if (b.replace) run("DELETE FROM games WHERE season_id = ? AND status = 'scheduled' AND game_type = ? AND id NOT IN (SELECT DISTINCT game_id FROM game_events)", season.id, b.game_type === 'exhibition' ? 'exhibition' : 'regular');
+      for (const g of result.games) {
+        insert('games', { ...g, season_id: season.id, game_type: b.game_type === 'exhibition' ? 'exhibition' : 'regular', venue: (teams.get(g.home_team_id) || {}).arena || null });
+      }
+      return result.games.length;
+    });
+    return back(res, `/admin/schedule?season=${season.id}`, `${n} games created`);
+  }
+  res.render('admin/generate', { title: 'Schedule Generator', gseason: season, form, preview: { ...result, seed: Number(b.seed) || 0, games: result.games.map(g => ({ ...g, home: teams.get(g.home_team_id), away: teams.get(g.away_team_id) })) } });
+});
+
+router.post('/schedule/import', adminOnly, csvUpload.single('file'), (req, res) => {
+  const season = seasonParam(req);
+  const url = `/admin/schedule?season=${season.id}`;
+  const rows = csv.parseObjects(req.file ? req.file.buffer.toString('utf8') : str(req.body.csv));
+  const teams = st.teamsMap().rows;
+  const find = v => {
+    const x = str(v).toLowerCase();
+    return teams.find(t => [t.abbr, t.slug, t.name, t.city, `${t.city} ${t.name}`].some(k => String(k).toLowerCase() === x));
+  };
+  const errors = [];
+  let n = 0;
+  tx(() => {
+    rows.forEach((r, i) => {
+      const home = find(r.home), away = find(r.away || r.visitor);
+      const date = str(r.date);
+      if (!home || !away || !/^\d{4}-\d{2}-\d{2}$/.test(date)) { errors.push(i + 2); return; }
+      let time = str(r.time);
+      const m = time.match(/^(\d{1,2}):(\d{2})\s*(am|pm)?$/i);
+      if (m) { let h = Number(m[1]); if (m[3] && /pm/i.test(m[3]) && h < 12) h += 12; if (m[3] && /am/i.test(m[3]) && h === 12) h = 0; time = `${String(h).padStart(2, '0')}:${m[2]}`; } else time = null;
+      insert('games', { season_id: season.id, date, time, home_team_id: home.id, away_team_id: away.id, venue: str(r.venue) || home.arena, game_type: ['playoff', 'exhibition'].includes(str(r.type).toLowerCase()) ? str(r.type).toLowerCase() : 'regular', game_number: nul(r.game || r.number) });
+      n++;
+    });
+  });
+  back(res, url, `Imported ${n} games${errors.length ? `; skipped rows ${errors.slice(0, 10).join(', ')}` : ''}`, n === 0);
+});
+
+router.post('/schedule/clear', adminOnly, (req, res) => {
+  const season = seasonParam(req);
+  const r = run("DELETE FROM games WHERE season_id = ? AND status = 'scheduled' AND id NOT IN (SELECT DISTINCT game_id FROM game_events)", season.id);
+  back(res, `/admin/schedule?season=${season.id}`, `Deleted ${r.changes} unplayed games`);
+});
+
+router.get('/games/:id', (req, res) => {
+  const g = games.getGame(req.params.id);
+  if (!canScore(req.user, g)) throw forbid();
+  const detail = st.gameDetail(g.id);
+  res.render('admin/game-form', { title: `Game #${g.game_number || g.id}`, g, detail });
+});
+router.post('/games/:id', (req, res) => {
+  const g = games.getGame(req.params.id);
+  const url = `/admin/games/${g.id}`;
+  const a = req.body.action;
+  if (a === 'result') {
+    if (!canScore(req.user, g)) throw forbid();
+    games.quickResult(g.id, req.body);
+    return back(res, url, 'Final score saved');
+  }
+  if (req.user.role !== 'admin') throw forbid();
+  if (a === 'delete') {
+    run('DELETE FROM games WHERE id = ?', g.id);
+    return back(res, `/admin/schedule?season=${g.season_id}`, 'Game deleted');
+  }
+  if (['scheduled', 'postponed', 'cancelled'].includes(a)) {
+    games.setStatus(g.id, a);
+    return back(res, url, `Game marked ${a}`);
+  }
+  try {
+    update('games', g.id, gameFields(req.body));
+    live.publish(g.id);
+    back(res, url, 'Game saved');
+  } catch (e) { back(res, url, e.message, true); }
+});
+
+// ---------------------------------------------------------------------------
+// Live scorekeeper console + its JSON API
+// ---------------------------------------------------------------------------
+router.get('/games/:id/live', (req, res) => {
+  const g = games.getGame(req.params.id);
+  if (!canScore(req.user, g)) throw forbid();
+  const teams = st.teamsMap().map;
+  res.render('admin/live', { title: 'Live Scorekeeper', g, home: teams.get(g.home_team_id), away: teams.get(g.away_team_id), layoutFull: true });
+});
+
+function consoleState(gameId) {
+  const g = games.getGame(gameId);
+  const s = getSettings();
+  const teams = st.teamsMap().map;
+  const lineup = all('SELECT team_id, player_id FROM game_lineups WHERE game_id = ?', g.id);
+  const side = tid => {
+    const t = teams.get(tid);
+    return {
+      id: t.id, abbr: t.abbr, city: t.city, name: t.name, color: t.primary_color, color2: t.secondary_color, logo: require('../lib/logo').teamLogoUrl(t),
+      roster: st.teamRoster(g.season_id, tid).map(p => ({ id: p.id, number: p.number || '', first: p.first_name, last: p.last_name, pos: p.position, status: p.status })),
+      lineup: lineup.filter(l => l.team_id === tid).map(l => l.player_id),
+    };
+  };
+  return {
+    serverNow: Date.now(),
+    game: {
+      id: g.id, status: g.status, game_type: g.game_type, date: g.date, time: g.time, venue: g.venue, period: g.period, intermission: !!g.intermission,
+      clockRemaining: fmt.clockRemaining(g), clockRunning: !!g.clock_running, periodLength: fmt.periodLengthSec(g.period || 1, g.game_type, s),
+      periodLengths: Array.from({ length: Math.max(5, (g.period || 1) + 2) }, (_, i) => fmt.periodLengthSec(i || 1, g.game_type, s)),
+      periodLabel: fmt.periodLabel(g.period, g.game_type), home_score: g.home_score, away_score: g.away_score, final_type: g.final_type,
+      so_winner_team_id: g.so_winner_team_id, suggestedFinal: games.suggestFinalType(g), statusText: fmt.statusText(g),
+      star1_id: g.star1_id, star2_id: g.star2_id, star3_id: g.star3_id, attendance: g.attendance, officials: g.officials, notes: g.notes,
+    },
+    home: side(g.home_team_id), away: side(g.away_team_id),
+    events: all('SELECT * FROM game_events WHERE game_id = ? ORDER BY period, elapsed, id', g.id),
+    shots: all('SELECT team_id, period, shots FROM game_shots WHERE game_id = ?', g.id),
+  };
+}
+
+const api = express.Router({ mergeParams: true });
+router.use('/api/games/:id', api);
+api.use((req, res, next) => {
+  try {
+    const g = games.getGame(req.params.id);
+    if (!canScore(req.user, g)) return res.status(403).json({ error: 'Not allowed to score this game' });
+    req.game = g;
+    next();
+  } catch (e) { next(e); }
+});
+const ok = (req, res) => res.json({ state: consoleState(req.game.id) });
+const wrap = fn => (req, res, next) => { try { fn(req, res); ok(req, res); } catch (e) { next(e); } };
+
+api.get('/state', (req, res) => ok(req, res));
+api.post('/start', wrap(req => games.startGame(req.game.id)));
+api.post('/clock', wrap(req => games.clock(req.game.id, req.body.action, req.body.value)));
+api.post('/events', wrap(req => games.addEvent(req.game.id, req.body)));
+api.post('/events/:eid', wrap(req => games.updateEvent(req.game.id, req.params.eid, req.body)));
+api.post('/events/:eid/delete', wrap(req => games.deleteEvent(req.game.id, req.params.eid)));
+api.post('/shots', wrap(req => {
+  if (req.body.delta != null) games.adjustShots(req.game.id, req.body.team_id, req.body.period, req.body.delta);
+  else games.setShots(req.game.id, req.body.team_id, req.body.period, req.body.shots);
+}));
+api.post('/starter', wrap(req => games.setStarter(req.game.id, req.body.team_id, req.body.player_id)));
+api.post('/lineup', wrap(req => games.setLineup(req.game.id, req.body.team_id, Array.isArray(req.body.player_ids) ? req.body.player_ids : [])));
+api.post('/final', wrap(req => games.finalize(req.game.id, req.body.final_type, req.body.so_winner_team_id)));
+api.post('/reopen', wrap(req => games.reopen(req.game.id)));
+api.post('/meta', wrap(req => games.setMeta(req.game.id, req.body)));
+
+// ---------------------------------------------------------------------------
+// News
+// ---------------------------------------------------------------------------
+router.get('/news', (req, res) => {
+  const items = req.user.role === 'admin'
+    ? all('SELECT n.*, t.city, t.name AS team_name FROM news n LEFT JOIN teams t ON t.id = n.team_id ORDER BY published_at DESC LIMIT 300')
+    : all('SELECT n.*, t.city, t.name AS team_name FROM news n LEFT JOIN teams t ON t.id = n.team_id WHERE n.team_id = ? ORDER BY published_at DESC', req.user.team_id || -1);
+  res.render('admin/news', { title: 'News', items });
+});
+router.get('/news/new', (req, res) => {
+  if (req.user.role === 'scorekeeper') throw forbid();
+  const now = new Date();
+  res.render('admin/news-form', { title: 'New Story', n: { published: 1, team_id: req.user.role === 'team' ? req.user.team_id : null, published_at: now.toISOString().slice(0, 16), author: req.user.name || '' } });
+});
+function newsFields(req, current = {}) {
+  const b = req.body;
+  const teamId = req.user.role === 'admin' ? (Number(b.team_id) || null) : req.user.team_id;
+  const pub = str(b.published_at).replace('T', ' ');
+  return {
+    title: str(b.title), summary: nul(b.summary), body: str(b.body), team_id: teamId, author: nul(b.author),
+    featured: req.user.role === 'admin' && b.featured ? 1 : 0, published: b.published ? 1 : 0,
+    published_at: /^\d{4}-\d{2}-\d{2}/.test(pub) ? (pub.length === 16 ? pub + ':00' : pub) : new Date().toISOString().slice(0, 19).replace('T', ' '),
+    image_url: imageField(req, 'image_url', current.image_url),
+  };
+}
+router.post('/news', upload.any(), (req, res) => {
+  if (req.user.role === 'scorekeeper') throw forbid();
+  const f = newsFields(req);
+  if (!f.title) return back(res, '/admin/news/new', 'Title is required', true);
+  let slug = fmt.slugify(f.title);
+  if (get('SELECT id FROM news WHERE slug = ?', slug)) slug += '-' + Date.now().toString(36);
+  const id = insert('news', { ...f, slug });
+  back(res, `/admin/news/${id}`, 'Story published');
+});
+router.get('/news/:id', (req, res) => {
+  const n = get('SELECT * FROM news WHERE id = ?', Number(req.params.id));
+  if (!n) throw notFound();
+  if (req.user.role !== 'admin' && n.team_id !== req.user.team_id) throw forbid();
+  res.render('admin/news-form', { title: 'Edit Story', n: { ...n, published_at: String(n.published_at).replace(' ', 'T').slice(0, 16) } });
+});
+router.post('/news/:id', upload.any(), (req, res) => {
+  const n = get('SELECT * FROM news WHERE id = ?', Number(req.params.id));
+  if (!n) throw notFound();
+  if (req.user.role !== 'admin' && n.team_id !== req.user.team_id) throw forbid();
+  if (req.body.action === 'delete') { run('DELETE FROM news WHERE id = ?', n.id); return back(res, '/admin/news', 'Story deleted'); }
+  const f = newsFields(req, n);
+  if (!f.title) return back(res, `/admin/news/${n.id}`, 'Title is required', true);
+  update('news', n.id, f);
+  back(res, `/admin/news/${n.id}`, 'Story saved');
+});
+
+// ---------------------------------------------------------------------------
+// Sponsors
+// ---------------------------------------------------------------------------
+router.get('/sponsors', (req, res) => {
+  if (req.user.role === 'scorekeeper') throw forbid();
+  const items = req.user.role === 'admin'
+    ? all('SELECT sp.*, t.city, t.name AS team_name FROM sponsors sp LEFT JOIN teams t ON t.id = sp.team_id ORDER BY sp.team_id IS NOT NULL, t.city, sp.sort_order, sp.name')
+    : all('SELECT * FROM sponsors WHERE team_id = ? ORDER BY sort_order, name', req.user.team_id || -1);
+  res.render('admin/sponsors', { title: 'Sponsors', items });
+});
+router.post('/sponsors', upload.any(), (req, res) => {
+  if (req.user.role === 'scorekeeper') throw forbid();
+  const teamId = req.user.role === 'admin' ? (Number(req.body.team_id) || null) : req.user.team_id;
+  const id = Number(req.body.id);
+  if (id) {
+    const sp = get('SELECT * FROM sponsors WHERE id = ?', id);
+    if (!sp || (req.user.role !== 'admin' && sp.team_id !== req.user.team_id)) throw forbid();
+    if (req.body.action === 'delete') { run('DELETE FROM sponsors WHERE id = ?', id); return back(res, '/admin/sponsors', 'Sponsor removed'); }
+    update('sponsors', id, { name: str(req.body.name) || sp.name, url: nul(req.body.url), tier: nul(req.body.tier), sort_order: Number(req.body.sort_order) || 0, logo_url: imageField(req, 'logo_url', sp.logo_url), team_id: teamId });
+    return back(res, '/admin/sponsors', 'Sponsor saved');
+  }
+  if (!str(req.body.name)) return back(res, '/admin/sponsors', 'Sponsor name is required', true);
+  insert('sponsors', { name: str(req.body.name), url: nul(req.body.url), tier: nul(req.body.tier), sort_order: Number(req.body.sort_order) || 0, logo_url: imageField(req, 'logo_url', null), team_id: teamId });
+  back(res, '/admin/sponsors', 'Sponsor added');
+});
+
+// ---------------------------------------------------------------------------
+// Users & account
+// ---------------------------------------------------------------------------
+router.get('/users', adminOnly, (req, res) => {
+  res.render('admin/users', { title: 'Users', users: all('SELECT u.*, t.city, t.name AS team_name FROM users u LEFT JOIN teams t ON t.id = u.team_id ORDER BY u.role, u.email') });
+});
+router.post('/users', adminOnly, (req, res) => {
+  const b = req.body;
+  const role = ['admin', 'team', 'scorekeeper'].includes(b.role) ? b.role : 'scorekeeper';
+  const id = Number(b.id);
+  if (id) {
+    if (b.action === 'delete') {
+      if (id === req.user.id) return back(res, '/admin/users', "You can't delete yourself", true);
+      run('DELETE FROM users WHERE id = ?', id);
+      return back(res, '/admin/users', 'User deleted');
+    }
+    const f = { name: nul(b.name), role, team_id: role === 'team' ? Number(b.team_id) || null : null };
+    if (id === req.user.id && role !== 'admin') return back(res, '/admin/users', "You can't remove your own admin access", true);
+    if (str(b.password)) { if (str(b.password).length < 8) return back(res, '/admin/users', 'Passwords must be at least 8 characters', true); f.password_hash = hashPassword(str(b.password)); }
+    update('users', id, f);
+    return back(res, '/admin/users', 'User saved');
+  }
+  const email = str(b.email).toLowerCase();
+  if (!/^[^@\s]+@[^@\s]+$/.test(email)) return back(res, '/admin/users', 'A valid email is required', true);
+  if (str(b.password).length < 8) return back(res, '/admin/users', 'Passwords must be at least 8 characters', true);
+  if (get('SELECT id FROM users WHERE email = ?', email)) return back(res, '/admin/users', 'That email already has an account', true);
+  insert('users', { email, name: nul(b.name), role, team_id: role === 'team' ? Number(b.team_id) || null : null, password_hash: hashPassword(str(b.password)) });
+  back(res, '/admin/users', 'User created');
+});
+
+router.get('/account', (req, res) => res.render('admin/account', { title: 'My Account' }));
+router.post('/account', (req, res) => {
+  const u = get('SELECT * FROM users WHERE id = ?', req.user.id);
+  if (!verifyPassword(str(req.body.current), u.password_hash)) return back(res, '/admin/account', 'Current password is incorrect', true);
+  if (str(req.body.password).length < 8) return back(res, '/admin/account', 'New password must be at least 8 characters', true);
+  update('users', u.id, { password_hash: hashPassword(str(req.body.password)), name: nul(req.body.name) || u.name });
+  back(res, '/admin/account', 'Password updated');
+});
+
+// ---------------------------------------------------------------------------
+// Widgets & API docs
+// ---------------------------------------------------------------------------
+router.get('/widgets', (req, res) => {
+  const origin = `${req.protocol}://${req.get('host')}`;
+  res.render('admin/widgets', { title: 'Widgets, Team Sites & API', origin });
+});
+
+router.use((req, res, next) => next(notFound()));
+
+module.exports = router;
+module.exports.consoleState = consoleState;

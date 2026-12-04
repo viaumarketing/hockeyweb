@@ -1,0 +1,9 @@
+<a class="news-card" href="<%= L %>/news/<%= n.slug %>">
+  <%- include('art', { artTeam: n.team, artCls: 'nc-img', artImg: n.image_url }) %>
+  <div class="nc-body">
+    <span class="tag"><%= n.team ? n.team.name : 'League News' %></span>
+    <h3><%= n.title %></h3>
+    <% if (n.summary) { %><p><%= n.summary %></p><% } %>
+    <div class="nc-meta"><span><%= fmt.fmtDate(n.published_at.slice(0, 10), 'medium') %></span></div>
+  </div>
+</a>

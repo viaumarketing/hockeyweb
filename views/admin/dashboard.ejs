@@ -1,0 +1,72 @@
+<%- include('_head') %>
+<div class="stat-tiles">
+  <div class="tile live"><b><%= counts.live %></b><span>Live now</span></div>
+  <div class="tile"><b><%= counts.played %></b><span>Games played</span></div>
+  <div class="tile"><b><%= counts.scheduled %></b><span>Games remaining</span></div>
+  <div class="tile"><b><%= counts.teams %></b><span>Teams</span></div>
+  <div class="tile"><b><%= counts.players %></b><span>Rostered players</span></div>
+  <div class="tile"><b><%= counts.viewers %></b><span>Fans watching live</span></div>
+</div>
+<div class="layout">
+  <div class="stack">
+    <div class="card">
+      <div class="card-h"><h2>Today's Games · <%= fmt.fmtDate(today, 'medium') %></h2><a class="more" href="/admin/schedule">Full schedule →</a></div>
+      <div class="tbl-wrap"><table class="tbl admin-tbl">
+        <thead><tr><th>Time</th><th>Matchup</th><th>Score</th><th>Status</th><th></th></tr></thead>
+        <tbody>
+        <% for (const g of todays) { %>
+          <tr class="<%= g.status === 'live' ? 'row-live' : '' %>">
+            <td class="nowrap"><%= fmt.fmtTime(g.time) %></td>
+            <td><span class="pl-cell"><img src="<%= teamLogo(g.away) %>" alt=""><%= g.away.abbr %> @ <img src="<%= teamLogo(g.home) %>" alt=""><%= g.home.abbr %></span></td>
+            <td class="b"><%= g.status === 'scheduled' ? '—' : g.away_score + '–' + g.home_score %></td>
+            <td><span class="status <%= g.status %>"><%= fmt.statusText(g) %></span></td>
+            <td class="nowrap" style="text-align:right">
+              <% if (canScore(g)) { %><a class="btn btn-sm <%= g.status === 'live' ? 'btn-primary' : 'btn-dark' %>" href="/admin/games/<%= g.id %>/live"><%= g.status === 'live' ? '● Continue scoring' : g.status === 'final' ? 'Edit scoresheet' : '▶ Score live' %></a><% } %>
+              <a class="btn btn-sm" href="/admin/games/<%= g.id %>">Details</a>
+            </td>
+          </tr>
+        <% } %>
+        <% if (!todays.length) { %><tr><td colspan="5" class="empty">No games today.</td></tr><% } %>
+        </tbody>
+      </table></div>
+    </div>
+    <% if (needs.length) { %>
+    <div class="card">
+      <div class="card-h"><h2>⚠ Results Needed</h2><span class="small muted">Past games without a final score</span></div>
+      <div class="tbl-wrap"><table class="tbl admin-tbl">
+        <thead><tr><th>Date</th><th>Matchup</th><th>Status</th><th></th></tr></thead>
+        <tbody>
+        <% for (const g of needs) { %>
+          <tr><td class="nowrap"><%= fmt.fmtDate(g.date) %></td><td><%= g.away.city %> @ <%= g.home.city %></td><td><span class="status <%= g.status %>"><%= g.status %></span></td>
+          <td style="text-align:right" class="nowrap"><a class="btn btn-sm" href="/admin/games/<%= g.id %>">Enter final score</a> <% if (canScore(g)) { %><a class="btn btn-sm btn-dark" href="/admin/games/<%= g.id %>/live">Full scoresheet</a><% } %></td></tr>
+        <% } %>
+        </tbody>
+      </table></div>
+    </div>
+    <% } %>
+  </div>
+  <aside class="stack">
+    <div class="card">
+      <div class="card-h"><h3>Quick actions</h3></div>
+      <div class="card-b" style="display:flex;flex-direction:column;gap:8px">
+        <% if (isAdmin) { %>
+          <a class="btn" href="/admin/schedule/generate">🗓 Generate a season schedule</a>
+          <a class="btn" href="/admin/schedule#add">➕ Add a game</a>
+          <a class="btn" href="/admin/teams/new">🛡 Add a team</a>
+          <a class="btn" href="/admin/settings">🎨 Branding &amp; points system</a>
+        <% } %>
+        <% if (u.role === 'team' && myTeam) { %>
+          <a class="btn" href="/admin/teams/<%= myTeam.id %>/roster">👥 Manage roster</a>
+          <a class="btn" href="/admin/teams/<%= myTeam.id %>">🌐 Edit team website</a>
+        <% } %>
+        <% if (u.role !== 'scorekeeper') { %><a class="btn" href="/admin/news/new">📰 Post a news story</a><% } %>
+        <a class="btn" href="/admin/widgets">🧩 Embed widgets on another site</a>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-h"><h3>Upcoming</h3></div>
+      <ul class="mini-games"><% for (const g of upcoming) { %><%- include('../partials/mini-game', { g }) %><% } %></ul>
+    </div>
+  </aside>
+</div>
+<%- include('_foot') %>
