@@ -1,0 +1,66 @@
+<%
+  const _d = b.draft; const _oc = b.onClock;
+  const _taken = b.picks.filter(k => k.prospect_id).map(k => k.prospect_id).join(',');
+  const _players = b.picks.filter(k => k.player_id).map(k => k.player_id).join(',');
+  const _tn = t => t ? t.city + ' ' + t.name : 'Unknown';
+  const _plink = k => k.player_id ? `${L}/players/${k.player_id}` : null;
+%>
+<div class="db" data-draft-board data-status="<%= _d.status %>" data-current="<%= _oc ? _oc.id : '' %>" data-current-team="<%= _oc ? _oc.team_id : '' %>" data-taken="<%= _taken %>" data-players="<%= _players %>" data-last="<%= b.last ? b.last.id : '' %>" data-made="<%= b.totals.made %>">
+  <% if (_oc && _oc.team) { %>
+  <div class="db-otc<%= _d.status === 'paused' ? ' paused' : '' %><%= locals.myTeamId && _oc.team_id === myTeamId ? ' mine' : '' %>" style="--tc:<%= fmt.safeColor(_oc.team.primary_color) %>">
+    <img src="<%= teamLogo(_oc.team) %>" alt="">
+    <div class="db-otc-t">
+      <span class="eyebrow"><%= _d.status === 'paused' ? 'Draft paused' : locals.myTeamId && _oc.team_id === myTeamId ? 'You are on the clock' : 'On the clock' %></span>
+      <b><%= _tn(_oc.team) %></b>
+      <small>Round <%= _oc.round %> · Pick <%= _oc.pick %> · <%= _oc.overall %> overall<%= _oc.original ? ' · from ' + _oc.original.abbr : '' %></small>
+    </div>
+    <% if (b.remaining != null) { %><div class="db-timer" data-countdown data-remaining="<%= b.remaining.toFixed(1) %>" data-run="<%= _d.status === 'live' ? 1 : 0 %>"><%= fmt.mmss(Math.ceil(b.remaining)) %></div><% } %>
+  </div>
+  <% if (b.upcoming.length) { %><div class="db-next small"><b>Up next</b><% for (const k of b.upcoming) { %><span><img src="<%= teamLogo(k.team) %>" alt=""><%= k.team.abbr %> <em>#<%= k.overall %></em></span><% } %></div><% } %>
+  <% } else if (_d.status === 'setup') { %>
+  <div class="db-otc idle"><div class="db-otc-t"><span class="eyebrow">Coming up</span><b><%= _d.draft_date ? fmt.fmtDate(_d.draft_date.slice(0, 10), 'long') + (_d.draft_date.length > 10 ? ' · ' + fmt.fmtTime(_d.draft_date.slice(11, 16)) : '') : 'Date to be announced' %></b><small><%= b.totals.picks %> picks · <%= _d.rounds %> rounds<%= _d.order_type === 'snake' ? ' · snake order' : '' %><%= _d.pick_seconds ? ' · ' + fmt.mmss(_d.pick_seconds) + ' per pick' : '' %></small></div></div>
+  <% } else if (_d.status === 'complete') { %>
+  <div class="db-otc idle"><div class="db-otc-t"><span class="eyebrow">Final</span><b>The draft is complete</b><small><%= b.picks.filter(k => k.player_name).length %> players selected</small></div></div>
+  <% } %>
+
+  <% if (b.last) { const k = b.last; %>
+  <div class="db-last" data-last-pick="<%= k.id %>">
+    <img src="<%= teamLogo(k.team) %>" alt="">
+    <div><span class="eyebrow">The pick is in · Round <%= k.round %>, Pick <%= k.pick %> (#<%= k.overall %>)</span>
+      <b><%= _tn(k.team) %> select <% if (_plink(k)) { %><a href="<%= _plink(k) %>"><%= k.player_name %></a><% } else { %><%= k.player_name %><% } %></b>
+      <small><%= [k.position && fmt.posName(k.position), k.hometown, k.current_team].filter(Boolean).join(' · ') %></small></div>
+  </div>
+  <% } %>
+
+  <% if (!b.picks.length) { %><div class="empty">The draft order will appear here.</div><% } else if (locals.view === 'team') { %>
+  <div class="db-teams">
+    <% for (const g of b.byTeam) { if (!g.team) continue; %>
+    <div class="db-team">
+      <div class="db-team-h" style="--tc:<%= fmt.safeColor(g.team.primary_color) %>"><img src="<%= teamLogo(g.team) %>" alt=""><b><%= g.team.city %> <%= g.team.name %></b><span class="small"><%= g.picks.filter(k => k.player_name).length %> / <%= g.picks.length %></span></div>
+      <ol>
+        <% for (const k of g.picks) { %><li class="<%= _oc && k.id === _oc.id ? 'otc' : '' %>"><span class="ov">R<%= k.round %> · #<%= k.overall %></span><span class="pl"><% if (k.player_name) { %><%= k.player_name %> <em><%= k.position || '' %></em><% } else if (k.skipped) { %><span class="muted">Passed</span><% } else if (_oc && k.id === _oc.id) { %><b class="otc-tag">On the clock</b><% } else { %><span class="muted">—</span><% } %></span><% if (k.original) { %><span class="via">from <%= k.original.abbr %></span><% } %></li><% } %>
+        <% if (!g.picks.length) { %><li class="muted small">No picks</li><% } %>
+      </ol>
+    </div>
+    <% } %>
+  </div>
+  <% } else { %>
+  <div class="db-rounds">
+    <% for (const r of b.rounds) { %>
+    <section class="db-round">
+      <h3>Round <%= r.round %></h3>
+      <ol>
+        <% for (const k of r.picks) { const otc = _oc && k.id === _oc.id; %>
+        <li class="<%= otc ? 'otc' : '' %><%= k.player_name ? ' made' : '' %><%= locals.myTeamId && k.team_id === myTeamId ? ' mine' : '' %>">
+          <span class="ov"><%= k.overall %></span>
+          <span class="tm" title="<%= _tn(k.team) %>"><img src="<%= teamLogo(k.team) %>" alt=""><%= k.team ? k.team.abbr : '?' %></span>
+          <span class="pl"><% if (k.player_name) { %><% if (_plink(k)) { %><a href="<%= _plink(k) %>"><%= k.player_name %></a><% } else { %><%= k.player_name %><% } %><small><%= [k.position, k.current_team || k.hometown].filter(Boolean).join(' · ') %></small><% } else if (k.skipped) { %><span class="muted">Passed</span><% } else if (otc) { %><b class="otc-tag"><%= _d.status === 'paused' ? 'Paused' : 'On the clock' %></b><% } else { %><span class="muted">—</span><% } %></span>
+          <% if (k.original) { %><span class="via">from <%= k.original.abbr %></span><% } %>
+        </li>
+        <% } %>
+      </ol>
+    </section>
+    <% } %>
+  </div>
+  <% } %>
+</div>

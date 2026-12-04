@@ -4,13 +4,13 @@
   <div class="container">
     <%- include('../partials/avatar', { avTeam: team, avNum: cur ? cur.number : '', avPhoto: p.photo_url, avSize: 'lg' }) %>
     <div>
-      <h1><small><%= cur && cur.number ? '#' + cur.number + ' · ' : '' %><%= fmt.posName(p.position) %></small><%= p.first_name %> <%= p.last_name %></h1>
+      <h1><small><%= cur && cur.number ? '#' + cur.number + ' · ' : '' %><%= fmt.posName(p.position) %><%= cur && fmt.desigName(cur) ? ' · ' + fmt.desigName(cur) : '' %></small><%= p.first_name %> <%= p.last_name %><% if (cur && cur.letter) { %> <span class="hero-letter" title="<%= fmt.desigName(cur) %>"><%= cur.letter %></span><% } %></h1>
       <% if (team) { %><div style="margin-top:8px;display:flex;align-items:center;gap:8px;font-weight:700"><img src="<%= teamLogo(team) %>" alt="" style="width:28px;height:28px"><a href="<%= LG %>/teams/<%= team.slug %>" style="color:inherit"><%= team.city %> <%= team.name %></a></div><% } %>
       <div class="hero-stats">
         <% if (isG) { %>
           <div><b><%= line ? line.gp : 0 %></b>GP</div><div><b><%= line ? line.w : 0 %></b>Wins</div><div><b><%= line ? fmt.num(line.gaa) : '-' %></b>GAA</div><div><b><%= line ? fmt.pct(line.svp) : '-' %></b>SV%</div><div><b><%= line ? line.so : 0 %></b>SO</div>
         <% } else { %>
-          <div><b><%= line ? line.gp : 0 %></b>GP</div><div><b><%= line ? line.g : 0 %></b>Goals</div><div><b><%= line ? line.a : 0 %></b>Assists</div><div><b><%= line ? line.pts : 0 %></b>Points</div><div><b><%= line ? line.pim : 0 %></b>PIM</div>
+          <div><b><%= line ? line.gp : 0 %></b>GP</div><div><b><%= line ? line.g : 0 %></b>Goals</div><div><b><%= line ? line.a : 0 %></b>Assists</div><div><b><%= line ? line.pts : 0 %></b>Points</div><div><b><%= line ? fmt.plusMinus(line.pm) : 0 %></b>+/-</div><div><b><%= line ? line.pim : 0 %></b>PIM</div><% if (line && line.atoi != null) { %><div><b><%= fmt.toi(line.atoi) %></b>TOI/GP</div><% } %>
         <% } %>
       </div>
     </div>
@@ -31,6 +31,16 @@
     <% if (p.bio) { %><div class="card-b prose"><%- md.render(p.bio) %></div><% } %>
   </div>
 
+  <% if (moves.length || rights.length) { %>
+  <div class="card">
+    <div class="card-h"><h2>Draft, Trades &amp; Rights</h2></div>
+    <ul class="mini-list">
+      <% for (const r of rights) { %><li><span><span class="ti ti-list">Rights</span> On the <% if (r.team) { %><a href="<%= LG %>/teams/<%= r.team.slug %>"><%= r.team.city %> <%= r.team.name %></a><% } %> <a href="<%= LG %>/lists/<%= r.slug %>"><%= r.list_name %></a></span></li><% } %>
+      <% for (const m of moves) { %><li><span><span class="ti ti-<%= m.kind === 'Draft' ? 'pick' : 'player' %>"><%= m.kind %></span> <a href="<%= LG %><%= m.link %>"><%= m.text %></a><%= m.sub ? ' · ' + m.sub : '' %></span><span class="muted small nowrap"><%= m.date ? fmt.fmtDate(m.date.slice(0, 10), 'medium') : '' %></span></li><% } %>
+    </ul>
+  </div>
+  <% } %>
+
   <div class="card">
     <div class="card-h"><h2>Career Statistics</h2></div>
     <div class="tbl-wrap"><table class="tbl">
@@ -38,8 +48,8 @@
       <thead><tr><th class="l">Season</th><th class="l">Team</th><th>Type</th><th>GP</th><th>W</th><th>L</th><th>OTL</th><th>SOL</th><th>MIN</th><th>SA</th><th>GA</th><th>SV%</th><th>GAA</th><th>SO</th></tr></thead>
       <tbody><% for (const c of career) { %><tr><td class="l b"><%= c.season %></td><td class="l"><span class="pl-cell"><img src="<%= teamLogo(c.team) %>" alt=""><%= c.team.abbr %></span></td><td><%= c.type === 'playoff' ? 'Playoffs' : 'Regular' %></td><td><%= c.gp %></td><td><%= c.w %></td><td><%= c.l %></td><td><%= c.otl %></td><td><%= c.sol %></td><td><%= c.min %></td><td><%= c.sa %></td><td><%= c.ga %></td><td><%= fmt.pct(c.svp) %></td><td><%= fmt.num(c.gaa) %></td><td><%= c.so %></td></tr><% } %></tbody>
       <% } else { %>
-      <thead><tr><th class="l">Season</th><th class="l">Team</th><th>Type</th><th>GP</th><th>G</th><th>A</th><th class="b">PTS</th><th>PIM</th><th>PPG</th><th>SHG</th><th>GWG</th><th>P/GP</th></tr></thead>
-      <tbody><% for (const c of career) { %><tr><td class="l b"><%= c.season %></td><td class="l"><span class="pl-cell"><img src="<%= teamLogo(c.team) %>" alt=""><%= c.team.abbr %></span></td><td><%= c.type === 'playoff' ? 'Playoffs' : 'Regular' %></td><td><%= c.gp %></td><td><%= c.g %></td><td><%= c.a %></td><td class="b"><%= c.pts %></td><td><%= c.pim %></td><td><%= c.ppg %></td><td><%= c.shg %></td><td><%= c.gwg %></td><td><%= c.gp ? fmt.num(c.pts / c.gp) : '-' %></td></tr><% } %></tbody>
+      <thead><tr><th class="l">Season</th><th class="l">Team</th><th>Type</th><th>GP</th><th>G</th><th>A</th><th class="b">PTS</th><th title="Plus/minus">+/-</th><th>PIM</th><th>PPG</th><th>SHG</th><th>GWG</th><th title="Shots on goal">SOG</th><th title="Shooting %">S%</th><th title="Average time on ice">TOI/GP</th><th>P/GP</th></tr></thead>
+      <tbody><% for (const c of career) { %><tr><td class="l b"><%= c.season %></td><td class="l"><span class="pl-cell"><img src="<%= teamLogo(c.team) %>" alt=""><%= c.team.abbr %></span></td><td><%= c.type === 'playoff' ? 'Playoffs' : 'Regular' %></td><td><%= c.gp %></td><td><%= c.g %></td><td><%= c.a %></td><td class="b"><%= c.pts %></td><td><%= fmt.plusMinus(c.pm) %></td><td><%= c.pim %></td><td><%= c.ppg %></td><td><%= c.shg %></td><td><%= c.gwg %></td><td><%= c.sog || 0 %></td><td><%= c.shp == null ? '-' : fmt.num(c.shp * 100, 1) %></td><td><%= fmt.toi(c.atoi) %></td><td><%= c.gp ? fmt.num(c.pts / c.gp) : '-' %></td></tr><% } %></tbody>
       <% } %>
     </table></div>
   </div>
@@ -52,9 +62,9 @@
       <tbody><% for (const r of log) { %><tr><td class="l"><a href="<%= L %>/games/<%= r.game.id %>"><%= fmt.fmtDate(r.game.date) %></a></td><td class="l"><span class="pl-cell"><%= r.home ? 'vs' : '@' %> <img src="<%= teamLogo(r.opp) %>" alt=""><%= r.opp.abbr %></span></td><td><%= r.result %></td><td><%= r.goalie ? (r.goalie.decision || '—') : '—' %></td><td><%= r.goalie ? r.goalie.sa : '' %></td><td><%= r.goalie ? r.goalie.ga : '' %></td><td><%= r.goalie ? fmt.pct(r.goalie.svp) : '' %></td><td><%= r.goalie ? fmt.mmss(r.goalie.toi) : '' %></td></tr><% } %>
       <% if (!log.length) { %><tr><td colspan="8" class="empty">No games played yet.</td></tr><% } %></tbody>
       <% } else { %>
-      <thead><tr><th class="l">Date</th><th class="l">Opponent</th><th>Result</th><th>G</th><th>A</th><th class="b">PTS</th><th>PIM</th></tr></thead>
-      <tbody><% for (const r of log) { %><tr><td class="l"><a href="<%= L %>/games/<%= r.game.id %>"><%= fmt.fmtDate(r.game.date) %></a></td><td class="l"><span class="pl-cell"><%= r.home ? 'vs' : '@' %> <img src="<%= teamLogo(r.opp) %>" alt=""><%= r.opp.abbr %></span></td><td><%= r.result %></td><td><%= r.g %></td><td><%= r.a %></td><td class="b"><%= r.pts %></td><td><%= r.pim %></td></tr><% } %>
-      <% if (!log.length) { %><tr><td colspan="7" class="empty">No games played yet.</td></tr><% } %></tbody>
+      <thead><tr><th class="l">Date</th><th class="l">Opponent</th><th>Result</th><th>G</th><th>A</th><th class="b">PTS</th><th>+/-</th><th>SOG</th><th>PIM</th><th>TOI</th></tr></thead>
+      <tbody><% for (const r of log) { %><tr><td class="l"><a href="<%= L %>/games/<%= r.game.id %>"><%= fmt.fmtDate(r.game.date) %></a></td><td class="l"><span class="pl-cell"><%= r.home ? 'vs' : '@' %> <img src="<%= teamLogo(r.opp) %>" alt=""><%= r.opp.abbr %></span></td><td><%= r.result %></td><td><%= r.g %></td><td><%= r.a %></td><td class="b"><%= r.pts %></td><td class="<%= r.pm > 0 ? 'pm-pos' : r.pm < 0 ? 'pm-neg' : '' %>"><%= fmt.plusMinus(r.pm) %></td><td><%= r.sog ?? '-' %></td><td><%= r.pim %></td><td><%= fmt.toi(r.toi) %></td></tr><% } %>
+      <% if (!log.length) { %><tr><td colspan="10" class="empty">No games played yet.</td></tr><% } %></tbody>
       <% } %>
     </table></div>
   </div>

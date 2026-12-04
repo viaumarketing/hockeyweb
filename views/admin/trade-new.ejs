@@ -1,0 +1,52 @@
+<%- include('_head', { topActions: '<a class="btn" href="/admin/trades">All trades</a>' }) %>
+<form method="get" class="card" style="margin-bottom:18px">
+  <div class="card-h"><h2>1. Teams in the trade</h2><span class="small muted">Choose two or three teams</span></div>
+  <div class="card-b">
+    <div class="team-picks">
+      <% for (const t of teams) { const own = u.role === 'team' && u.team_id === t.id; %>
+        <label class="team-pick"><input type="checkbox" name="t" value="<%= t.id %>" <%= ids.includes(t.id) || own ? 'checked' : '' %> <%= own ? 'disabled' : '' %>><img src="<%= teamLogo(t) %>" alt=""><span><%= t.city %> <%= t.name %></span></label>
+      <% } %>
+    </div>
+    <div class="form-actions"><button class="btn btn-dark">Next: choose players and picks →</button></div>
+  </div>
+</form>
+
+<% if (chosen) { const three = chosen.length > 2; %>
+<form method="post" action="/admin/trades" class="card" data-trade-form>
+  <input type="hidden" name="teams" value="<%= ids.join(',') %>">
+  <div class="card-h"><h2>2. What each team gives</h2><span class="small muted">Tick everything that moves<%= three ? ' and choose where it goes' : '' %></span></div>
+  <div class="card-b">
+    <div class="trade-build" style="--cols:<%= chosen.length %>">
+    <% for (const c of chosen) { const others = chosen.filter(x => x.team.id !== c.team.id); %>
+      <div class="trade-col">
+        <div class="trade-team"><img src="<%= teamLogo(c.team) %>" alt=""><span><small><%= c.team.city %></small><b><%= c.team.name %></b></span><em>give</em></div>
+        <% function toSel(key) { if (!three) return; %><select class="select" name="<%= key %>" aria-label="Goes to"><% for (const o of others) { %><option value="<%= o.team.id %>">to <%= o.team.abbr %></option><% } %></select><% } %>
+        <h4>Players</h4>
+        <% for (const p of c.players) { const key = 'player:' + p.id; %>
+          <div class="asset"><label><input type="checkbox" name="item" value="<%= key %>:<%= c.team.id %>"> <span class="n"><%= p.number || '' %></span> <%= p.first_name %> <%= p.last_name %> <span class="muted small"><%= p.position %><%= p.status === 'AP' ? ' · AP' : p.status !== 'active' ? ' · ' + p.status : '' %></span></label><% toSel('to:' + key) %></div>
+        <% } %>
+        <% if (!c.players.length) { %><p class="small muted">No players on the current roster.</p><% } %>
+        <h4>Draft picks</h4>
+        <% for (const k of c.picks) { const key = 'pick:' + k.id; %>
+          <div class="asset"><label><input type="checkbox" name="item" value="<%= key %>:<%= c.team.id %>"> <%= k.draft_name %>: round <%= k.round %> <span class="muted small">(#<%= k.overall %><%= k.original_team_id !== k.team_id ? ', from ' + (navTeams.find(t => t.id === k.original_team_id) || { abbr: '?' }).abbr : '' %>)</span></label><% toSel('to:' + key) %></div>
+        <% } %>
+        <% if (!c.picks.length) { %><p class="small muted">No upcoming draft picks.</p><% } %>
+        <h4>List rights</h4>
+        <% for (const e of c.entries) { const key = 'list:' + e.id; %>
+          <div class="asset"><label><input type="checkbox" name="item" value="<%= key %>:<%= c.team.id %>"> <%= e.name %> <span class="muted small">(<%= e.list_name %>)</span></label><% toSel('to:' + key) %></div>
+        <% } %>
+        <% if (!c.entries.length) { %><p class="small muted">No players on lists.</p><% } %>
+        <h4>Other</h4>
+        <div class="asset"><input class="input" name="other_<%= c.team.id %>" placeholder="e.g. Future considerations" style="flex:1"><% toSel('other_to_' + c.team.id) %></div>
+      </div>
+    <% } %>
+    </div>
+    <label class="field" style="margin-top:16px"><span>Notes for the other team(s) and the league</span><textarea name="notes" rows="3" style="min-height:70px"></textarea></label>
+    <div class="form-actions">
+      <button class="btn btn-primary"><%= isAdmin ? 'Enter trade' : 'Propose trade' %></button>
+      <span class="small muted"><%= isAdmin ? 'You can then record each team’s answer and approve it.' : 'Your team accepts automatically. The other team(s) must accept, then the league approves.' %></span>
+    </div>
+  </div>
+</form>
+<% } %>
+<%- include('_foot') %>

@@ -1,0 +1,28 @@
+<%- include('_head') %>
+<p class="muted" style="margin-top:-6px;max-width:760px">Protected lists, affiliate lists and any other list the league needs. Each team keeps its own players on each list: players already in the system or external players (for example, a player in another league).</p>
+<div class="card" style="margin-bottom:18px"><div class="tbl-wrap"><table class="tbl admin-tbl">
+  <thead><tr><th>List</th><th>Type</th><th>Per team</th><th>Rules</th><th><%= isAdmin ? 'Players' : 'Your players' %></th><th></th></tr></thead>
+  <tbody>
+  <% for (const l of ls) { %>
+    <tr>
+      <td><a class="b" href="/admin/lists/<%= l.id %>"><%= l.name %></a><% if (l.description) { %><div class="small muted"><%= l.description %></div><% } %></td>
+      <td class="small"><%= KINDS[l.kind] || l.kind %></td>
+      <td><%= l.max_size ? 'Up to ' + l.max_size : 'No limit' %></td>
+      <td class="small">
+        <% if (l.locked) { %><span class="status postponed">Locked</span><% } %>
+        <% if (l.public) { %><span class="status scheduled">Public</span><% } else { %><span class="status final">Private</span><% } %>
+        <%= l.exclusive ? ' · One team per player' : '' %><%= l.team_editable ? '' : ' · League only' %>
+      </td>
+      <td><b><%= isAdmin ? l.total : l.mine %></b><% if (!isAdmin && l.max_size) { %> <span class="muted">of <%= l.max_size %></span><% } %></td>
+      <td style="text-align:right"><a class="btn btn-sm btn-dark" href="/admin/lists/<%= l.id %>"><%= isAdmin || (l.team_editable && !l.locked) ? 'Manage' : 'View' %></a><% if (l.public) { %> <a class="btn btn-sm" href="/lists/<%= l.slug %>" target="_blank">Public page ↗</a><% } %></td>
+    </tr>
+  <% } %>
+  <% if (!ls.length) { %><tr><td colspan="6" class="empty">No lists yet.<%= isAdmin ? ' Create one below.' : '' %></td></tr><% } %>
+  </tbody>
+</table></div></div>
+<% if (isAdmin) { %>
+<div class="card"><div class="card-h"><h2>New list</h2></div><div class="card-b">
+  <%- include('_list-fields', { l: { kind: 'protected', exclusive: 1, team_editable: 1 }, action: '/admin/lists', submit: 'Create list' }) %>
+</div></div>
+<% } %>
+<%- include('_foot') %>

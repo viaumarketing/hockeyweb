@@ -22,6 +22,7 @@
   var dirty = false; // unsaved form in the lower panel
   var tab = localStorage.getItem('hw-sk-tab') || 'log';
   var timeMode = localStorage.getItem('hw-sk-timemode') || 'remaining';
+  var trackShooters = localStorage.getItem('hw-sk-shooters') === '1';
   var retryTimer = null;
   var endingPeriod = false;
 
@@ -184,9 +185,8 @@
         break;
       case '/shots':
         if (b.delta != null) {
-          var row = state.shots.filter(function (r) { return r.team_id === b.team_id && r.period === b.period; })[0];
-          if (row) row.shots = Math.max(0, row.shots + b.delta);
-          else state.shots.push({ team_id: b.team_id, period: b.period, shots: Math.max(0, b.delta) });
+          bumpTeamShots(b.team_id, b.period, b.delta);
+          if (b.player_id) bumpPlayerShots(b.player_id, b.team_id, b.delta);
         } else {
           var row2 = state.shots.filter(function (r) { return r.team_id === b.team_id && r.period === b.period; })[0];
           if (row2) row2.shots = b.shots; else state.shots.push({ team_id: b.team_id, period: b.period, shots: b.shots });
@@ -195,9 +195,18 @@
       case '/events':
         if (!state.events.some(function (e) { return e._q === item.id; })) {
           state.events.push(Object.assign({ id: 'q' + item.id, _q: item.id, pending: true }, b));
-          if (b.type === 'goal') { if (b.team_id === state.home.id) g.home_score++; else g.away_score++; }
+          if (b.type === 'goal') {
+            if (b.team_id === state.home.id) g.home_score++; else g.away_score++;
+            if (b.add_shot) { bumpTeamShots(b.team_id, b.period, 1); if (b.player_id) bumpPlayerShots(b.player_id, b.team_id, 1); }
+          }
         }
         break;
+      case '/pstats': {
+        var ps = pstat(b.player_id, true);
+        if ('shots' in b) ps.shots = b.shots === '' || b.shots == null ? null : Number(b.shots);
+        if ('toi' in b) ps.toi = b.toi === '' || b.toi == null ? null : Number(b.toi);
+        break;
+      }
       case '/start':
         g.status = 'live'; g.period = 1; g.clockRemaining = periodLen(1); g.clockRunning = false; g.periodLength = periodLen(1);
         break;
@@ -231,6 +240,45 @@
     var cur;
     sortedEvents().forEach(function (e) { if (e.type === 'goalie' && e.team_id === teamId) cur = e; });
     return cur; // undefined = none set, cur.player_id null = empty net
+  }
+  function bumpTeamShots(teamId, period, d) {
+    var row = state.shots.filter(function (r) { return r.team_id === teamId && r.period === period; })[0];
+    if (row) row.shots = Math.max(0, row.shots + d);
+    else state.shots.push({ team_id: teamId, period: period, shots: Math.max(0, d) });
+  }
+  function pstat(pid, create) {
+    pid = Number(pid);
+    var r = state.pstats.filter(function (x) { return x.player_id === pid; })[0];
+    if (!r && create) { var pl = player(pid); r = { player_id: pid, team_id: pl ? teamOfPlayer(pid) : null, shots: null, toi: null }; state.pstats.push(r); }
+    return r || null;
+  }
+  function bumpPlayerShots(pid, teamId, d) {
+    var r = pstat(pid, true);
+    r.team_id = teamId;
+    r.shots = Math.max(0, (r.shots || 0) + d);
+  }
+  function teamOfPlayer(pid) {
+    pid = Number(pid);
+    if (state.home.roster.some(function (p) { return p.id === pid; })) return state.home.id;
+    if (state.away.roster.some(function (p) { return p.id === pid; })) return state.away.id;
+    return null;
+  }
+  function onIce(eventId) {
+    return state.onIce.filter(function (o) { return o.event_id === eventId; });
+  }
+  function badges(p) {
+    if (!p) return '';
+    var h = '';
+    if (p.letter) h += ' <span class="sk-desig">' + esc(p.letter) + '</span>';
+    if (p.status === 'AP') h += ' <span class="sk-desig ap">AP</span>';
+    return h;
+  }
+  function apNote(p) {
+    if (!p || p.status !== 'AP') return '';
+    var lim = state.apLimit;
+    var n = p.apGames || 0;
+    var over = lim && n >= lim;
+    return ' <span style="color:' + (over ? '#f87171' : '#94a3b8') + ';font-size:12px">AP ' + n + (lim ? '/' + lim : '') + ' GP' + (over ? ' — limit reached' : '') + '</span>';
   }
   function lastRealGoalie(teamId) {
     var id = null;
@@ -286,7 +334,9 @@
     boardEl.innerHTML = board;
     renderTabs();
     var panel = document.getElementById('sk-panel');
-    if (!dirty || !panel.innerHTML) panel.innerHTML = panelHtml();
+    var ae = document.activeElement;
+    var typing = ae && panel.contains(ae) && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName);
+    if (!panel.innerHTML || (!dirty && !typing)) panel.innerHTML = panelHtml();
     tick();
     updateConn();
     document.title = (g.status === 'live' ? '🔴 ' : '') + state.away.abbr + ' ' + g.away_score + ' – ' + g.home_score + ' ' + state.home.abbr + ' · Scorekeeper';
@@ -356,7 +406,7 @@
     return h + '</section>';
   }
 
-  var TABS = [['log', 'Event log'], ['lineup', 'Lineups'], ['shots', 'Shots by period'], ['info', 'Game info']];
+  var TABS = [['log', 'Event log'], ['lineup', 'Lineups'], ['players', 'Player stats'], ['shots', 'Shots by period'], ['info', 'Game info']];
   function renderTabs() {
     var n = state.events.length;
     document.getElementById('sk-tabs').innerHTML = TABS.map(function (t) {
@@ -368,7 +418,33 @@
     if (tab === 'lineup') return lineupHtml();
     if (tab === 'shots') return shotsHtml();
     if (tab === 'info') return infoHtml();
+    if (tab === 'players') return playersHtml();
     return logHtml();
+  }
+
+  // Shots on goal and time on ice for each dressed player
+  function playersHtml() {
+    var intro = '<p class="small" style="color:#94a3b8;margin:0 0 10px">Shots count up automatically when shooters are tracked (turn it on in Game info) and when a goal is recorded. ' +
+      'Type time on ice as 18:32. Each box saves when you leave it.</p>';
+    return intro + '<div class="sk-lu">' + [state.away, state.home].map(function (t) {
+      var ids = t.lineup.length ? t.lineup : t.roster.map(function (p) { return p.id; });
+      var ps = ids.map(player).filter(Boolean).filter(function (p) { return p.pos !== 'G'; });
+      ps.sort(function (a, b) { return (parseInt(a.number, 10) || 999) - (parseInt(b.number, 10) || 999); });
+      var tot = 0;
+      var rows = ps.map(function (p) {
+        var r = pstat(p.id) || {};
+        tot += r.shots || 0;
+        return '<tr><td style="text-align:right;color:#94a3b8">' + esc(p.number) + '</td><td style="text-align:left">' + esc(p.first + ' ' + p.last) + badges(p) + '</td>' +
+          '<td><input type="number" min="0" inputmode="numeric" data-pstat="shots" data-pid="' + p.id + '" value="' + (r.shots == null ? '' : r.shots) + '" aria-label="Shots ' + esc(p.last) + '"></td>' +
+          '<td><input type="text" inputmode="numeric" data-pstat="toi" data-pid="' + p.id + '" value="' + (r.toi == null ? '' : mmss(r.toi)) + '" placeholder="0:00" aria-label="Time on ice ' + esc(p.last) + '" style="width:76px"></td></tr>';
+      }).join('');
+      return '<div><h3 style="display:flex;align-items:center;gap:8px"><img src="' + esc(t.logo) + '" alt="" width="28" height="28">' + esc(t.abbr) +
+        ' <span style="color:#94a3b8;font-size:13px;font-weight:600">' + tot + ' of ' + shotsFor(t.id) + ' team shots credited</span></h3>' +
+        '<table class="sk-shots-tbl"><tr><th>#</th><th style="text-align:left">Player</th><th>SOG</th><th>TOI</th></tr>' + rows + '</table>' +
+        '<details style="margin-top:10px"><summary style="cursor:pointer;color:#93c5fd;font-size:13px">Paste time on ice for ' + esc(t.abbr) + '</summary>' +
+        '<form class="sk-form" data-form="toi-paste" data-team="' + t.id + '" style="margin-top:8px"><textarea name="lines" rows="5" placeholder="One player per line: number then time\n9 18:32\n17 21:05"></textarea>' +
+        '<button type="submit" class="sk-btn sm blue" style="margin-top:8px">Apply</button></form></details></div>';
+    }).join('') + '</div>';
   }
 
   function logHtml() {
@@ -381,6 +457,13 @@
       if (e.type === 'goal') {
         var as = [e.assist1_id, e.assist2_id].filter(Boolean).map(function (id) { return pname(id, true); });
         txt = '<b>' + esc(e.player_id ? pname(e.player_id) : 'Unknown scorer') + '</b> <span style="color:#94a3b8">' + (as.length ? '(' + esc(as.join(', ')) + ')' : 'unassisted') + '</span>' + (e.strength && e.strength !== 'EV' ? ' <span class="badge" style="background:#334155;color:#fff">' + esc(e.strength) + '</span>' : '');
+        var oi = typeof e.id === 'number' ? onIce(e.id) : [];
+        if (oi.length) {
+          var nums = function (tid) { return oi.filter(function (o) { return o.team_id === tid; }).map(function (o) { var p = player(o.player_id); return p && p.number ? '#' + p.number : '?'; }).join(' '); };
+          txt += '<div style="color:#64748b;font-size:12px;margin-top:2px">On ice: ' + esc(t.abbr) + ' ' + esc(nums(e.team_id)) + ' · ' + esc(other(e.team_id).abbr) + ' ' + esc(nums(other(e.team_id).id)) + '</div>';
+        } else if (typeof e.id === 'number') {
+          txt += '<div style="color:#475569;font-size:12px;margin-top:2px">No on-ice players (+/-) recorded</div>';
+        }
       } else if (e.type === 'penalty') {
         txt = esc(e.player_id ? pname(e.player_id) : 'Bench') + ' — ' + esc(e.infraction || 'Penalty') + ' <span style="color:#94a3b8">' + e.pim + ' min</span>';
       } else {
@@ -404,7 +487,7 @@
         '<label style="margin-bottom:10px">Starting goalie<select name="starter" data-starter="' + t.id + '"><option value="">— none —</option>' +
         goalies.map(function (p) { return '<option value="' + p.id + '"' + (start && start.player_id === p.id ? ' selected' : '') + '>' + esc(pname(p.id)) + '</option>'; }).join('') + '</select></label>' +
         t.roster.map(function (p) {
-          return '<label><input type="checkbox" name="p" value="' + p.id + '"' + (inLu[p.id] ? ' checked' : '') + '><span class="n">' + esc(p.number) + '</span> ' + esc(p.first + ' ' + p.last) + ' <span style="color:#64748b">' + esc(p.pos) + (p.status !== 'active' ? ' · ' + esc(p.status) : '') + '</span></label>';
+          return '<label><input type="checkbox" name="p" value="' + p.id + '"' + (inLu[p.id] ? ' checked' : '') + '><span class="n">' + esc(p.number) + '</span> ' + esc(p.first + ' ' + p.last) + badges(p) + ' <span style="color:#64748b">' + esc(p.pos) + (['active', 'AP'].indexOf(p.status) < 0 ? ' · ' + esc(p.status) : '') + '</span>' + apNote(p) + '</label>';
         }).join('') +
         '<div style="display:flex;gap:8px;margin-top:10px"><button type="button" class="sk-btn sm ghost" data-act="lu-all">Select active</button><button type="submit" class="sk-btn sm blue">Save lineup</button></div>' +
         '</form>';
@@ -448,6 +531,7 @@
       '<span style="color:#94a3b8;font-size:13px">Event times: </span><div class="seg">' +
       '<label><input type="radio" name="tm" value="remaining"' + (timeMode === 'remaining' ? ' checked' : '') + ' data-timemode><span>Clock remaining</span></label>' +
       '<label><input type="radio" name="tm" value="elapsed"' + (timeMode === 'elapsed' ? ' checked' : '') + ' data-timemode><span>Time elapsed</span></label></div></div>' +
+      '<label style="flex-direction:row;align-items:center;gap:10px;margin-top:14px;text-transform:none;letter-spacing:0;font-size:14px;color:#e2e8f0"><input type="checkbox" data-shooters' + (trackShooters ? ' checked' : '') + ' style="width:20px;height:20px"> Track who takes each shot (the + button asks for the shooter\'s number) — on this device</label>' +
       '</form>';
   }
 
@@ -544,6 +628,7 @@
     document.getElementById('dlg-h').style.setProperty('--tc', team ? team.color : '#334155');
     document.getElementById('dlg-b').innerHTML = body;
     document.getElementById('dlg-ok').textContent = okLabel || 'Save';
+    document.getElementById('dlg-ok').style.display = '';
     dlgSubmit = onSubmit;
     if (dlg.showModal) dlg.showModal(); else dlg.setAttribute('open', '');
     var first = dlg.querySelector('select, input');
@@ -551,6 +636,15 @@
   }
   function closeDlg() { if (dlg.close) dlg.close(); else dlg.removeAttribute('open'); dlgSubmit = null; }
   dlg.addEventListener('click', function (e) {
+    var sb = e.target.closest('[data-shooter]');
+    if (sb && shooterCtx) {
+      var pid = Number(sb.getAttribute('data-shooter')) || null;
+      send('/shots', { team_id: shooterCtx.teamId, period: state.game.period || 1, delta: shooterCtx.delta, player_id: pid });
+      if (navigator.vibrate) navigator.vibrate(15);
+      shooterCtx = null;
+      closeDlg();
+      return;
+    }
     if (e.target.closest('[data-close]')) closeDlg();
     if (e.target === dlg) closeDlg();
   });
@@ -563,6 +657,10 @@
     } catch (err) { toast(err.message); }
   });
   dlgForm.addEventListener('change', function (e) {
+    if (['player_id', 'assist1_id', 'assist2_id'].indexOf(e.target.name) >= 0 && e.target.value) {
+      var cb = dlgForm.querySelector('input[name=on_ice_for][value="' + e.target.value + '"]');
+      if (cb) cb.checked = true;
+    }
     if (e.target.name === 'final_type') {
       var so = dlgForm.querySelector('[data-so]');
       if (so) so.style.display = e.target.value === 'SO' ? '' : 'none';
@@ -580,6 +678,32 @@
     return 'EV';
   }
 
+  function skatersOf(team) {
+    var ids = team.lineup.length ? team.lineup : team.roster.map(function (p) { return p.id; });
+    var ps = ids.map(player).filter(Boolean).filter(function (p) { return p.pos !== 'G'; });
+    ps.sort(function (a, b) { return (parseInt(a.number, 10) || 999) - (parseInt(b.number, 10) || 999); });
+    return ps;
+  }
+  function onIceField(team, name, selected) {
+    return '<div class="sk-oi"><div class="sk-oi-h"><span class="ab" style="background:' + esc(team.color) + '">' + esc(team.abbr) + '</span> skaters on the ice</div><div class="seg sm">' +
+      skatersOf(team).map(function (p) {
+        return '<label title="' + esc(p.first + ' ' + p.last) + '"><input type="checkbox" name="' + name + '" value="' + p.id + '"' + (selected.indexOf(p.id) >= 0 ? ' checked' : '') + '><span>' + esc(p.number || p.last.slice(0, 3)) + '</span></label>';
+      }).join('') + '</div></div>';
+  }
+  var shooterCtx = null;
+  function shooterDialog(teamId, delta) {
+    var t = teamById(teamId);
+    var ps = skatersOf(t);
+    if (delta < 0) ps = ps.filter(function (p) { var r = pstat(p.id); return r && r.shots > 0; });
+    shooterCtx = { teamId: t.id, delta: delta };
+    var body = '<div class="sk-pad">' + ps.map(function (p) {
+      return '<button type="button" class="sk-btn ghost" data-shooter="' + p.id + '">' + esc(p.number || '?') + '<small>' + esc(p.last) + '</small></button>';
+    }).join('') + '</div>' +
+      '<button type="button" class="sk-btn sm ghost" data-shooter="0" style="width:100%">' + (delta > 0 ? 'Not sure — count a team shot only' : 'Remove from the team total only') + '</button>';
+    openDlg((delta > 0 ? 'Shot on goal · ' : 'Remove a shot · ') + t.abbr, t, body, null, 'Close');
+    document.getElementById('dlg-ok').style.display = 'none';
+  }
+
   function goalDialog(teamId, ev) {
     var t = teamById(teamId);
     var period = ev ? ev.period : (state.game.period || 1);
@@ -591,12 +715,23 @@
       '<label>Secondary assist<select name="assist2_id">' + playerOptions(t, ev ? ev.assist2_id : null, notG, '— none —') + '</select></label></div>' +
       '<label>Strength<div class="seg">' + [['EV', 'Even'], ['PP', 'Power play'], ['SH', 'Shorthanded'], ['EN', 'Empty net'], ['PS', 'Penalty shot']].map(function (s) {
         return '<label><input type="radio" name="strength" value="' + s[0] + '"' + (s[0] === strength ? ' checked' : '') + '><span>' + s[1] + '</span></label>';
-      }).join('') + '</div></label>' + periodTimeFields(period, elapsed);
+      }).join('') + '</div></label>' + periodTimeFields(period, elapsed) +
+      (ev ? '' : '<label class="sk-inline"><input type="checkbox" name="add_shot" value="1" checked> Count the goal as a shot on goal (+1 SOG for the team and the scorer)</label>');
+    var oi = ev ? onIce(ev.id) : [];
+    var sel = function (tid) { return oi.filter(function (o) { return o.team_id === tid; }).map(function (o) { return o.player_id; }); };
+    body += '<details class="sk-oi-wrap"' + (localStorage.getItem('hw-sk-oi') === '0' ? '' : ' open') + '><summary>On the ice (for plus/minus) — optional</summary>' +
+      onIceField(t, 'on_ice_for', sel(t.id)) + onIceField(other(t.id), 'on_ice_against', sel(other(t.id).id)) + '</details>';
     openDlg((ev ? 'Edit goal · ' : 'Goal · ') + t.abbr, t, body, function (fd) {
       var pt = readPeriodTime(fd);
       var b = { type: 'goal', team_id: t.id, period: pt.period, elapsed: pt.elapsed, player_id: Number(fd.get('player_id')) || null, assist1_id: Number(fd.get('assist1_id')) || null, assist2_id: Number(fd.get('assist2_id')) || null, strength: fd.get('strength') || 'EV' };
       if (b.player_id && (b.player_id === b.assist1_id || b.player_id === b.assist2_id)) throw new Error('The scorer can\'t also get an assist');
       if (b.assist1_id && b.assist1_id === b.assist2_id) throw new Error('Pick two different assists');
+      b.on_ice_for = fd.getAll('on_ice_for').map(Number);
+      b.on_ice_against = fd.getAll('on_ice_against').map(Number);
+      if (b.on_ice_for.length > 6 || b.on_ice_against.length > 6) throw new Error('At most 6 players on the ice per team');
+      if (!ev && fd.get('add_shot')) b.add_shot = true;
+      var det = dlg.querySelector('.sk-oi-wrap');
+      if (det) localStorage.setItem('hw-sk-oi', det.open ? '1' : '0');
       if (ev) send('/events/' + ev.id, b); else { send('/events', b); toast('🚨 Goal ' + t.abbr + (b.player_id ? ' — ' + pname(b.player_id, true) : ''), true); }
     }, ev ? 'Save goal' : '🚨 Record goal');
   }
@@ -725,10 +860,13 @@
         toast(pulled ? 'Goalie back in net' : 'Goalie pulled — extra attacker', true);
         break;
       }
-      case 'shot':
-        send('/shots', { team_id: teamId, period: g.period || 1, delta: Number(b.getAttribute('data-d')) });
+      case 'shot': {
+        var d = Number(b.getAttribute('data-d'));
+        if (trackShooters) { shooterDialog(teamId, d); break; }
+        send('/shots', { team_id: teamId, period: g.period || 1, delta: d });
         if (navigator.vibrate) navigator.vibrate(15);
         break;
+      }
       case 'final': finalDialog(); break;
       case 'reopen':
         if (confirm('Reopen this game? It will show as live again until you end it.')) send('/reopen', {});
@@ -767,6 +905,24 @@
       localStorage.setItem('hw-sk-timemode', timeMode);
       return;
     }
+    if (t.hasAttribute && t.hasAttribute('data-shooters')) {
+      trackShooters = t.checked;
+      localStorage.setItem('hw-sk-shooters', trackShooters ? '1' : '0');
+      toast(trackShooters ? 'Shooter tracking on: + now asks who shot' : 'Shooter tracking off', true);
+      return;
+    }
+    if (t.hasAttribute && t.hasAttribute('data-pstat')) {
+      var field = t.getAttribute('data-pstat');
+      var body = { player_id: Number(t.getAttribute('data-pid')) };
+      if (field === 'shots') body.shots = t.value === '' ? null : Math.max(0, Math.round(Number(t.value) || 0));
+      else {
+        var sec = t.value.trim() === '' ? null : parseTime(t.value);
+        if (t.value.trim() !== '' && sec == null) { toast('Time on ice looks like 18:32'); return; }
+        body.toi = sec;
+      }
+      send('/pstats', body);
+      return;
+    }
     if (t.hasAttribute && t.hasAttribute('data-shots')) {
       var parts = t.getAttribute('data-shots').split(':');
       send('/shots', { team_id: Number(parts[0]), period: Number(parts[1]), shots: Math.max(0, Number(t.value) || 0) });
@@ -788,6 +944,20 @@
     if (kind === 'lineup') {
       send('/lineup', { team_id: Number(f.getAttribute('data-team')), player_ids: fd.getAll('p').map(Number) });
       toast('Lineup saved', true);
+    } else if (kind === 'toi-paste') {
+      var team = teamById(f.getAttribute('data-team'));
+      var n = 0, bad = [];
+      String(fd.get('lines') || '').split(/\n+/).forEach(function (line) {
+        line = line.trim();
+        if (!line) return;
+        var m = line.match(/^#?(\d{1,3})\D+?(\d{1,2}[:.]\d{2}|\d{3,4})\s*$/);
+        var p = m && team.roster.filter(function (r) { return String(r.number) === m[1]; })[0];
+        var sec = m && parseTime(m[2]);
+        if (!p || sec == null) { bad.push(line); return; }
+        send('/pstats', { player_id: p.id, toi: sec });
+        n++;
+      });
+      toast('Time on ice saved for ' + n + ' player' + (n === 1 ? '' : 's') + (bad.length ? ' — not understood: ' + bad.slice(0, 3).join(' | ') : ''), !bad.length);
     } else if (kind === 'meta') {
       send('/meta', {
         star1_id: Number(fd.get('star1_id')) || null, star2_id: Number(fd.get('star2_id')) || null, star3_id: Number(fd.get('star3_id')) || null,

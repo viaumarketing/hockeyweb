@@ -1,4 +1,6 @@
 <%- include('_head') %>
+<% if (liveDraft) { %><a class="dash-alert live" href="/admin/drafts/<%= liveDraft.id %>/room"><b>● <%= liveDraft.name %> is live.</b> Open the draft room →</a><% } %>
+<% if (tradeBadge) { %><a class="dash-alert" href="/admin/trades"><b><%= tradeBadge %> trade<%= tradeBadge === 1 ? '' : 's' %> waiting for <%= isAdmin ? 'league approval' : 'your answer' %>.</b> Review →</a><% } %>
 <div class="stat-tiles">
   <div class="tile live"><b><%= counts.live %></b><span>Live now</span></div>
   <div class="tile"><b><%= counts.played %></b><span>Games played</span></div>

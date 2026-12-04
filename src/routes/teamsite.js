@@ -78,6 +78,10 @@ router.get('/news/:slug', (req, res, next) => {
   res.render('public/article', { title: n.title, n, team, more: helpers.newsList({ teamId: req.siteTeam.id, limit: 5 }).filter(x => x.id !== n.id).slice(0, 4) });
 });
 
+router.get('/transactions', (req, res) => {
+  res.render('teamsite/page', { view: 'moves', title: 'Transactions', heading: 'Transactions & Draft', ...require('./public-moves').teamMoves(req.siteTeam.id) });
+});
+
 router.get('/about', (req, res) => {
   res.render('teamsite/page', { view: 'about', title: 'Team Info', heading: 'Team Info', sub: req.siteTeam.arena || '', staff: all('SELECT * FROM staff WHERE team_id = ? ORDER BY sort_order, id', req.siteTeam.id) });
 });

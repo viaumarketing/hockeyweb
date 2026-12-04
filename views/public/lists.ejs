@@ -1,0 +1,15 @@
+<%- include('../partials/head') %>
+<section class="page-head"><div class="container"><div class="eyebrow"><%= s.league_short %></div><h1>Player Lists</h1><div class="sub">Protected and affiliate players for every team.</div></div></section>
+<main id="main" class="page"><div class="container">
+  <% if (!ls.length) { %><div class="card"><div class="empty">No lists are published yet.</div></div><% } %>
+  <div class="grid g-3">
+    <% for (const l of ls) { %>
+    <a class="card" href="/lists/<%= l.slug %>"><div class="card-b">
+      <h2 style="margin:0 0 4px;font-size:22px"><%= l.name %></h2>
+      <div class="small muted"><%= l.total %> players<%= l.max_size ? ' · up to ' + l.max_size + ' per team' : '' %></div>
+      <% if (l.description) { %><p class="small" style="margin:8px 0 0"><%= l.description %></p><% } %>
+    </div></a>
+    <% } %>
+  </div>
+</div></main>
+<%- include('../partials/foot') %>

@@ -1,0 +1,12 @@
+<form method="post" action="<%= action %>" class="form-grid">
+  <label class="field"><span>Name</span><input type="text" name="name" value="<%= d.name || '' %>" placeholder="2027 Priority Draft" required></label>
+  <label class="field"><span>Date and time</span><input type="datetime-local" name="draft_date" value="<%= (d.draft_date || '').replace(' ', 'T') %>"></label>
+  <label class="field"><span>Season (for the default order)</span><select name="season_id"><option value="">—</option><% for (const x of allSeasons) { %><option value="<%= x.id %>" <%= d.season_id === x.id ? 'selected' : '' %>><%= x.name %></option><% } %></select></label>
+  <label class="field"><span>Rounds</span><input type="number" name="rounds" min="1" max="30" value="<%= d.rounds || 5 %>"></label>
+  <label class="field"><span>Order</span><select name="order_type"><option value="straight">Same order every round</option><option value="snake" <%= d.order_type === 'snake' ? 'selected' : '' %>>Snake (reverses every round)</option></select></label>
+  <label class="field"><span>Time per pick (seconds)</span><input type="number" name="pick_seconds" min="0" max="3600" value="<%= d.pick_seconds || '' %>" placeholder="No timer"><small>Shown as a countdown. When time runs out the team can still pick, or the league can skip it.</small></label>
+  <label class="field"><span>Add drafted players to</span><select name="list_id"><option value="">— Don't add to a list —</option><% for (const l of lists) { %><option value="<%= l.id %>" <%= d.list_id === l.id ? 'selected' : '' %>><%= l.name %></option><% } %></select><small>For example, the team's protected list.</small></label>
+  <label class="field full"><span>Description</span><input type="text" name="description" value="<%= d.description || '' %>" placeholder="Eligible players: born in 2011"></label>
+  <label class="check full"><input type="checkbox" name="public" value="1" <%= d.public !== 0 ? 'checked' : '' %>> Show the draft board on the website (live)</label>
+  <div class="full form-actions" style="margin-top:4px"><button class="btn btn-primary"><%= submit %></button><% if (locals.del) { %><button class="btn btn-danger" name="action" value="delete" data-confirm="Delete this draft, its picks and prospects?">Delete draft</button><% } %></div>
+</form>

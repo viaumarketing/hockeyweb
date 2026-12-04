@@ -24,7 +24,7 @@
     <a class="ts-brand" href="<%= base %>/"><img src="<%= teamLogo(T) %>" alt=""><span><span class="city"><%= T.city %></span><span class="nick"><%= T.name %></span></span></a>
     <nav class="ts-nav" aria-label="Team">
       <% const _p = path.replace(/^\/sites\/[^/]+/, '') || '/'; %>
-      <% for (const [href, label] of [['/', 'Home'], ['/schedule', 'Schedule'], ['/roster', 'Roster'], ['/stats', 'Stats'], ['/news', 'News'], ['/standings', 'Standings'], ['/about', 'Team Info']]) { %>
+      <% for (const [href, label] of [['/', 'Home'], ['/schedule', 'Schedule'], ['/roster', 'Roster'], ['/stats', 'Stats'], ['/news', 'News'], ['/standings', 'Standings'], ['/transactions', 'Transactions'], ['/about', 'Team Info']]) { %>
         <a href="<%= base %><%= href === '/' ? '/' : href %>" class="<%= (href === '/' ? _p === '/' : _p.startsWith(href)) ? 'on' : '' %>"><%= label %></a>
       <% } %>
       <a class="tix" href="<%= T.tickets_url || base + '/about#tickets' %>"<%- T.tickets_url ? ' target="_blank" rel="noopener"' : '' %>>Tickets</a>

@@ -90,7 +90,8 @@ const OFFICIALS = ['M. Leduc', 'J. Brennan', 'S. Ouimet', 'K. Patterson', 'D. La
 // ---------------------------------------------------------------------------
 function wipe() {
   db.exec('PRAGMA foreign_keys = OFF');
-  for (const t of ['sessions', 'users', 'sponsors', 'news', 'game_lineups', 'game_shots', 'game_events', 'games', 'staff', 'roster', 'players', 'teams', 'divisions', 'seasons', 'settings']) {
+  for (const t of ['trade_items', 'trade_teams', 'trades', 'draft_picks', 'draft_prospects', 'draft_order', 'drafts', 'list_entries', 'player_lists',
+    'goal_onice', 'game_player_stats', 'sessions', 'users', 'sponsors', 'news', 'game_lineups', 'game_shots', 'game_events', 'games', 'staff', 'roster', 'players', 'teams', 'divisions', 'seasons', 'settings']) {
     db.exec(`DELETE FROM ${t}`);
   }
   db.exec('PRAGMA foreign_keys = ON');
@@ -250,6 +251,25 @@ function simulateGame(ctx, g, cutoff) {
       shots.push({ team_id: tid, period: p, shots: Math.max(gIn + rnd(0, 2), base + gIn) });
     }
   }
+  // skaters on the ice for each goal (feeds plus/minus)
+  const skatersOf = tid => lineup[tid].filter(x => x.position !== 'G');
+  const onIce = (tid, must, nF, nD) => {
+    const chosen = new Set(must.filter(Boolean));
+    const fill = (pool, n) => {
+      while (pool.filter(p => chosen.has(p.id)).length < n) {
+        const cand = pool.filter(p => !chosen.has(p.id));
+        if (!cand.length) break;
+        chosen.add(weighted(cand, p => p.skill + 0.6).id);
+      }
+    };
+    fill(skatersOf(tid).filter(p => p.position === 'D'), nD);
+    fill(skatersOf(tid).filter(p => p.position !== 'D'), nF);
+    return [...chosen].slice(0, 6);
+  };
+  for (const gl of goals) {
+    const shape = { EV: [3, 3], PP: [3, 2], SH: [2, 3], EN: [3, 4] }[gl.strength] || [3, 3];
+    gl.onIce = { for: onIce(gl.team_id, [gl.player_id, gl.assist1_id, gl.assist2_id], shape[0], 2), against: onIce(opp(gl.team_id), [], shape[1], 2) };
+  }
   // cutoff for live games
   let evs = events, shs = shots;
   if (cutoff) {
@@ -273,14 +293,52 @@ function simulateGame(ctx, g, cutoff) {
     pts.set(starter[winner].id, (pts.get(starter[winner].id) || 0) + 1.5 + (hs === 0 || as === 0 ? 1.5 : 0));
     stars = [...pts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3).map(x => x[0]);
   }
-  return { events: evs, shots: shs, lineup, final_type, so_winner, hs, as, stars };
+  // shots per player: every goal (except empty-net) is a shot, the rest spread by skill
+  const pstats = new Map();
+  const ps = id => { if (!pstats.has(id)) pstats.set(id, { shots: 0, toi: null }); return pstats.get(id); };
+  for (const tid of [H, A]) {
+    const sk = skatersOf(tid);
+    for (const p of sk) ps(p.id);
+    const total = shs.filter(x => x.team_id === tid).reduce((n, x) => n + x.shots, 0);
+    const scored = evs.filter(e => e.type === 'goal' && e.team_id === tid && e.strength !== 'EN');
+    for (const e of scored) ps(e.player_id).shots++;
+    for (let i = scored.length; i < total; i++) ps(weighted(sk, p => (p.position === 'D' ? 0.55 : 1) * (p.skill + 0.5)).id).shots++;
+    // time on ice for finished games (scorekeepers usually enter it after the game)
+    if (!cutoff) {
+      const otLen = periodLengthSec(4, g.game_type, ctx.settings);
+      const lastOT = goals.filter(x => x.period >= 4).sort((a, b) => b.period - a.period || b.elapsed - a.elapsed)[0];
+      const sec = 3600 + (final_type === 'SO' ? otLen : lastOT ? (lastOT.period - 4) * otLen + lastOT.elapsed : 0);
+      const share = (list, weights, slots) => {
+        const w = list.map((p, i) => (weights[i] || 0.5) * (0.9 + R() * 0.2));
+        const sum = w.reduce((a, b) => a + b, 0);
+        list.forEach((p, i) => { ps(p.id).toi = Math.round(sec * slots * w[i] / sum); });
+      };
+      share(sk.filter(p => p.position === 'D').sort((a, b) => b.skill - a.skill), [1.25, 1.2, 1.02, 0.97, 0.8, 0.74, 0.6], 2);
+      share(sk.filter(p => p.position !== 'D').sort((a, b) => b.skill - a.skill), [1.2, 1.18, 1.15, 1.02, 1, 0.97, 0.86, 0.84, 0.8, 0.62, 0.6, 0.56, 0.5], 3);
+    }
+  }
+  return { events: evs, shots: shs, lineup, final_type, so_winner, hs, as, stars, pstats };
 }
 
 function storeGame(ctx, g, sim, { live } = {}) {
   for (const tid of [g.home_team_id, g.away_team_id]) {
     for (const p of sim.lineup[tid]) run('INSERT OR IGNORE INTO game_lineups (game_id, team_id, player_id) VALUES (?, ?, ?)', g.id, tid, p.id);
   }
-  for (const e of sim.events) insert('game_events', { game_id: g.id, ...e });
+  for (const e of sim.events) {
+    const { onIce, ...ev } = e;
+    const eid = insert('game_events', { game_id: g.id, ...ev });
+    if (onIce) {
+      const opp = e.team_id === g.home_team_id ? g.away_team_id : g.home_team_id;
+      for (const pid of onIce.for) run('INSERT OR IGNORE INTO goal_onice (event_id, team_id, player_id) VALUES (?, ?, ?)', eid, e.team_id, pid);
+      for (const pid of onIce.against) run('INSERT OR IGNORE INTO goal_onice (event_id, team_id, player_id) VALUES (?, ?, ?)', eid, opp, pid);
+    }
+  }
+  for (const tid of [g.home_team_id, g.away_team_id]) {
+    for (const p of sim.lineup[tid]) {
+      const x = sim.pstats.get(p.id);
+      if (x) run('INSERT OR REPLACE INTO game_player_stats (game_id, player_id, team_id, shots, toi) VALUES (?, ?, ?, ?, ?)', g.id, p.id, tid, x.shots, x.toi);
+    }
+  }
   for (const s of sim.shots) run('INSERT OR REPLACE INTO game_shots (game_id, team_id, period, shots) VALUES (?, ?, ?, ?)', g.id, s.team_id, s.period, s.shots);
   if (live) {
     run(`UPDATE games SET status = 'live', home_score = ?, away_score = ?, period = ?, intermission = 0, clock_remaining = ?, clock_running = ?, clock_set_at = ?,
@@ -476,13 +534,179 @@ function seedDemo() {
     // users
     const adminEmail = process.env.ADMIN_EMAIL || 'admin@example.com';
     const adminPw = process.env.ADMIN_PASSWORD || 'admin123';
-    createUser(adminEmail, 'League Admin', adminPw, 'admin');
+    const adminId = createUser(adminEmail, 'League Admin', adminPw, 'admin');
     createUser('scorekeeper@example.com', 'Game Night Scorekeeper', 'score123', 'scorekeeper');
-    createUser('manager@example.com', 'Stallions Team Manager', 'team123', 'team', teamIds[1]);
+    const mgrId = createUser('manager@example.com', 'Stallions Team Manager', 'team123', 'team', teamIds[1]);
+
+    // protected / affiliate lists, drafts and trades
+    seedMovement({ prevId, curId, y, teamIds, rosters, today, admin: { id: adminId, role: 'admin' }, mgr: { id: mgrId, role: 'team', team_id: teamIds[1] } });
     out.users = [[adminEmail, adminPw, 'admin'], ['scorekeeper@example.com', 'score123', 'scorekeeper'], ['manager@example.com', 'team123', 'team manager (Stonebridge Stallions)']];
     out.games = prevGames.length + curGames.length;
   });
   return out;
+}
+
+// ---------------------------------------------------------------------------
+// Player movement: lists, a completed and an upcoming draft, trades
+// ---------------------------------------------------------------------------
+const MINOR = ['Valley U16 AAA', 'Lakeshore U16 AAA', 'Capital U15 AAA', 'Seaway U16 AAA', 'Northern Lights U15 AAA', 'Quinte U16 AAA',
+  'Upper Canada U15 AAA', 'Rideau Prep Academy', 'Kawartha U16 AAA', 'Eastern Shore U15 AAA', 'Highland U16 AAA', 'Frontenac U15 AAA'];
+const JRB = ['Ridgeview Rangers (Jr. B)', 'Pine Lake Pioneers (Jr. B)', 'Stone River Rapids (Jr. C)', 'Maple Bay Mariners (Jr. B)',
+  'Cedar Hill Comets (Jr. C)', 'Granite Falls Flyers (Jr. B)', 'Lakeside U18 AAA', 'Valley U18 AAA', 'Northern Lights U18 AAA'];
+
+function seedMovement({ prevId, curId, y, teamIds, rosters, today, admin, mgr }) {
+  const lists = require('./lib/lists');
+  const draft = require('./lib/draft');
+  const trades = require('./lib/trades');
+  const { update: upd } = require('./db');
+  const POS = ['C', 'C', 'LW', 'RW', 'D', 'D', 'LW', 'RW', 'G'];
+  const kid = (born, teams) => ({
+    first_name: pick(FIRST), last_name: pick(LAST), position: pick(POS), shoots: R() < 0.6 ? 'L' : 'R',
+    birthdate: `${born}-${String(rnd(1, 12)).padStart(2, '0')}-${String(rnd(1, 28)).padStart(2, '0')}`,
+    hometown: pick(TOWNS), current_team: pick(teams), height: `5'${rnd(6, 11)}"`, weight: rnd(130, 175),
+  });
+  const tryAdd = (listId, teamId, data, user = admin) => {
+    try { return lists.addEntry(listId, teamId, data, user); } catch (e) { if (e.status && e.status < 500) return null; throw e; }
+  };
+  setSettings({ ap_game_limit: '10' });
+
+  const protectedId = lists.createList({ name: 'Protected List', kind: 'protected', max_size: 40, exclusive: 1, public: 1, team_editable: 1, sort_order: 1,
+    description: 'Each team may protect up to 40 players who are not yet on a junior roster. Only that team may sign a protected player.' });
+  const affiliateId = lists.createList({ name: 'Affiliate List', kind: 'affiliate', max_size: 20, exclusive: 1, public: 1, team_editable: 1, sort_order: 2,
+    description: 'Players each team may call up as affiliate players (AP). An AP player may dress for up to 10 regular-season games.' });
+  const watchId = lists.createList({ name: 'Scouting Watch List', kind: 'custom', exclusive: 0, public: 0, team_editable: 1, sort_order: 3,
+    description: 'Private list for your scouting staff. Only your team and the league office can see it.' });
+
+  // ---- last summer's draft (complete) ----
+  const d1 = draft.create({ name: `${y} Priority Draft`, season_id: prevId, draft_date: `${y}-06-06 18:00`, rounds: 3, order_type: 'straight', pick_seconds: 120, list_id: protectedId, public: 1,
+    description: `Eligible players: born in ${y - 15}` });
+  const prospect = (d, born, rank) => { try { draft.addProspect(d, { ...kid(born, MINOR), rank }); } catch (e) { if (!e.status) throw e; } };
+  for (let i = 0; i < 42; i++) prospect(d1, y - 15, i + 1);
+  draft.generate(d1);
+  // a draft-day pick swap, approved before the draft
+  const p1 = all('SELECT * FROM draft_picks WHERE draft_id = ? ORDER BY overall', d1);
+  const tA = p1[2].team_id, tB = p1[9].team_id;
+  const preTrade = trades.propose({ team_ids: [tA, tB], items: [
+    { kind: 'pick', from_team_id: tA, to_team_id: tB, pick_id: p1[2].id },
+    { kind: 'pick', from_team_id: tB, to_team_id: tA, pick_id: p1[9].id },
+    { kind: 'pick', from_team_id: tB, to_team_id: tA, pick_id: p1.find(k => k.round === 2 && k.team_id === tB).id },
+  ] }, admin);
+  for (const t of [tA, tB]) trades.respond(preTrade, t, true, admin);
+  trades.decide(preTrade, true, 'Approved before the draft', admin);
+  upd('trades', preTrade, { created_at: `${y}-05-28 11:00:00`, decided_at: `${y}-06-02 15:30:00` });
+  run('UPDATE trade_teams SET decided_at = ? WHERE trade_id = ?', `${y}-05-30 12:00:00`, preTrade);
+  draft.start(d1);
+  let k;
+  let minute = 0;
+  while ((k = draft.current(d1))) {
+    const avail = draft.prospects(d1).filter(x => !x.pick);
+    const choice = avail[Math.min(avail.length - 1, Math.floor(Math.pow(R(), 2.2) * 4))];
+    draft.makePick(d1, { pick_id: k.id, prospect_id: choice.id }, admin);
+    run('UPDATE draft_picks SET made_at = ? WHERE id = ?', `${y}-06-06 ${String(18 + Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}:00`, k.id);
+    minute += rnd(2, 5);
+  }
+  run('UPDATE list_entries SET added_at = ? WHERE list_id = ?', `${y}-06-06 21:00:00`, protectedId);
+
+  // ---- lists for every team ----
+  teamIds.forEach((tid, i) => {
+    for (let n = 0, want = rnd(7, 12); n < want; n++) tryAdd(protectedId, tid, kid(pick([y - 14, y - 15, y - 15, y - 16]), MINOR));
+    for (let n = 0, want = rnd(5, 9); n < want; n++) tryAdd(affiliateId, tid, kid(pick([y - 16, y - 17, y - 17]), JRB));
+    // call one affiliate player up; some have already dressed for a few games
+    const aff = lists.entries(affiliateId, tid);
+    if (aff.length) {
+      const pid = lists.callUp(aff[0].id, curId, String(60 + i));
+      const fin = all("SELECT id FROM games WHERE season_id = ? AND status = 'final' AND (home_team_id = ? OR away_team_id = ?) ORDER BY date DESC LIMIT ?", curId, tid, tid, rnd(0, 6));
+      for (const g of fin) run('INSERT OR IGNORE INTO game_lineups (game_id, team_id, player_id) VALUES (?, ?, ?)', g.id, tid, pid);
+    }
+  });
+  for (const [first, last, note, team] of [['Mathis', 'Leclerc', 'Fast skater, watch at Thanksgiving tournament', 'Capital U15 AAA'],
+    ['Owen', 'Sinclair', 'Big D, needs to work on first pass', 'Highland U16 AAA'], ['Felix', 'Duguay', 'Ask his coach about his school plans', 'Rideau Prep Academy'],
+    ['Cole', 'Whitfield', 'Goalie, very calm, went 6-1 at provincials', 'Seaway U16 AAA']]) {
+    tryAdd(watchId, teamIds[1], { first_name: first, last_name: last, notes: note, current_team: team, birthdate: `${y - 14}-0${rnd(1, 9)}-1${rnd(0, 9)}` }, mgr);
+  }
+
+  // ---- next summer's draft (set up, not started) ----
+  const d2 = draft.create({ name: `${y + 1} Priority Draft`, season_id: curId, draft_date: `${y + 1}-06-05 18:00`, rounds: 3, order_type: 'straight', pick_seconds: 90, list_id: protectedId, public: 1,
+    description: `Eligible players: born in ${y - 14}` });
+  for (let i = 0; i < 45; i++) prospect(d2, y - 14, i + 1);
+  draft.generate(d2);
+  const p2 = all('SELECT * FROM draft_picks WHERE draft_id = ? ORDER BY overall', d2);
+  const pickOf = (tid, round) => p2.find(x => x.team_id === tid && x.round === round);
+
+  // ---- trades this season ----
+  const live = new Set(all("SELECT l.player_id FROM game_lineups l JOIN games g ON g.id = l.game_id WHERE g.status = 'live'").map(r => r.player_id));
+  const liveTeams = new Set(all("SELECT home_team_id AS t FROM games WHERE status = 'live' UNION SELECT away_team_id FROM games WHERE status = 'live'").map(r => r.t));
+  const quiet = teamIds.filter(t => !liveTeams.has(t) && t !== teamIds[1]);
+  // players in today's live games only move in trades that are still pending
+  const skater = (tid, pos, pending) => {
+    const pool = rosters.get(tid).filter(p => (pos ? (pos === 'D' ? p.position === 'D' : !['D', 'G'].includes(p.position)) : p.position !== 'G') && (pending || !live.has(p.id)) && !p.letter)
+      .sort((a, b) => a.skill - b.skill);
+    return pool[Math.min(pool.length - 1, rnd(2, 5))];
+  };
+  const dated = (id, created, decided) => {
+    upd('trades', id, { created_at: `${created} 10:15:00`, decided_at: decided ? `${decided} 16:40:00` : null });
+    run('UPDATE trade_teams SET decided_at = ? WHERE trade_id = ? AND decided_at IS NOT NULL', `${decided || created} 12:00:00`, id);
+  };
+  const approve = (id, teams, note) => { for (const t of teams) { try { trades.respond(id, t, true, admin); } catch (e) { /* already accepted */ } } trades.decide(id, true, note, admin); };
+
+  // 1. a picks-for-rights trade early in the season
+  {
+    const [a, b] = [quiet[0], quiet[1]];
+    const rights = lists.entries(protectedId, a)[0];
+    const id = trades.propose({ team_ids: [a, b], items: [
+      { kind: 'list', from_team_id: a, to_team_id: b, entry_id: rights.id },
+      { kind: 'pick', from_team_id: b, to_team_id: a, pick_id: pickOf(b, 3).id },
+    ], notes: 'Rights for a third-rounder' }, admin);
+    approve(id, [a, b]);
+    dated(id, addDays(today, -52), addDays(today, -50));
+  }
+  // 2. a hockey trade from yesterday: forward for a defenceman and a pick
+  {
+    const [a, b] = [quiet[2], quiet[3]];
+    const f = skater(a, 'F'), dm = skater(b, 'D');
+    const id = trades.propose({ team_ids: [a, b], items: [
+      { kind: 'player', from_team_id: a, to_team_id: b, player_id: f.id },
+      { kind: 'player', from_team_id: b, to_team_id: a, player_id: dm.id },
+      { kind: 'pick', from_team_id: b, to_team_id: a, pick_id: pickOf(b, 2).id },
+    ], notes: 'Both teams fill a need at the deadline' }, admin);
+    approve(id, [a, b], 'Approved. Both players are eligible to play immediately.');
+    dated(id, addDays(today, -2), addDays(today, -1));
+  }
+  // 3. a three-team trade
+  {
+    const [a, b, c] = [quiet[4], quiet[5], quiet[6] || quiet[0]];
+    const id = trades.propose({ team_ids: [a, b, c], items: [
+      { kind: 'player', from_team_id: a, to_team_id: b, player_id: skater(a, 'F').id },
+      { kind: 'pick', from_team_id: b, to_team_id: c, pick_id: pickOf(b, 1).id },
+      { kind: 'player', from_team_id: c, to_team_id: a, player_id: skater(c, 'D').id },
+      { kind: 'other', from_team_id: c, to_team_id: b, description: 'Future considerations' },
+    ] }, admin);
+    approve(id, [a, b, c]);
+    dated(id, addDays(today, -4), addDays(today, -3));
+  }
+  // 4. waiting for the Stallions to answer
+  {
+    const a = quiet[0], stb = teamIds[1];
+    const id = trades.propose({ team_ids: [a, stb], items: [
+      { kind: 'player', from_team_id: a, to_team_id: stb, player_id: skater(a, 'D', true).id },
+      { kind: 'player', from_team_id: stb, to_team_id: a, player_id: skater(stb, 'F', true).id },
+      { kind: 'pick', from_team_id: stb, to_team_id: a, pick_id: pickOf(stb, 3).id },
+    ], notes: 'We need help up front and can give you a steady defenceman.' }, admin);
+    upd('trades', id, { proposed_by_team_id: a });
+    trades.respond(id, a, true, admin);
+    dated(id, addDays(today, -1));
+  }
+  // 5. both teams accepted, waiting for league approval
+  {
+    const [a, b] = [quiet[1], quiet[3]];
+    const id = trades.propose({ team_ids: [a, b], items: [
+      { kind: 'player', from_team_id: a, to_team_id: b, player_id: skater(a, null, true).id },
+      { kind: 'pick', from_team_id: b, to_team_id: a, pick_id: pickOf(b, 3).id },
+    ] }, admin);
+    upd('trades', id, { proposed_by_team_id: b });
+    for (const t of [a, b]) trades.respond(id, t, true, admin);
+    dated(id, addDays(today, -1));
+  }
 }
 
 function seedNews(seasonId, teamIds, rosters, today, champId) {

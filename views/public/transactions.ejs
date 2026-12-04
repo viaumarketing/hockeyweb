@@ -1,0 +1,15 @@
+<%- include('../partials/head') %>
+<section class="page-head"><div class="container">
+  <div class="eyebrow"><%= s.league_short %> · League-approved trades</div>
+  <h1>Transactions</h1>
+  <form class="page-tools" method="get">
+    <select class="select" name="team" onchange="this.form.submit()" aria-label="Team"><option value="">All teams</option><% for (const t of navTeams) { %><option value="<%= t.slug %>" <%= team && team.id === t.id ? 'selected' : '' %>><%= t.city %> <%= t.name %></option><% } %></select>
+  </form>
+</div></section>
+<main id="main" class="page"><div class="container">
+  <div class="stack">
+    <% for (const t of rows) { %><div class="card"><%- include('../partials/trade-card', { trade: t, showStatus: false }) %></div><% } %>
+    <% if (!rows.length) { %><div class="card"><div class="empty">No trades<%= team ? ' involving the ' + team.city + ' ' + team.name : '' %> yet.</div></div><% } %>
+  </div>
+</div></main>
+<%- include('../partials/foot') %>

@@ -1,0 +1,140 @@
+<%- include('_head', { topActions: `<a class="btn" href="/admin/lists">All lists</a>` + (list.public ? ` <a class="btn" href="/lists/${list.slug}" target="_blank">Public page ↗</a>` : '') }) %>
+<% const mineN = team ? (counts.get(team.id) || 0) : null; const full = list.max_size && mineN != null && mineN >= list.max_size; %>
+<div class="page-tools" style="margin:-6px 0 14px;gap:10px;flex-wrap:wrap">
+  <span class="status scheduled"><%= KINDS[list.kind] || list.kind %></span>
+  <% if (list.locked) { %><span class="status postponed">Locked</span><% } %>
+  <span class="small muted"><%= list.max_size ? 'Up to ' + list.max_size + ' players per team' : 'No size limit' %> · <%= list.exclusive ? 'a player can be on only one team’s list' : 'players can be on several teams’ lists' %> · <%= list.public ? 'shown on the website' : 'private' %></span>
+</div>
+<% if (list.description) { %><p style="margin-top:-4px"><%= list.description %></p><% } %>
+<% if (list.locked && !isAdmin) { %><div class="notice">The league has locked this list. Contact the league office to make changes.</div>
+<% } else if (!canEdit && !isAdmin) { %><div class="notice">The league manages this list. You can view your players here.</div><% } %>
+
+<% if (isAdmin) { %>
+<form method="get" class="page-tools" style="margin-bottom:14px">
+  <label class="small muted">Team <select class="select" name="team" data-autosubmit>
+    <option value="">All teams (<%= [...counts.values()].reduce((a, b) => a + b, 0) %>)</option>
+    <% for (const t of teams) { %><option value="<%= t.id %>" <%= teamId === t.id ? 'selected' : '' %>><%= t.city %> <%= t.name %> (<%= counts.get(t.id) || 0 %><%= list.max_size ? '/' + list.max_size : '' %>)</option><% } %>
+  </select></label>
+</form>
+<% } %>
+
+<div class="card" style="margin-bottom:18px">
+  <div class="card-h"><h2><%= team ? team.city + ' ' + team.name : 'All teams' %></h2><span class="small muted"><%= entries.length %> player<%= entries.length === 1 ? '' : 's' %><%= team && list.max_size ? ' of ' + list.max_size : '' %></span></div>
+  <div class="tbl-wrap"><table class="tbl admin-tbl" data-sortable>
+    <thead><tr><th data-sort="s">Player</th><th data-sort="s">Pos</th><th data-sort="s">Born</th><th data-sort="s">Hometown</th><th data-sort="s">Current team</th><% if (!team) { %><th data-sort="s">List team</th><% } %><th>Notes</th><th></th></tr></thead>
+    <tbody>
+    <% for (const e of entries) { const fid = 'e' + e.id; const editable = isAdmin || canEdit; %>
+      <tr>
+        <td><% if (e.external) { %><b><%= e.last %>, <%= e.first %></b> <span class="desig ap" title="Not in the system yet">EXT</span><% } else { %><a class="b" href="/players/<%= e.player_id %>" target="_blank"><%= e.last %>, <%= e.first %></a><% } %>
+          <div class="small muted">Added <%= e.added_at ? fmt.fmtDate(e.added_at.slice(0, 10), 'medium') : '' %><%= e.added_by_name ? ' by ' + e.added_by_name : '' %></div></td>
+        <td><%= e.pos || '' %></td>
+        <td class="small nowrap"><%= e.dob || '' %></td>
+        <td class="small"><%= e.home || '' %></td>
+        <td class="small"><% if (editable) { %><input class="input" form="<%= fid %>" name="current_team" value="<%= e.current_team || '' %>" style="width:130px" aria-label="Current team"><% } else { %><%= e.current_team || '' %><% } %></td>
+        <% if (!team) { %><td><span class="team-cell"><img src="<%= teamLogo(teamOf(e.team_id)) %>" alt=""><%= e.team_abbr %></span></td><% } %>
+        <td><% if (editable) { %><input class="input" form="<%= fid %>" name="notes" value="<%= e.notes || '' %>" style="width:170px" aria-label="Notes"><% } else { %><span class="small"><%= e.notes || '' %></span><% } %></td>
+        <td class="nowrap" style="text-align:right">
+          <form id="<%= fid %>" class="inline-form" method="post" action="/admin/list-entries/<%= e.id %>">
+            <% if (editable) { %><button class="btn btn-sm">Save</button>
+            <button class="btn btn-sm btn-danger" name="action" value="delete" data-confirm="Remove <%= e.name %> from the list?">✕</button><% } %>
+          </form>
+          <% if ((e.external && editable) || (list.kind === 'affiliate' && canCallUp(e)) || isAdmin) { %>
+          <details style="display:inline-block;position:relative"><summary class="btn btn-sm">More</summary>
+            <div style="position:absolute;right:0;z-index:5;background:#fff;border:1px solid var(--line);border-radius:10px;padding:10px;box-shadow:var(--shadow-lg);display:grid;gap:8px;min-width:240px;text-align:left">
+              <% if (e.external && editable) { %>
+                <form method="post" action="/admin/list-entries/<%= e.id %>"><button class="btn btn-sm" name="action" value="link" style="width:100%">Create a player profile</button></form>
+              <% } %>
+              <% if (list.kind === 'affiliate' && canCallUp(e)) { %>
+                <form method="post" action="/admin/list-entries/<%= e.id %>" style="display:flex;gap:6px">
+                  <input type="hidden" name="action" value="callup">
+                  <input class="input" name="number" placeholder="#" style="width:56px" aria-label="Number">
+                  <button class="btn btn-sm btn-primary" style="flex:1">Call up as AP</button>
+                </form>
+              <% } %>
+              <% if (isAdmin) { %>
+                <form method="post" action="/admin/list-entries/<%= e.id %>" style="display:flex;gap:6px">
+                  <input type="hidden" name="action" value="move">
+                  <select class="select" name="to_team" aria-label="Move to"><% for (const t of teams) { if (t.id !== e.team_id) { %><option value="<%= t.id %>"><%= t.abbr %></option><% } } %></select>
+                  <button class="btn btn-sm" style="flex:1">Move to team</button>
+                </form>
+              <% } %>
+            </div>
+          </details>
+          <% } %>
+        </td>
+      </tr>
+    <% } %>
+    <% if (!entries.length) { %><tr><td colspan="<%= team ? 7 : 8 %>" class="empty">No players on this list yet.</td></tr><% } %>
+    </tbody>
+  </table></div>
+</div>
+
+<% if (isAdmin || canEdit) { %>
+<% function teamSelect() { if (!isAdmin) return; %><label class="field"><span>Team</span><select name="team_id" required><option value="">Choose a team…</option><% for (const t of teams) { %><option value="<%= t.id %>" <%= teamId === t.id ? 'selected' : '' %>><%= t.city %> <%= t.name %></option><% } %></select></label><% } %>
+<% if (full && !isAdmin) { %><div class="notice">Your list is full (<%= list.max_size %> players). Remove a player to add another.</div><% } else { %>
+<div class="grid g-2" style="align-items:start">
+  <div class="card"><div class="card-h"><h2>Add a player from the system</h2></div><div class="card-b">
+    <form method="get" class="page-tools" style="margin-bottom:10px">
+      <% if (teamId && isAdmin) { %><input type="hidden" name="team" value="<%= teamId %>"><% } %>
+      <input class="input" type="search" name="q" value="<%= q %>" placeholder="Search by name or hometown…" style="flex:1;min-width:180px">
+      <button class="btn">Search</button>
+    </form>
+    <% if (q && !found.length) { %><p class="small muted">No players match “<%= q %>”. Add them as an external player instead.</p><% } %>
+    <% if (found.length) { %>
+    <div class="tbl-wrap"><table class="tbl admin-tbl">
+      <tbody>
+      <% for (const p of found) { const owner = onList.get(p.id); %>
+        <tr>
+          <td><b><%= p.last_name %>, <%= p.first_name %></b><div class="small muted"><%= p.position %><%= p.birthdate ? ' · ' + p.birthdate.slice(0, 4) : '' %><%= p.hometown ? ' · ' + p.hometown : '' %></div></td>
+          <td class="small"><% if (p.team) { %><span class="team-cell"><img src="<%= teamLogo(p.team) %>" alt=""><%= p.team.abbr %></span><% } else { %><span class="muted">No team</span><% } %></td>
+          <td style="text-align:right">
+            <% if (owner && (isAdmin || owner === u.team_id || list.public)) { %><span class="small muted">On <%= teamOf(owner).abbr %> list</span>
+            <% } else { %>
+            <form method="post" action="/admin/lists/<%= list.id %>/entries" class="inline-form" style="display:inline-flex;gap:6px">
+              <input type="hidden" name="player_id" value="<%= p.id %>">
+              <% if (isAdmin) { %><select class="select" name="team_id" required aria-label="Team"><option value="">Team…</option><% for (const t of teams) { %><option value="<%= t.id %>" <%= teamId === t.id ? 'selected' : '' %>><%= t.abbr %></option><% } %></select><% } %>
+              <button class="btn btn-sm btn-primary">Add</button>
+            </form>
+            <% } %>
+          </td>
+        </tr>
+      <% } %>
+      </tbody>
+    </table></div>
+    <% } %>
+  </div></div>
+
+  <div class="card"><div class="card-h"><h2>Add an external player</h2></div><div class="card-b">
+    <p class="small muted" style="margin-top:0">For players who aren't in the system yet, such as players in minor hockey or another league. You can create a player profile for them later.</p>
+    <form method="post" action="/admin/lists/<%= list.id %>/entries" class="form-grid">
+      <% teamSelect() %>
+      <label class="field"><span>First name</span><input type="text" name="first_name" required></label>
+      <label class="field"><span>Last name</span><input type="text" name="last_name" required></label>
+      <label class="field"><span>Position</span><select name="position"><option value="">—</option><% for (const p of ['C', 'LW', 'RW', 'F', 'D', 'G']) { %><option><%= p %></option><% } %></select></label>
+      <label class="field"><span>Birthdate</span><input type="date" name="birthdate"></label>
+      <label class="field"><span>Hometown</span><input type="text" name="hometown"></label>
+      <label class="field"><span>Current team</span><input type="text" name="current_team" placeholder="e.g. Valley U18 AAA"></label>
+      <label class="field full"><span>Notes</span><input type="text" name="notes"></label>
+      <% if (isAdmin) { %><label class="check full"><input type="checkbox" name="force" value="1"> League override: ignore the size limit and other teams' claims</label><% } %>
+      <div class="full"><button class="btn btn-primary">Add to list</button></div>
+    </form>
+  </div></div>
+</div>
+<div class="card" style="margin-top:18px"><div class="card-h"><h2>Import from CSV</h2></div><div class="card-b">
+  <form method="post" action="/admin/lists/<%= list.id %>/import" enctype="multipart/form-data" class="form-grid">
+    <p class="small muted full" style="margin:0">Columns (header row required): <code>first_name, last_name, position, birthdate, hometown, current_team, notes</code>. Players already in the system are matched by name and birthdate; everyone else is added as an external player.</p>
+    <% teamSelect() %>
+    <label class="field"><span>CSV file</span><input type="file" name="file" accept=".csv,text/csv"></label>
+    <label class="field full"><span>…or paste CSV</span><textarea name="csv" rows="4" placeholder="first_name,last_name,position,birthdate,hometown,current_team&#10;Sam,Leduc,D,2010-02-11,Kemptville ON,Valley U16 AAA"></textarea></label>
+    <div class="full"><button class="btn btn-dark">Import</button></div>
+  </form>
+</div></div>
+<% } %>
+<% } %>
+
+<% if (isAdmin) { %>
+<details class="card" style="margin-top:18px"><summary class="card-h" style="cursor:pointer"><h2>List settings</h2></summary><div class="card-b">
+  <%- include('_list-fields', { l: list, action: '/admin/lists/' + list.id + '/settings', submit: 'Save settings', del: true }) %>
+</div></details>
+<% } %>
+<%- include('_foot') %>

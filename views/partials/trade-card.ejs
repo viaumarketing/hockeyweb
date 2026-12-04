@@ -1,0 +1,24 @@
+<%
+  const _t = locals.trade; const _three = _t.sides.length > 2;
+  const _cls = { approved: 'final', rejected: 'postponed', cancelled: 'postponed', league: 'live', pending: 'scheduled' }[_t.status];
+  const _when = (_t.status === 'approved' && _t.decided_at ? _t.decided_at : _t.created_at || '').slice(0, 10);
+%>
+<div class="trade-card">
+  <div class="trade-h">
+    <span class="small muted"><%= _when ? fmt.fmtDate(_when, 'medium') : '' %></span>
+    <% if (locals.showStatus !== false) { %><span class="status <%= _cls %>"><%= _t.statusText %></span><% } %>
+    <% if (locals.tradeLink) { %><a class="small" href="<%= tradeLink %>" style="margin-left:auto;font-weight:700">Details →</a><% } %>
+  </div>
+  <div class="trade-sides<%= _three ? ' three' : '' %>">
+    <% for (const sd of _t.sides) { %>
+    <div class="trade-side">
+      <div class="trade-team"><img src="<%= teamLogo(sd.team) %>" alt=""><span><small><%= sd.team.city %></small><b><%= sd.team.name %></b></span><em>receive</em></div>
+      <ul>
+        <% for (const i of sd.gets) { %><li><span class="ti ti-<%= i.kind %>"><%= { player: 'Player', pick: 'Pick', list: 'Rights', other: 'Other' }[i.kind] %></span><span><% if (i.kind === 'player' && i.player_id) { %><a href="<%= L %>/players/<%= i.player_id %>"><%= i.description %></a><% } else { %><%= i.description %><% } %><% if (_three) { %> <span class="muted small">from <%= i.from.abbr %></span><% } %></span></li><% } %>
+        <% if (!sd.gets.length) { %><li class="muted small">Nothing</li><% } %>
+      </ul>
+    </div>
+    <% } %>
+  </div>
+  <% if (_t.status === 'approved' && _t.league_note) { %><div class="small muted" style="padding:0 16px 12px"><%= _t.league_note %></div><% } %>
+</div>

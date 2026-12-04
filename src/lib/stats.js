@@ -219,9 +219,11 @@ function seasonData(seasonId, gameType = 'regular') {
     const evBy = groupBy(all(`SELECT x.* FROM game_events x ${join} ORDER BY x.period, x.elapsed, x.id`, seasonId, gameType), 'game_id');
     const shBy = groupBy(all(`SELECT x.* FROM game_shots x ${join}`, seasonId, gameType), 'game_id');
     const luBy = groupBy(all(`SELECT x.* FROM game_lineups x ${join}`, seasonId, gameType), 'game_id');
+    const psBy = groupBy(all(`SELECT x.* FROM game_player_stats x ${join}`, seasonId, gameType), 'game_id');
+    const oiBy = groupBy(all(`SELECT o.* FROM goal_onice o JOIN game_events x ON x.id = o.event_id ${join}`, seasonId, gameType), 'event_id');
     const analyses = new Map();
     for (const g of games) analyses.set(g.id, analyzeGame(g, evBy.get(g.id) || [], shBy.get(g.id) || [], s));
-    return { games, evBy, shBy, luBy, analyses };
+    return { games, evBy, shBy, luBy, psBy, oiBy, analyses };
   });
 }
 
@@ -313,6 +315,23 @@ function standings(seasonId) {
 // ---------------------------------------------------------------------------
 // Player stats
 // ---------------------------------------------------------------------------
+// Plus/minus counts even-strength, shorthanded and empty-net goals, never power-play goals or penalty shots.
+function countsForPlusMinus(goal) {
+  return goal.strength !== 'PP' && goal.strength !== 'PS';
+}
+
+// Games dressed by affiliate (AP) players, per team: Map "team:player" -> games
+function apGameCounts(seasonId) {
+  return memo(`apgames:${seasonId}`, () => {
+    const m = new Map();
+    for (const r of all(`SELECT r.team_id, r.player_id, COUNT(DISTINCT l.game_id) AS n FROM roster r
+      JOIN game_lineups l ON l.player_id = r.player_id AND l.team_id = r.team_id
+      JOIN games g ON g.id = l.game_id AND g.season_id = r.season_id AND g.status IN ('final', 'live')
+      WHERE r.season_id = ? AND r.status = 'AP' GROUP BY r.team_id, r.player_id`, seasonId)) m.set(`${r.team_id}:${r.player_id}`, r.n);
+    return m;
+  });
+}
+
 function skaterStats(seasonId, gameType = 'regular') {
   return memo(`skaters:${seasonId}:${gameType}`, () => {
     const sd = seasonData(seasonId, gameType);
@@ -323,7 +342,7 @@ function skaterStats(seasonId, gameType = 'regular') {
     const R = (pid, tid) => {
       const k = `${pid}:${tid}`;
       let r = m.get(k);
-      if (!r) { r = { player_id: pid, team_id: tid, games: new Set(), g: 0, a: 0, pim: 0, ppg: 0, ppa: 0, shg: 0, sha: 0, gwg: 0 }; m.set(k, r); }
+      if (!r) { r = { player_id: pid, team_id: tid, games: new Set(), g: 0, a: 0, pim: 0, ppg: 0, ppa: 0, shg: 0, sha: 0, gwg: 0, pm: 0, sog: 0, toi: 0, toiGp: 0 }; m.set(k, r); }
       return r;
     };
     for (const g of sd.games) {
@@ -344,12 +363,20 @@ function skaterStats(seasonId, gameType = 'regular') {
           if (gl.strength === 'PP') r.ppa++;
           if (gl.strength === 'SH') r.sha++;
         }
+        if (countsForPlusMinus(gl)) {
+          for (const o of sd.oiBy.get(gl.id) || []) R(o.player_id, o.team_id).pm += o.team_id === gl.team_id ? 1 : -1;
+        }
       }
       for (const e of sd.evBy.get(g.id) || []) {
         if (e.type === 'penalty' && e.player_id) {
           const r = R(e.player_id, e.team_id);
           r.pim += e.pim || 0; r.games.add(g.id);
         }
+      }
+      for (const ps of sd.psBy.get(g.id) || []) {
+        const r = R(ps.player_id, ps.team_id);
+        r.sog += ps.shots || 0;
+        if (ps.toi != null) { r.toi += ps.toi; r.toiGp++; }
       }
     }
     const rows = [];
@@ -361,8 +388,10 @@ function skaterStats(seasonId, gameType = 'regular') {
       const ro = ridx.get(`${r.team_id}:${r.player_id}`);
       rows.push({
         player_id: r.player_id, team_id: r.team_id, player: p, team: t, number: ro ? ro.number : '',
+        letter: ro ? ro.letter : null, rstatus: ro ? ro.status : null,
         pos: p.position, gp, g: r.g, a: r.a, pts: r.g + r.a, pim: r.pim, ppg: r.ppg, ppa: r.ppa, ppp: r.ppg + r.ppa,
         shg: r.shg, sha: r.sha, gwg: r.gwg, ptsPg: gp ? (r.g + r.a) / gp : 0,
+        pm: r.pm, sog: r.sog, shp: r.sog ? r.g / r.sog : null, toi: r.toi, atoi: r.toiGp ? r.toi / r.toiGp : null,
       });
     }
     rows.sort((a, b) => b.pts - a.pts || b.g - a.g || a.gp - b.gp || a.player.last_name.localeCompare(b.player.last_name));
@@ -398,7 +427,7 @@ function goalieStats(seasonId, gameType = 'regular') {
       if (!p || !t) continue;
       const ro = ridx.get(`${r.team_id}:${r.player_id}`);
       rows.push({
-        ...r, player: p, team: t, number: ro ? ro.number : '', sv: r.sa - r.ga,
+        ...r, player: p, team: t, number: ro ? ro.number : '', letter: ro ? ro.letter : null, rstatus: ro ? ro.status : null, sv: r.sa - r.ga,
         svp: r.sa ? (r.sa - r.ga) / r.sa : null,
         gaa: r.toi ? (r.ga * gameLen) / r.toi : null,
         min: Math.round(r.toi / 60),
@@ -497,7 +526,7 @@ function gameDetail(gameId) {
     const p = players.get(pid);
     if (!p) return null;
     const ro = ridx.get(`${tid}:${pid}`);
-    return { id: pid, first: p.first_name, last: p.last_name, name: `${p.first_name} ${p.last_name}`, short: `${p.first_name.charAt(0)}. ${p.last_name}`, number: ro ? ro.number : '', pos: p.position };
+    return { id: pid, first: p.first_name, last: p.last_name, name: `${p.first_name} ${p.last_name}`, short: `${p.first_name.charAt(0)}. ${p.last_name}`, number: ro ? ro.number : '', pos: p.position, letter: ro ? ro.letter : null, rstatus: ro ? ro.status : null };
   };
 
   // season-to-date goal/assist totals at time of each goal (for "(5)" style counts)
@@ -521,20 +550,27 @@ function gameDetail(gameId) {
 
   // per-player game lines
   const line = new Map();
-  const L = (pid, tid) => { const k = pid; if (!line.has(k)) line.set(k, { pid, tid, g: 0, a: 0, pim: 0 }); return line.get(k); };
+  const L = (pid, tid) => { const k = pid; if (!line.has(k)) line.set(k, { pid, tid, g: 0, a: 0, pim: 0, pm: 0, sog: null, toi: null }); return line.get(k); };
   for (const l of lineupRows) L(l.player_id, l.team_id);
+  const onIce = groupBy(all('SELECT o.* FROM goal_onice o JOIN game_events e ON e.id = o.event_id WHERE e.game_id = ?', gameId), 'event_id');
   for (const gl of an.goals) {
     if (gl.player_id) L(gl.player_id, gl.team_id).g++;
     if (gl.assist1_id) L(gl.assist1_id, gl.team_id).a++;
     if (gl.assist2_id) L(gl.assist2_id, gl.team_id).a++;
+    if (countsForPlusMinus(gl)) for (const o of onIce.get(gl.id) || []) L(o.player_id, o.team_id).pm += o.team_id === gl.team_id ? 1 : -1;
   }
   for (const e of events) if (e.type === 'penalty' && e.player_id) L(e.player_id, e.team_id).pim += e.pim || 0;
+  const pstats = all('SELECT * FROM game_player_stats WHERE game_id = ?', gameId);
+  for (const ps of pstats) { const r = L(ps.player_id, ps.team_id); r.sog = ps.shots; r.toi = ps.toi; }
+  const hasPlusMinus = onIce.size > 0;
+  const hasPlayerShots = pstats.some(x => x.shots != null);
+  const hasToi = pstats.some(x => x.toi != null);
   const posOrder = { C: 0, LW: 0, RW: 0, F: 0, D: 1, G: 2 };
   const lineups = { [g.home_team_id]: [], [g.away_team_id]: [] };
   for (const r of line.values()) {
     const info = pInfo(r.pid, r.tid);
     if (!info || !lineups[r.tid]) continue;
-    lineups[r.tid].push({ ...info, g: r.g, a: r.a, pts: r.g + r.a, pim: r.pim });
+    lineups[r.tid].push({ ...info, g: r.g, a: r.a, pts: r.g + r.a, pim: r.pim, pm: r.pm, sog: r.sog, toi: r.toi });
   }
   for (const k of Object.keys(lineups)) {
     lineups[k].sort((a, b) => (posOrder[a.pos] ?? 0) - (posOrder[b.pos] ?? 0) || (parseInt(a.number) || 99) - (parseInt(b.number) || 99));
@@ -559,7 +595,7 @@ function gameDetail(gameId) {
   return {
     game: g, home, away, goals, penalties, goalieChanges, goalies, periods, summaryPeriods, stars,
     shots: an.shots, shotTotals: an.shotTotals, scoreByPeriod: an.scoreByPeriod,
-    ppOpp: an.ppOpp, lineups, hasLineups: lineupRows.length > 0, analysis: an,
+    ppOpp: an.ppOpp, lineups, hasLineups: lineupRows.length > 0, analysis: an, hasPlusMinus, hasPlayerShots, hasToi,
     hasSO: g.final_type === 'SO',
   };
 }
@@ -620,7 +656,7 @@ function headToHead(seasonId, t1, t2) {
 
 function playerSeasons(playerId) {
   return all(`SELECT r.*, s.name AS season_name, s.start_date, s.is_current FROM roster r JOIN seasons s ON s.id = r.season_id
-    WHERE r.player_id = ? ORDER BY s.start_date DESC, s.id DESC`, playerId);
+    WHERE r.player_id = ? ORDER BY s.start_date DESC, s.id DESC, CASE WHEN r.status IN ('traded', 'released') THEN 1 ELSE 0 END, r.id DESC`, playerId);
 }
 
 function playerGameLog(playerId, seasonId, gameType = 'regular') {
@@ -639,13 +675,18 @@ function playerGameLog(playerId, seasonId, gameType = 'regular') {
     const opp = tid === g.home_team_id ? g.away_team_id : g.home_team_id;
     const gf = tid === g.home_team_id ? g.home_score : g.away_score;
     const ga = tid === g.home_team_id ? g.away_score : g.home_score;
-    let gl = 0, a = 0, pim = 0;
-    for (const x of an.goals) { if (x.player_id === playerId) gl++; if (x.assist1_id === playerId || x.assist2_id === playerId) a++; }
+    let gl = 0, a = 0, pim = 0, pm = 0;
+    for (const x of an.goals) {
+      if (x.player_id === playerId) gl++;
+      if (x.assist1_id === playerId || x.assist2_id === playerId) a++;
+      if (countsForPlusMinus(x)) for (const o of sd.oiBy.get(x.id) || []) if (o.player_id === playerId) pm += o.team_id === x.team_id ? 1 : -1;
+    }
     for (const e of evs) if (e.type === 'penalty' && e.player_id === playerId) pim += e.pim || 0;
+    const ps = (sd.psBy.get(g.id) || []).find(x => x.player_id === playerId) || {};
     log.push({
       game: g, home: tid === g.home_team_id, opp: teams.get(opp), team: teams.get(tid),
       result: `${gf > ga ? 'W' : gf < ga ? (g.final_type === 'REG' || !g.final_type ? 'L' : g.final_type === 'OT' ? 'OTL' : 'SOL') : 'T'} ${gf}-${ga}${g.final_type && g.final_type !== 'REG' ? ' ' + g.final_type : ''}`,
-      g: gl, a, pts: gl + a, pim, goalie: goalie ? { ...goalie, svp: goalie.sa ? (goalie.sa - goalie.ga) / goalie.sa : null } : null,
+      g: gl, a, pts: gl + a, pim, pm, sog: ps.shots ?? null, toi: ps.toi ?? null, goalie: goalie ? { ...goalie, svp: goalie.sa ? (goalie.sa - goalie.ga) / goalie.sa : null } : null,
     });
   }
   return log.reverse();
@@ -684,5 +725,5 @@ function teamRoster(seasonId, teamId) {
 module.exports = {
   memo, teamsMap, playersMap, rosterIndex, analyzeGame, seasonData, standings, skaterStats, goalieStats,
   teamStats, leaders, gameDetail, scheduleFor, decorateGames, shotTotalsFor, headToHead, playerSeasons,
-  playerGameLog, playoffSeries, teamRoster, seasonTeamIds,
+  playerGameLog, playoffSeries, teamRoster, seasonTeamIds, apGameCounts, countsForPlusMinus,
 };

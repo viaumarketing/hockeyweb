@@ -92,6 +92,7 @@ app.use('/embed', require('./src/routes/embed'));
 app.use('/admin', require('./src/routes/admin'));
 app.use('/sites/:slug', require('./src/routes/teamsite'));
 app.use('/', require('./src/routes/auth'));
+app.use('/', require('./src/routes/public-moves'));
 app.use('/', require('./src/routes/public'));
 
 app.use((req, res) => {

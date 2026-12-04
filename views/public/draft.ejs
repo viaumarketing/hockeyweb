@@ -1,0 +1,24 @@
+<%- include('../partials/head') %>
+<section class="page-head"><div class="container">
+  <div class="eyebrow"><%= s.league_short %> · <span data-draft-state><% if (d.status === 'live') { %><span class="live-dot"></span> Live now<% } else { %><%= STATUS[d.status] %><% } %></span></div>
+  <h1><%= d.name %></h1>
+  <div class="sub"><%= d.description || '' %><%= d.description ? ' · ' : '' %><%= d.rounds %> rounds<%= d.order_type === 'snake' ? ' · snake order' : '' %> · <span data-draft-made><%= b.totals.made %></span> of <%= b.totals.picks %> picks made</div>
+</div></section>
+<main id="main" class="page"><div class="container">
+  <div class="card" data-draft-live="<%= d.id %>" data-fragment="/draft/<%= d.slug %>" data-view="<%= view %>">
+    <nav class="tabs">
+      <a class="<%= view === 'round' ? 'on' : '' %>" href="?view=round">By round</a>
+      <a class="<%= view === 'team' ? 'on' : '' %>" href="?view=team">By team</a>
+      <% if (d.status === 'live' || d.status === 'paused') { %><span class="small muted" style="margin-left:auto;align-self:center;padding-right:14px"><span class="live-dot"></span> Updates live</span><% } %>
+    </nav>
+    <div class="card-b">
+      <%- include('_draftboard', { b, view }) %>
+    </div>
+  </div>
+  <% if (others.length) { %>
+  <div class="section-title" style="margin-top:26px"><h2>Other drafts</h2></div>
+  <div class="grid g-3"><% for (const x of others) { %><a class="card card-b" href="/draft/<%= x.slug %>"><span class="small muted"><%= STATUS[x.status] %></span><h3 style="margin:4px 0 0"><%= x.name %></h3></a><% } %></div>
+  <% } %>
+</div></main>
+<script src="/static/js/draft.js" defer></script>
+<%- include('../partials/foot') %>

@@ -52,7 +52,9 @@ function gameState(gameOrId) {
   };
 }
 
-function subscribe(req, res, gameIds) {
+// gameIds: only these games (empty = all games). topics: other channels such as 'draft:3';
+// a client that asks only for topics gets no game updates.
+function subscribe(req, res, gameIds, topics) {
   res.writeHead(200, {
     'Content-Type': 'text/event-stream; charset=utf-8',
     'Cache-Control': 'no-cache, no-transform',
@@ -60,7 +62,7 @@ function subscribe(req, res, gameIds) {
     'X-Accel-Buffering': 'no',
   });
   res.write('retry: 3000\n\n');
-  const client = { res, filter: gameIds && gameIds.size ? gameIds : null };
+  const client = { res, filter: gameIds && gameIds.size ? gameIds : null, topics: topics && topics.size ? topics : null };
   clients.add(client);
   req.on('close', () => clients.delete(client));
 }
@@ -71,7 +73,16 @@ function publish(gameId, extra) {
   if (extra) st.event = extra;
   const data = `event: game\ndata: ${JSON.stringify(st)}\n\n`;
   for (const c of clients) {
-    if (c.filter && !c.filter.has(Number(gameId))) continue;
+    if (c.filter ? !c.filter.has(Number(gameId)) : c.topics) continue;
+    try { c.res.write(data); } catch { clients.delete(c); }
+  }
+}
+
+// Generic channel (e.g. the live draft): sends `event: <name>` to clients that asked for the topic.
+function publishTopic(topic, name, payload) {
+  const data = `event: ${name}\ndata: ${JSON.stringify(payload)}\n\n`;
+  for (const c of clients) {
+    if (!c.topics || !c.topics.has(topic)) continue;
     try { c.res.write(data); } catch { clients.delete(c); }
   }
 }
@@ -85,4 +96,4 @@ ping.unref();
 
 function clientCount() { return clients.size; }
 
-module.exports = { gameState, subscribe, publish, clientCount, getSettings };
+module.exports = { gameState, subscribe, publish, publishTopic, clientCount, getSettings };

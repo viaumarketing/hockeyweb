@@ -1,0 +1,18 @@
+<%- include('../partials/head') %>
+<section class="page-head"><div class="container"><div class="eyebrow"><%= s.league_short %></div><h1>Draft</h1><div class="sub">Follow every pick live as it happens.</div></div></section>
+<main id="main" class="page"><div class="container">
+  <% if (!drafts.length) { %><div class="card"><div class="empty">No drafts have been announced yet.</div></div><% } %>
+  <div class="grid g-2">
+    <% for (const d of drafts) { %>
+    <a class="card draft-tile" href="/draft/<%= d.slug %>">
+      <div class="card-b">
+        <span class="eyebrow"><% if (d.status === 'live') { %><span class="live-dot"></span> Live now<% } else { %><%= STATUS[d.status] %><% } %></span>
+        <h2 style="margin:6px 0 4px"><%= d.name %></h2>
+        <div class="small muted"><%= d.draft_date ? fmt.fmtDate(d.draft_date.slice(0, 10), 'long') : 'Date to be announced' %> · <%= d.rounds %> rounds · <%= d.made %> of <%= d.picks %> picks made</div>
+        <% if (d.description) { %><p class="small" style="margin:8px 0 0"><%= d.description %></p><% } %>
+      </div>
+    </a>
+    <% } %>
+  </div>
+</div></main>
+<%- include('../partials/foot') %>

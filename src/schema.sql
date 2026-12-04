@@ -194,3 +194,168 @@ CREATE TABLE IF NOT EXISTS sessions (
   user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   expires_at  INTEGER NOT NULL
 );
+
+-- ---------------------------------------------------------------------------
+-- Individual stats
+-- ---------------------------------------------------------------------------
+-- Skaters on the ice for each goal (drives plus/minus)
+CREATE TABLE IF NOT EXISTS goal_onice (
+  event_id   INTEGER NOT NULL REFERENCES game_events(id) ON DELETE CASCADE,
+  team_id    INTEGER NOT NULL REFERENCES teams(id),
+  player_id  INTEGER NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  PRIMARY KEY (event_id, player_id)
+);
+
+-- Per-game individual numbers entered by the scorekeeper: shots on goal and time on ice (seconds)
+CREATE TABLE IF NOT EXISTS game_player_stats (
+  game_id    INTEGER NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+  player_id  INTEGER NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  team_id    INTEGER NOT NULL REFERENCES teams(id),
+  shots      INTEGER,
+  toi        INTEGER,
+  PRIMARY KEY (game_id, player_id)
+);
+
+-- ---------------------------------------------------------------------------
+-- Player lists (protected list, affiliate list, any custom list)
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS player_lists (
+  id             INTEGER PRIMARY KEY,
+  name           TEXT NOT NULL,
+  slug           TEXT NOT NULL UNIQUE,
+  description    TEXT,
+  kind           TEXT NOT NULL DEFAULT 'custom',  -- protected | affiliate | custom
+  max_size       INTEGER,                         -- per team; NULL = no limit
+  exclusive      INTEGER NOT NULL DEFAULT 1,      -- a player can be on only one team's list
+  public         INTEGER NOT NULL DEFAULT 0,      -- shown on the league website
+  team_editable  INTEGER NOT NULL DEFAULT 1,      -- team managers manage their own entries
+  locked         INTEGER NOT NULL DEFAULT 0,      -- frozen: only the league can change it
+  sort_order     INTEGER NOT NULL DEFAULT 0,
+  created_at     TEXT DEFAULT CURRENT_TIMESTAMP
+);
+
+-- An entry is either a player already in the system (player_id) or an external player (name fields)
+CREATE TABLE IF NOT EXISTS list_entries (
+  id            INTEGER PRIMARY KEY,
+  list_id       INTEGER NOT NULL REFERENCES player_lists(id) ON DELETE CASCADE,
+  team_id       INTEGER NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+  player_id     INTEGER REFERENCES players(id) ON DELETE CASCADE,
+  first_name    TEXT,
+  last_name     TEXT,
+  position      TEXT,
+  birthdate     TEXT,
+  hometown      TEXT,
+  current_team  TEXT,
+  notes         TEXT,
+  added_by      INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  added_at      TEXT DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS list_entries_list ON list_entries(list_id, team_id);
+CREATE INDEX IF NOT EXISTS list_entries_player ON list_entries(player_id);
+
+-- ---------------------------------------------------------------------------
+-- Draft
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS drafts (
+  id                INTEGER PRIMARY KEY,
+  name              TEXT NOT NULL,
+  slug              TEXT NOT NULL UNIQUE,
+  season_id         INTEGER REFERENCES seasons(id) ON DELETE SET NULL,
+  draft_date        TEXT,                              -- 'YYYY-MM-DD HH:MM' (league time)
+  rounds            INTEGER NOT NULL DEFAULT 5,
+  order_type        TEXT NOT NULL DEFAULT 'straight',  -- straight | snake
+  pick_seconds      INTEGER,                           -- time per pick; NULL = untimed
+  status            TEXT NOT NULL DEFAULT 'setup',     -- setup | live | paused | complete
+  list_id           INTEGER REFERENCES player_lists(id) ON DELETE SET NULL,  -- drafted players are added here
+  public            INTEGER NOT NULL DEFAULT 1,
+  description       TEXT,
+  clock_started_at  INTEGER,                           -- ms epoch when the current pick's clock started
+  paused_remaining  INTEGER,                           -- seconds left on the clock when paused
+  created_at        TEXT DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS draft_order (
+  draft_id  INTEGER NOT NULL REFERENCES drafts(id) ON DELETE CASCADE,
+  team_id   INTEGER NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+  position  INTEGER NOT NULL,
+  PRIMARY KEY (draft_id, team_id)
+);
+
+CREATE TABLE IF NOT EXISTS draft_prospects (
+  id            INTEGER PRIMARY KEY,
+  draft_id      INTEGER NOT NULL REFERENCES drafts(id) ON DELETE CASCADE,
+  player_id     INTEGER REFERENCES players(id) ON DELETE SET NULL,
+  first_name    TEXT NOT NULL,
+  last_name     TEXT NOT NULL,
+  position      TEXT,
+  shoots        TEXT,
+  birthdate     TEXT,
+  hometown      TEXT,
+  current_team  TEXT,
+  height        TEXT,
+  weight        INTEGER,
+  rank          INTEGER,
+  notes         TEXT
+);
+CREATE INDEX IF NOT EXISTS draft_prospects_draft ON draft_prospects(draft_id);
+
+CREATE TABLE IF NOT EXISTS draft_picks (
+  id                INTEGER PRIMARY KEY,
+  draft_id          INTEGER NOT NULL REFERENCES drafts(id) ON DELETE CASCADE,
+  round             INTEGER NOT NULL,
+  pick              INTEGER NOT NULL,
+  overall           INTEGER NOT NULL,
+  team_id           INTEGER NOT NULL REFERENCES teams(id),
+  original_team_id  INTEGER NOT NULL REFERENCES teams(id),
+  prospect_id       INTEGER REFERENCES draft_prospects(id) ON DELETE SET NULL,
+  player_id         INTEGER REFERENCES players(id) ON DELETE SET NULL,
+  entry_id          INTEGER REFERENCES list_entries(id) ON DELETE SET NULL,
+  player_name       TEXT,
+  position          TEXT,
+  birthdate         TEXT,
+  hometown          TEXT,
+  current_team      TEXT,
+  skipped           INTEGER NOT NULL DEFAULT 0,
+  made_by           INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  made_at           TEXT,
+  UNIQUE (draft_id, overall)
+);
+CREATE INDEX IF NOT EXISTS draft_picks_team ON draft_picks(team_id);
+
+-- ---------------------------------------------------------------------------
+-- Trades: every team involved accepts, then the league approves
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS trades (
+  id                   INTEGER PRIMARY KEY,
+  status               TEXT NOT NULL DEFAULT 'pending',  -- pending | league | approved | rejected | cancelled
+  season_id            INTEGER REFERENCES seasons(id) ON DELETE SET NULL,
+  proposed_by_team_id  INTEGER REFERENCES teams(id) ON DELETE SET NULL,
+  created_by           INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  notes                TEXT,
+  league_note          TEXT,
+  decided_by           INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  decided_at           TEXT,
+  created_at           TEXT DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS trade_teams (
+  trade_id    INTEGER NOT NULL REFERENCES trades(id) ON DELETE CASCADE,
+  team_id     INTEGER NOT NULL REFERENCES teams(id),
+  status      TEXT NOT NULL DEFAULT 'pending',  -- pending | accepted | rejected
+  decided_by  INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  decided_at  TEXT,
+  PRIMARY KEY (trade_id, team_id)
+);
+
+CREATE TABLE IF NOT EXISTS trade_items (
+  id            INTEGER PRIMARY KEY,
+  trade_id      INTEGER NOT NULL REFERENCES trades(id) ON DELETE CASCADE,
+  from_team_id  INTEGER NOT NULL REFERENCES teams(id),
+  to_team_id    INTEGER NOT NULL REFERENCES teams(id),
+  kind          TEXT NOT NULL,   -- player | pick | list | other
+  player_id     INTEGER REFERENCES players(id) ON DELETE SET NULL,
+  pick_id       INTEGER REFERENCES draft_picks(id) ON DELETE SET NULL,
+  entry_id      INTEGER REFERENCES list_entries(id) ON DELETE SET NULL,
+  description   TEXT NOT NULL    -- snapshot, so the record survives later changes
+);
+CREATE INDEX IF NOT EXISTS trade_items_trade ON trade_items(trade_id);

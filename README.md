@@ -5,6 +5,10 @@ HockeyWeb is a complete platform for running a hockey league:
 - **League website**: scores, schedule, standings, stats and leaders, team pages, player profiles, a game centre for every game, a playoff bracket and news.
 - **Team websites**: every team gets its own site in its own colours. It runs on the same live data and can use the team's own domain.
 - **Live scoring**: a scorekeeper enters goals, penalties, shots and the clock from a tablet or phone. Every page updates within a second, with no refresh.
+- **Player stats**: goals, assists, points, plus/minus, shots, shooting percentage and time on ice, with captain (C), alternate (A) and affiliate (AP) badges everywhere a player appears.
+- **Live draft**: teams sign in to a draft room and make their pick when they're on the clock. Fans follow the board live on the website.
+- **Trades**: teams propose trades; every team involved accepts, then the league approves. Players, draft picks and list rights move automatically.
+- **Player lists**: protected lists, affiliate lists and any other list the league creates, with players from the system or external players.
 - **Admin panel**: manage seasons, divisions, teams, rosters (with CSV import), players, the schedule (with an automatic generator and CSV import), results, news, sponsors, users and branding.
 - **Sharing**: embeddable widgets, a public JSON API and calendar (ICS) feeds.
 
@@ -24,13 +28,13 @@ npm install
 npm start
 ```
 
-Open http://localhost:3000. On first start, the app creates a **demo league**: 12 fictional teams, full rosters, a previous season with playoffs, a current season with results up to today, and live games in progress.
+Open http://localhost:3000. On first start, the app creates a **demo league**: 12 fictional teams, full rosters, a previous season with playoffs, a current season with results up to today, and live games in progress. It also has protected and affiliate lists, last summer's completed draft, next summer's draft ready to start, and trades (some approved, one waiting for the Stallions to answer and one waiting for league approval).
 
 | Login (at `/login`) | Password | Can do |
 | --- | --- | --- |
 | `admin@example.com` | `admin123` | Everything |
 | `scorekeeper@example.com` | `score123` | Live scoring and results for any game |
-| `manager@example.com` | `team123` | Stonebridge Stallions: team site, roster, news, sponsors, scoring their games |
+| `manager@example.com` | `team123` | Stonebridge Stallions: team site, roster, news, sponsors, scoring their games, lists, trades, draft room |
 
 To watch the demo games play themselves (clock, shots, goals, penalties, overtime, shootouts):
 
@@ -70,6 +74,18 @@ Open **Dashboard → Score live**, or open any game and choose *Score this game 
 
 **End game** makes the game final (regulation, OT or shootout). Standings, stats, leaders and goalie records update right away. For games without a scoresheet, use **Quick final score** on the game's page.
 
+### Plus/minus, shots and time on ice
+
+- **Plus/minus**: when you record a goal, use the *On the ice (for plus/minus)* section of the goal window and tick the skaters for each team. The scorer and assists are ticked for you. Even-strength, shorthanded and empty-net goals count; power-play goals and penalty shots don't.
+- **Shots per player**: turn on *Track who takes each shot* in the console's **Game info** tab. Each shot then asks for the shooter's number. Goals count as shots automatically. You can also type shot totals per player in the **Player stats** tab.
+- **Time on ice**: type it per player in the **Player stats** tab (for example `18:32`), or use *Paste time on ice* with one `number time` line per player from your arena's TOI report.
+
+Stats pages, game summaries, player profiles and the API show +/-, SOG, S% and TOI per game. Columns only appear for games where the data was recorded.
+
+### Captains and affiliate players
+
+On a team's roster page, set the **C / A** column for captains and alternates, and use the **Affiliate (AP)** status for call-ups. The badges show on rosters, stats, game summaries and player pages. Set an **AP game limit** in Settings to see each AP player's games played against the limit.
+
 Fans see the game update live on the scoreboard, the game centre, team websites and embedded widgets. When a goal is scored, a goal alert pops up.
 
 ---
@@ -86,10 +102,44 @@ Each team's website has a home page with the next game and a countdown, a live g
 
 Team managers sign in to edit their own team's profile, website content, roster, news and sponsors.
 
+## Player movement
+
+### Player lists (protected, affiliate and more)
+
+**Admin → Player Lists**. The league creates each list and chooses its rules: a maximum per team, whether a player can be on only one team's list, whether team managers edit their own entries, whether it's shown on the website, and whether it's locked (frozen). Then teams add players:
+
+- **From the system**: search any player in the league.
+- **External players**: anyone not in the system yet (name, position, birthdate, hometown, current team). You can create a player profile for them later.
+- **CSV import** for long lists.
+
+On an **affiliate list**, *Call up as AP* puts the player on the team's current roster as an affiliate player. Public lists appear at `/lists` and on each team's website.
+
+### Draft
+
+**Admin → Draft → New draft**: name, date, rounds, straight or snake order, time per pick, and the list drafted players are added to (for example the protected list). The order defaults to reverse standings; you can reorder it or randomize it (lottery). Add your prospect pool by hand, from the system or by CSV.
+
+On draft day the league opens the **draft room** and presses **Start**. Every team signs in and opens the same room:
+
+- The team on the clock sees *You're on the clock* and its **Draft** buttons turn on. Other teams see who is picking and the countdown.
+- A team can pick from the prospect pool, any player in the system, or a player who isn't listed.
+- The league can pause, restart the clock, skip a pick, undo the last pick, make a pick for any team and change who owns a pick.
+
+Fans follow the board live at `/draft` (by round or by team), with the team on the clock, the countdown and each pick as it comes in. Picks can be traded before and during the draft.
+
+### Trades
+
+**Admin → Trades → Propose a trade**. Pick two or three teams, then tick what each one gives: roster players, draft picks, list rights, or anything else (for example *future considerations*). In a three-team trade, choose where each item goes.
+
+1. The proposing team accepts automatically. Each other team accepts or rejects. The league office can record a team's answer for it.
+2. Once every team has accepted, the league approves or rejects it.
+3. On approval, players move to their new rosters (their list rights go with them), picks change owners and list rights move. If anything in the trade is no longer valid, nothing moves.
+
+Trades waiting for someone show on the dashboard and as a badge in the menu. Approved trades are published at `/transactions`, on each team website's Transactions page and on player profiles.
+
 ## Widgets, API and calendars
 
 - **Widgets** (`/embed/scoreboard`, `/embed/standings`, `/embed/schedule`, `/embed/leaders`, `/embed/news`): copy the iframe code from **Admin → Widgets & API** and paste it into any site (WordPress, Wix, Squarespace). Widgets update live.
-- **JSON API** (`/api/v1/...`): read-only and CORS-enabled. Covers league, teams, standings, schedule, scoreboard, games, stats, players and news. A live stream of game updates is at `/api/live?games=1,2` (Server-Sent Events).
+- **JSON API** (`/api/v1/...`): read-only and CORS-enabled. Covers league, teams, standings, schedule, scoreboard, games, stats, players, news, drafts, transactions and public lists. Live streams (Server-Sent Events) are at `/api/live?games=1,2` for games and `/api/live?draft=1` for a draft.
 - **Calendars**: `/schedule.ics` and `/teams/<slug>/schedule.ics` can be subscribed to in Google, Apple or Outlook calendars.
 - **CSV export**: on the schedule and stats pages.
 
@@ -124,7 +174,7 @@ npm run dev
 npm test
 ```
 
-`npm run dev` restarts the server when files change. `npm test` runs the stats engine, schedule generator, routes and permissions tests.
+`npm run dev` restarts the server when files change. `npm test` runs the stats engine, schedule generator, lists, trades, draft, routes and permissions tests.
 
 ```
 server.js              app setup, team-domain routing, error pages
@@ -133,7 +183,10 @@ src/lib/stats.js       standings, skater/goalie/team stats, game summaries
 src/lib/games.js       game operations (events, clock, shots, finals) and live updates
 src/lib/live.js        Server-Sent Events hub
 src/lib/schedule.js    round-robin schedule generator
+src/lib/lists.js       player lists (protected, affiliate, custom)
+src/lib/trades.js      trade proposals, approvals and execution
+src/lib/draft.js       draft order, picks, clock and board
 src/routes/            public site, team sites, admin, API, widgets
 views/                 EJS templates
-public/                CSS and browser JavaScript (site.js, scorekeeper.js)
+public/                CSS and browser JavaScript (site.js, scorekeeper.js, draft.js)
 ```

@@ -154,10 +154,10 @@
         <% for (const [key, t] of [['lu-a', A], ['lu-h', H]]) { const lu = d.lineups[t.id] || []; %>
         <div role="tabpanel" data-panel="<%= key %>" <%= key === 'lu-h' ? 'hidden' : '' %>>
           <div class="tbl-wrap"><table class="tbl compact">
-            <thead><tr><th>#</th><th class="l">Player</th><th>Pos</th><th>G</th><th>A</th><th class="b">PTS</th><th>PIM</th></tr></thead>
+            <thead><tr><th>#</th><th class="l">Player</th><th>Pos</th><th>G</th><th>A</th><th class="b">PTS</th><% if (d.hasPlusMinus) { %><th title="Plus/minus">+/-</th><% } %><% if (d.hasPlayerShots) { %><th title="Shots on goal">SOG</th><% } %><th>PIM</th><% if (d.hasToi) { %><th title="Time on ice">TOI</th><% } %></tr></thead>
             <tbody>
-              <% for (const p of lu) { %><tr><td><%= p.number %></td><td class="l"><a class="pl-cell" href="<%= L %>/players/<%= p.id %>"><%= p.name %></a></td><td><%= p.pos %></td><td><%= p.g %></td><td><%= p.a %></td><td class="b"><%= p.pts %></td><td><%= p.pim %></td></tr><% } %>
-              <% if (!lu.length) { %><tr><td colspan="7" class="empty">Lineup not available.</td></tr><% } %>
+              <% for (const p of lu) { %><tr><td><%= p.number %></td><td class="l"><a class="pl-cell" href="<%= L %>/players/<%= p.id %>"><%= p.name %><%- fmt.desig(p) %></a></td><td><%= p.pos %></td><td><%= p.g %></td><td><%= p.a %></td><td class="b"><%= p.pts %></td><% if (d.hasPlusMinus) { %><td class="<%= p.pm > 0 ? 'pm-pos' : p.pm < 0 ? 'pm-neg' : '' %>"><%= p.pos === 'G' ? '' : fmt.plusMinus(p.pm) %></td><% } %><% if (d.hasPlayerShots) { %><td><%= p.pos === 'G' ? '' : (p.sog ?? 0) %></td><% } %><td><%= p.pim %></td><% if (d.hasToi) { %><td><%= p.toi == null ? '' : fmt.toi(p.toi) %></td><% } %></tr><% } %>
+              <% if (!lu.length) { %><tr><td colspan="10" class="empty">Lineup not available.</td></tr><% } %>
             </tbody>
           </table></div>
         </div>

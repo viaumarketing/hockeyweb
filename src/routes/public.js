@@ -222,8 +222,8 @@ router.get('/stats', (req, res) => {
   }
   if (req.query.format === 'csv') {
     res.type('text/csv').attachment(`${tab}-stats.csv`);
-    if (tab === 'skaters') return res.send(csv.stringify(['Player', 'Team', 'Pos', 'GP', 'G', 'A', 'PTS', 'PIM', 'PPG', 'PPA', 'SHG', 'GWG', 'P/GP'],
-      rows.map(r => [`${r.player.first_name} ${r.player.last_name}`, r.team.abbr, r.pos, r.gp, r.g, r.a, r.pts, r.pim, r.ppg, r.ppa, r.shg, r.gwg, r.ptsPg.toFixed(2)])));
+    if (tab === 'skaters') return res.send(csv.stringify(['Player', 'Team', 'Pos', 'GP', 'G', 'A', 'PTS', 'PIM', 'PPG', 'PPA', 'SHG', 'GWG', '+/-', 'SOG', 'S%', 'TOI/GP', 'P/GP'],
+      rows.map(r => [`${r.player.first_name} ${r.player.last_name}`, r.team.abbr, r.pos, r.gp, r.g, r.a, r.pts, r.pim, r.ppg, r.ppa, r.shg, r.gwg, r.pm, r.sog, r.shp == null ? '' : (r.shp * 100).toFixed(1), r.atoi == null ? '' : fmt.toi(r.atoi), r.ptsPg.toFixed(2)])));
     if (tab === 'goalies') return res.send(csv.stringify(['Goalie', 'Team', 'GP', 'W', 'L', 'OTL', 'SOL', 'MIN', 'SA', 'GA', 'SV', 'SV%', 'GAA', 'SO'],
       rows.map(r => [`${r.player.first_name} ${r.player.last_name}`, r.team.abbr, r.gp, r.w, r.l, r.otl, r.sol, r.min, r.sa, r.ga, r.sv, r.svp == null ? '' : r.svp.toFixed(3), r.gaa == null ? '' : r.gaa.toFixed(2), r.so])));
     return res.send(csv.stringify(['Team', 'GP', 'GF', 'GA', 'GF/GP', 'GA/GP', 'SF/GP', 'SA/GP', 'PPG', 'PPO', 'PP%', 'PK%', 'SHG', 'PIM/GP'],
@@ -246,7 +246,7 @@ function teamPageData(team, seasonId, today) {
   const next = games.find(g => g.status === 'scheduled' && g.date >= today) || null;
   const liveGame = games.find(g => g.status === 'live') || null;
   const recent = games.filter(g => g.status === 'final').slice(-5).reverse();
-  const roster = st.teamRoster(seasonId, team.id);
+  const roster = st.teamRoster(seasonId, team.id).filter(p => !['released', 'traded'].includes(p.status));
   const skaters = st.skaterStats(seasonId).filter(r => r.team_id === team.id && r.pos !== 'G');
   const goalies = st.goalieStats(seasonId).filter(r => r.team_id === team.id);
   const pstat = new Map(skaters.map(r => [r.player_id, r]));
@@ -306,13 +306,27 @@ function playerPageData(id, seasonId) {
       for (const r of rows) career.push({ season: ss.season_name, type, ...r });
       if (!rows.length && type === 'regular') {
         const t = st.teamsMap().map.get(ss.team_id);
-        career.push({ season: ss.season_name, type, team: t, gp: 0, g: 0, a: 0, pts: 0, pim: 0, ppg: 0, shg: 0, gwg: 0, w: 0, l: 0, otl: 0, sol: 0, so: 0, sa: 0, ga: 0, svp: null, gaa: null, min: 0 });
+        career.push({ season: ss.season_name, type, team: t, gp: 0, g: 0, a: 0, pts: 0, pim: 0, ppg: 0, shg: 0, gwg: 0, pm: 0, sog: 0, shp: null, atoi: null, w: 0, l: 0, otl: 0, sol: 0, so: 0, sa: 0, ga: 0, svp: null, gaa: null, min: 0 });
       }
     }
   }
   const log = cur ? st.playerGameLog(p.id, cur.season_id) : [];
   const line = career.find(c => cur && c.season === cur.season_name && c.type === 'regular') || null;
-  return { title: `${p.first_name} ${p.last_name}`, p, cur, team, career, log, line, isG };
+  // player movement: draft selections, approved trades and public list rights
+  const moves = [];
+  for (const k of all(`SELECT k.*, d.name AS draft_name, d.slug AS draft_slug FROM draft_picks k JOIN drafts d ON d.id = k.draft_id
+    WHERE k.player_id = ? AND d.public = 1 ORDER BY k.made_at`, p.id)) {
+    const t = st.teamsMap().map.get(k.team_id);
+    moves.push({ date: k.made_at, kind: 'Draft', text: `Selected by the ${t ? t.city + ' ' + t.name : 'team'} in round ${k.round} (#${k.overall} overall)`, link: `/draft/${k.draft_slug}`, sub: k.draft_name });
+  }
+  for (const i of all(`SELECT i.*, t.decided_at FROM trade_items i JOIN trades t ON t.id = i.trade_id WHERE i.player_id = ? AND t.status = 'approved' ORDER BY t.decided_at`, p.id)) {
+    const from = st.teamsMap().map.get(i.from_team_id), to = st.teamsMap().map.get(i.to_team_id);
+    moves.push({ date: i.decided_at, kind: 'Trade', text: `Traded from the ${from ? from.city + ' ' + from.name : '?'} to the ${to ? to.city + ' ' + to.name : '?'}`, link: '/transactions' });
+  }
+  moves.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+  const rights = all(`SELECT e.team_id, l.name AS list_name, l.slug FROM list_entries e JOIN player_lists l ON l.id = e.list_id WHERE e.player_id = ? AND l.public = 1 ORDER BY l.sort_order`, p.id)
+    .map(r => ({ ...r, team: st.teamsMap().map.get(r.team_id) }));
+  return { title: `${p.first_name} ${p.last_name}`, p, cur, team, career, log, line, isG, moves, rights };
 }
 helpers.playerPageData = playerPageData;
 

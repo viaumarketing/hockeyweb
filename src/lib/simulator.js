@@ -33,6 +33,20 @@ function weighted(players, wf) {
   return players[players.length - 1];
 }
 
+// a shot by a random skater (forwards shoot more)
+function shooter(g, teamId) {
+  const sk = skaters(g, teamId);
+  return sk.length ? weighted(sk, p => (p.position === 'D' ? 0.55 : 1)) : null;
+}
+// five skaters on the ice: the players involved plus teammates
+function fiveOnIce(sk, must, n = 5) {
+  const out = new Set(must.filter(Boolean));
+  const d = sk.filter(p => p.position === 'D'), f = sk.filter(p => p.position !== 'D');
+  while (d.filter(p => out.has(p.id)).length < 2 && d.some(p => !out.has(p.id))) out.add(pick(d.filter(p => !out.has(p.id))).id);
+  while (out.size < n && f.some(p => !out.has(p.id))) out.add(pick(f.filter(p => !out.has(p.id))).id);
+  return [...out].slice(0, 6);
+}
+
 function scoreGoal(g, teamId, elapsed) {
   const sk = skaters(g, teamId);
   if (!sk.length) return;
@@ -45,10 +59,12 @@ function scoreGoal(g, teamId, elapsed) {
   const onPP = lp && lp.teamId !== teamId && lp.period === g.period && elapsed - lp.elapsed >= 0 && elapsed - lp.elapsed < 120;
   const strength = onPP && rand() < 0.5 ? 'PP' : 'EV';
   if (strength === 'PP') lastPenalty.delete(g.id);
-  games.adjustShots(g.id, teamId, g.period, 1);
+  const oppId = teamId === g.home_team_id ? g.away_team_id : g.home_team_id;
   games.addEvent(g.id, {
     type: 'goal', team_id: teamId, period: g.period, elapsed, player_id: scorer.id,
-    assist1_id: a1 ? a1.id : null, assist2_id: a2 ? a2.id : null, strength,
+    assist1_id: a1 ? a1.id : null, assist2_id: a2 ? a2.id : null, strength, add_shot: true,
+    on_ice_for: fiveOnIce(sk, [scorer.id, a1 && a1.id, a2 && a2.id]),
+    on_ice_against: fiveOnIce(skaters(g, oppId), [], strength === 'PP' ? 4 : 5),
   });
 }
 
@@ -74,6 +90,18 @@ function finish(g, type) {
   const goalies = all("SELECT DISTINCT player_id FROM game_events WHERE game_id = ? AND type = 'goalie' AND player_id IS NOT NULL", g.id).map(r => r.player_id);
   const stars = [...new Set([...scorers.slice(0, 2), ...goalies.slice(0, 1), ...scorers.slice(2)])].slice(0, 3);
   games.setMeta(g.id, { star1_id: stars[0] || null, star2_id: stars[1] || null, star3_id: stars[2] || null });
+  // time on ice, as a scorekeeper would paste it in after the game
+  const fin = games.getGame(g.id);
+  const sec = fmt.periodLengthSec(1, fin.game_type, getSettings()) * 3 + (fin.period > 3 ? fmt.periodLengthSec(4, fin.game_type, getSettings()) : 0);
+  for (const teamId of [g.home_team_id, g.away_team_id]) {
+    const sk = skaters(g, teamId);
+    for (const grp of [sk.filter(p => p.position === 'D'), sk.filter(p => p.position !== 'D')]) {
+      const slots = grp[0] && grp[0].position === 'D' ? 2 : 3;
+      const w = grp.map(() => 0.6 + rand() * 0.8);
+      const sum = w.reduce((a, b) => a + b, 0) || 1;
+      grp.forEach((p, i) => games.setPlayerStats(g.id, p.id, { toi: Math.round(sec * slots * w[i] / sum) }));
+    }
+  }
   intermissionSince.delete(g.id);
   lastPenalty.delete(g.id);
 }
@@ -104,7 +132,7 @@ function advance(g, s) {
   const k = step / 1200; // fraction of a 20-minute period that passed this tick
   for (const teamId of [g.home_team_id, g.away_team_id]) {
     const home = teamId === g.home_team_id;
-    if (rand() < 31 / 3 * k * (home ? 1.06 : 0.96)) games.adjustShots(g.id, teamId, g.period, 1);
+    if (rand() < 31 / 3 * k * (home ? 1.06 : 0.96)) { const sh = shooter(g, teamId); games.adjustShots(g.id, teamId, g.period, 1, sh ? sh.id : undefined); }
     if (rand() < 4.5 / 3 * k) takePenalty(g, teamId, elapsed);
     if (rand() < 3.1 / 3 * k * (home ? 1.08 : 0.94)) {
       scoreGoal(g, teamId, elapsed);

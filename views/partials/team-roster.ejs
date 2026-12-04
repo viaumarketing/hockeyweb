@@ -4,17 +4,17 @@
   <div class="card-h"><h3><%= label %></h3><span class="small muted"><%= list.length %> players</span></div>
   <div class="tbl-wrap"><table class="tbl compact" data-sortable>
     <thead><tr><th data-sort="n">#</th><th class="l sticky" data-sort="s">Player</th><th>Pos</th><th><%= isG ? 'Catches' : 'Shoots' %></th><th>Ht</th><th data-sort="n">Wt</th><th data-sort="s">Born</th><th data-sort="n">Age</th><th class="l">Hometown</th>
-      <% if (isG) { %><th data-sort="n">GP</th><th data-sort="n">W</th><th data-sort="n">GAA</th><th data-sort="n">SV%</th><% } else { %><th data-sort="n">GP</th><th data-sort="n">G</th><th data-sort="n">A</th><th data-sort="n" class="b">PTS</th><th data-sort="n">PIM</th><% } %>
+      <% if (isG) { %><th data-sort="n">GP</th><th data-sort="n">W</th><th data-sort="n">GAA</th><th data-sort="n">SV%</th><% } else { %><th data-sort="n">GP</th><th data-sort="n">G</th><th data-sort="n">A</th><th data-sort="n" class="b">PTS</th><th data-sort="n">+/-</th><th data-sort="n">PIM</th><% } %>
     </tr></thead>
     <tbody>
     <% for (const p of list) { const st = isG ? gstat.get(p.id) : pstat.get(p.id); %>
-      <tr<%- p.status !== 'active' ? ' style="opacity:.6"' : '' %>>
+      <tr<%- !['active', 'AP'].includes(p.status) ? ' style="opacity:.6"' : '' %>>
         <td class="b"><%= p.number %></td>
-        <td class="l sticky"><a class="pl-cell" href="<%= L %>/players/<%= p.id %>"><%= p.first_name %> <%= p.last_name %><% if (p.letter) { %> <span class="badge" style="padding:1px 6px"><%= p.letter %></span><% } %><% if (p.status !== 'active') { %> <span class="badge badge-ppd"><%= p.status %></span><% } %></a></td>
+        <td class="l sticky"><a class="pl-cell" href="<%= L %>/players/<%= p.id %>"><%= p.first_name %> <%= p.last_name %><%- fmt.desig(p) %><% if (!['active', 'AP'].includes(p.status)) { %> <span class="badge badge-ppd"><%= p.status %></span><% } %></a></td>
         <td><%= p.position %></td><td><%= p.shoots || '' %></td><td><%= p.height || '' %></td><td><%= p.weight || '' %></td>
         <td><%= p.birthdate || '' %></td><td><%= fmt.age(p.birthdate) %></td><td class="l"><%= p.hometown || '' %></td>
         <% if (isG) { %><td><%= st ? st.gp : 0 %></td><td><%= st ? st.w : 0 %></td><td><%= st ? fmt.num(st.gaa) : '-' %></td><td><%= st ? fmt.pct(st.svp) : '-' %></td>
-        <% } else { %><td><%= st ? st.gp : 0 %></td><td><%= st ? st.g : 0 %></td><td><%= st ? st.a : 0 %></td><td class="b"><%= st ? st.pts : 0 %></td><td><%= st ? st.pim : 0 %></td><% } %>
+        <% } else { %><td><%= st ? st.gp : 0 %></td><td><%= st ? st.g : 0 %></td><td><%= st ? st.a : 0 %></td><td class="b"><%= st ? st.pts : 0 %></td><td><%= st ? fmt.plusMinus(st.pm) : 0 %></td><td><%= st ? st.pim : 0 %></td><% } %>
       </tr>
     <% } %>
     </tbody>

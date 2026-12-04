@@ -1,0 +1,124 @@
+<%- include('_head', { topActions: `<a class="btn" href="/admin/drafts">All drafts</a> <a class="btn btn-primary" href="/admin/drafts/${d.id}/room">Draft room →</a>` + (d.public ? ` <a class="btn" href="/draft/${d.slug}" target="_blank">Public board ↗</a>` : '') }) %>
+<% const stc = { live: 'live', paused: 'postponed', setup: 'scheduled', complete: 'final' }[d.status]; %>
+<div class="card" style="margin-bottom:18px"><div class="card-b" style="display:flex;gap:14px;align-items:center;flex-wrap:wrap">
+  <span class="status <%= stc %>"><%= STATUS[d.status] %></span>
+  <span class="small muted"><%= b.totals.made %> of <%= b.totals.picks %> picks made · <%= prospects.length %> prospects · <%= b.order.length %> teams</span>
+  <form method="post" action="/admin/drafts/<%= d.id %>/control" class="form-actions" style="margin:0 0 0 auto">
+    <input type="hidden" name="back" value="setup">
+    <% if (d.status === 'setup') { %><button class="btn btn-ok" name="action" value="start" data-confirm="Start the draft now? The first team goes on the clock.">▶ Start the draft</button><% } %>
+    <% if (d.status === 'paused') { %><button class="btn btn-ok" name="action" value="start">▶ Resume</button><% } %>
+    <% if (d.status === 'live') { %><button class="btn" name="action" value="pause">❚❚ Pause</button><% } %>
+    <% if (d.status !== 'complete' && b.totals.made) { %><button class="btn btn-danger" name="action" value="finish" data-confirm="Mark the draft complete? Remaining picks stay unused.">Finish draft</button><% } %>
+  </form>
+</div></div>
+
+<div class="grid g-2" style="align-items:start">
+  <div class="stack">
+    <div class="card" id="order"><div class="card-h"><h2>Draft order</h2><span class="small muted"><%= d.order_type === 'snake' ? 'Snake: reverses every round' : 'Same order every round' %></span></div><div class="card-b">
+      <form method="post" action="/admin/drafts/<%= d.id %>/order">
+        <table class="tbl admin-tbl"><tbody>
+          <% for (const o of b.order) { %>
+          <tr><td style="width:80px"><input class="input" type="number" name="pos_<%= o.team_id %>" value="<%= o.position %>" min="1" style="width:64px" aria-label="Position"></td>
+            <td><span class="team-cell"><img src="<%= teamLogo(o.team) %>" alt=""><%= o.team.city %> <%= o.team.name %></span></td></tr>
+          <% } %>
+        </tbody></table>
+        <% if (teamsNotInOrder.length) { %><label class="field" style="margin-top:10px"><span>Add a team</span><select name="add_team"><option value="">—</option><% for (const t of teamsNotInOrder) { %><option value="<%= t.id %>"><%= t.city %> <%= t.name %></option><% } %></select></label><% } %>
+        <p class="small muted">Change the numbers to reorder. Clear a number to take a team out of the draft.<%= b.totals.made ? ' Picks have been made, so changing the order no longer changes the picks.' : '' %></p>
+        <div class="form-actions" style="margin-top:8px">
+          <button class="btn btn-primary">Save order</button>
+          <button class="btn" name="action" value="standings" data-confirm="Reset to reverse standings (last place picks first)?">Reverse standings</button>
+          <button class="btn" name="action" value="random" data-confirm="Randomize the order (lottery)?">Randomize</button>
+        </div>
+      </form>
+    </div></div>
+
+    <div class="card" id="picks"><div class="card-h"><h2>Picks</h2><span class="small muted">Picks can be traded; trades update the owner automatically</span></div>
+      <% if (!b.picks.length) { %>
+      <div class="card-b"><p class="small muted" style="margin-top:0">Create the picks from the order (also done automatically when you start the draft).</p>
+        <form method="post" action="/admin/drafts/<%= d.id %>/generate"><button class="btn btn-dark">Create <%= d.rounds * b.order.length %> picks</button></form></div>
+      <% } else { %>
+      <div class="tbl-wrap" style="max-height:520px;overflow:auto"><table class="tbl admin-tbl">
+        <thead><tr><th>#</th><th>Rnd</th><th>Owner</th><th>Selection</th></tr></thead>
+        <tbody>
+        <% for (const k of b.picks) { %>
+          <tr<%- b.current && k.id === b.current.id && d.status !== 'setup' ? ' class="row-live"' : '' %>>
+            <td><%= k.overall %></td><td><%= k.round %>.<%= k.pick %></td>
+            <td><% if (!k.made) { %>
+              <form method="post" action="/admin/draft-picks/<%= k.id %>/owner" style="display:flex;gap:6px;align-items:center">
+                <select class="select" name="team_id" data-autosubmit aria-label="Owner"><% for (const t of teams) { %><option value="<%= t.id %>" <%= t.id === k.team_id ? 'selected' : '' %>><%= t.abbr %></option><% } %></select>
+                <% if (k.original) { %><span class="small muted">from <%= k.original.abbr %></span><% } %>
+              </form>
+            <% } else { %><span class="team-cell"><img src="<%= teamLogo(k.team) %>" alt=""><%= k.team.abbr %></span><% } %></td>
+            <td><%= k.player_name || (k.skipped ? 'Passed' : '') %></td>
+          </tr>
+        <% } %>
+        </tbody>
+      </table></div>
+      <% } %>
+    </div>
+  </div>
+
+  <div class="stack">
+    <div class="card" id="prospects"><div class="card-h"><h2>Prospect pool</h2><span class="small muted"><%= prospects.filter(p => !p.pick).length %> available</span></div>
+      <div class="card-b">
+        <p class="small muted" style="margin-top:0">Teams pick from this list in the draft room. They can also pick any player in the system or enter a player who isn't listed.</p>
+        <details><summary class="btn btn-sm">+ Add a prospect</summary>
+          <form method="post" action="/admin/drafts/<%= d.id %>/prospects" class="form-grid" style="margin-top:12px">
+            <label class="field"><span>First name</span><input type="text" name="first_name" required></label>
+            <label class="field"><span>Last name</span><input type="text" name="last_name" required></label>
+            <label class="field"><span>Position</span><select name="position"><option value="">—</option><% for (const p of ['C', 'LW', 'RW', 'F', 'D', 'G']) { %><option><%= p %></option><% } %></select></label>
+            <label class="field"><span>Shoots</span><select name="shoots"><option value="">—</option><option>L</option><option>R</option></select></label>
+            <label class="field"><span>Birthdate</span><input type="date" name="birthdate"></label>
+            <label class="field"><span>Hometown</span><input type="text" name="hometown"></label>
+            <label class="field"><span>Current team</span><input type="text" name="current_team"></label>
+            <label class="field"><span>Height / weight</span><span style="display:flex;gap:6px"><input type="text" name="height" placeholder="5'11&quot;" style="width:50%"><input type="number" name="weight" placeholder="lbs" style="width:50%"></span></label>
+            <label class="field"><span>Ranking</span><input type="number" name="rank" min="1"></label>
+            <label class="field full"><span>Notes / scouting</span><input type="text" name="notes"></label>
+            <div class="full"><button class="btn btn-primary">Add prospect</button></div>
+          </form>
+        </details>
+        <details style="margin-top:8px" <%= q ? 'open' : '' %>><summary class="btn btn-sm">+ Add a player from the system</summary>
+          <form method="get" class="page-tools" style="margin:12px 0 8px"><input class="input" type="search" name="q" value="<%= q %>" placeholder="Search players…" style="flex:1"><button class="btn btn-sm">Search</button></form>
+          <% for (const p of found) { %>
+            <form method="post" action="/admin/drafts/<%= d.id %>/prospects" style="display:flex;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line-2)">
+              <input type="hidden" name="player_id" value="<%= p.id %>"><input type="hidden" name="q" value="<%= q %>">
+              <span style="flex:1"><b><%= p.first_name %> <%= p.last_name %></b> <span class="small muted"><%= p.position %><%= p.birthdate ? ' · ' + p.birthdate.slice(0, 4) : '' %><%= p.hometown ? ' · ' + p.hometown : '' %></span></span>
+              <button class="btn btn-sm">Add</button>
+            </form>
+          <% } %>
+          <% if (q && !found.length) { %><p class="small muted">No players found.</p><% } %>
+        </details>
+        <details style="margin-top:8px"><summary class="btn btn-sm">⬆ Import prospects (CSV)</summary>
+          <form method="post" action="/admin/drafts/<%= d.id %>/prospects/import" enctype="multipart/form-data" class="stack" style="margin-top:12px">
+            <p class="small muted" style="margin:0">Columns: <code>rank, first_name, last_name, position, shoots, birthdate, hometown, current_team, height, weight, notes</code></p>
+            <input type="file" name="file" accept=".csv,text/csv">
+            <textarea class="input" name="csv" rows="4" placeholder="rank,first_name,last_name,position,birthdate,hometown,current_team&#10;1,Noah,Tremblay,C,2011-04-02,Cornwall ON,Seaway U15 AAA"></textarea>
+            <div><button class="btn btn-dark">Import</button></div>
+          </form>
+        </details>
+      </div>
+      <div class="tbl-wrap" style="max-height:560px;overflow:auto"><table class="tbl admin-tbl" data-sortable>
+        <thead><tr><th data-sort="n">Rank</th><th data-sort="s">Prospect</th><th data-sort="s">Pos</th><th data-sort="s">Born</th><th data-sort="s">Current team</th><th></th></tr></thead>
+        <tbody>
+        <% for (const p of prospects) { %>
+          <tr<%- p.pick ? ' style="opacity:.55"' : '' %>>
+            <td><%= p.rank || '' %></td>
+            <td><b><%= p.last_name %>, <%= p.first_name %></b><%- p.player_id ? ' <span class="desig a" title="In the system">SYS</span>' : '' %><div class="small muted"><%= p.hometown || '' %><%= p.notes ? ' · ' + p.notes : '' %></div></td>
+            <td><%= p.position || '' %></td>
+            <td class="small nowrap"><%= p.birthdate || '' %></td>
+            <td class="small"><%= p.current_team || '' %></td>
+            <td style="text-align:right" class="nowrap"><% if (p.pick) { %><span class="small">#<%= p.pick.overall %> <%= (navTeams.find(t => t.id === p.pick.team_id) || {}).abbr %></span><% } else { %>
+              <form method="post" action="/admin/draft-prospects/<%= p.id %>/delete" class="inline-form"><button class="btn btn-sm btn-danger" data-confirm="Remove <%= p.first_name %> <%= p.last_name %> from the pool?">✕</button></form><% } %></td>
+          </tr>
+        <% } %>
+        <% if (!prospects.length) { %><tr><td colspan="6" class="empty">No prospects yet.</td></tr><% } %>
+        </tbody>
+      </table></div>
+    </div>
+
+    <details class="card" <%= d.status === 'setup' && !b.picks.length ? 'open' : '' %>><summary class="card-h" style="cursor:pointer"><h2>Draft settings</h2></summary><div class="card-b">
+      <%- include('_draft-fields', { d, action: '/admin/drafts/' + d.id + '/settings', submit: 'Save settings', del: true }) %>
+    </div></details>
+  </div>
+</div>
+<%- include('_foot') %>

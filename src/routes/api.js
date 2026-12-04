@@ -24,7 +24,8 @@ function ids(str) {
 
 // ---- live ----
 router.get('/live', (req, res) => {
-  live.subscribe(req, res, ids(req.query.games));
+  const topics = new Set([...ids(req.query.draft)].map(id => `draft:${id}`));
+  live.subscribe(req, res, ids(req.query.games), topics);
 });
 router.get('/live/state', (req, res) => {
   res.set('Cache-Control', 'no-store');
@@ -64,7 +65,8 @@ v1.get('/', (req, res) => {
   res.json({
     endpoints: ['/api/v1/league', '/api/v1/teams', '/api/v1/teams/:slug', '/api/v1/standings', '/api/v1/schedule', '/api/v1/scoreboard',
       '/api/v1/games/:id', '/api/v1/stats/skaters', '/api/v1/stats/goalies', '/api/v1/stats/teams', '/api/v1/players/:id', '/api/v1/news',
-      '/api/live?games=1,2 (Server-Sent Events)', '/api/live/state?ids=1,2'],
+      '/api/v1/drafts', '/api/v1/drafts/:slug', '/api/v1/transactions', '/api/v1/lists/:slug',
+      '/api/live?games=1,2 (Server-Sent Events)', '/api/live?draft=1 (Server-Sent Events)', '/api/live/state?ids=1,2'],
   });
 });
 
@@ -136,6 +138,10 @@ v1.get('/games/:id', (req, res) => {
     penalties: d.penalties.map(x => ({ period: x.period, time: x.time, team: x.team.abbr, player: x.player && x.player.name, infraction: x.infraction, pim: x.pim })),
     goalies: d.goalies.map(x => ({ team: x.team.abbr, player: x.player && x.player.name, decision: x.decision, sa: x.sa, ga: x.ga, sv_pct: x.svp, toi: x.toiText })),
     three_stars: d.stars.filter(Boolean).map(x => ({ player: x.name, team: x.team && x.team.abbr })),
+    players: [d.away, d.home].map(t => ({
+      team: t.abbr,
+      lines: (d.lineups[t.id] || []).map(p => ({ id: p.id, number: p.number, name: p.name, pos: p.pos, letter: p.letter || null, affiliate: p.rstatus === 'AP', g: p.g, a: p.a, pts: p.pts, plus_minus: p.pm, shots: p.sog, pim: p.pim, toi: p.toi == null ? null : fmt.toi(p.toi) })),
+    })),
     attendance: g.attendance, officials: g.officials,
   });
 });
@@ -148,6 +154,8 @@ v1.get('/stats/skaters', (req, res) => {
   res.json(rows.slice(0, Number(req.query.limit) || 500).map(r => ({
     player_id: r.player_id, name: `${r.player.first_name} ${r.player.last_name}`, number: r.number, team: r.team.abbr, pos: r.pos,
     gp: r.gp, g: r.g, a: r.a, pts: r.pts, pim: r.pim, ppg: r.ppg, ppa: r.ppa, shg: r.shg, gwg: r.gwg,
+    plus_minus: r.pm, shots: r.sog, shooting_pct: r.shp == null ? null : Number(r.shp.toFixed(3)), toi_per_game: r.atoi == null ? null : fmt.toi(r.atoi),
+    captain: r.letter === 'C', alternate: r.letter === 'A', affiliate: r.rstatus === 'AP',
   })));
 });
 
@@ -182,6 +190,47 @@ v1.get('/news', (req, res) => {
   const rows = t ? all('SELECT * FROM news WHERE published = 1 AND team_id = ? ORDER BY published_at DESC LIMIT 30', t.id)
     : all('SELECT * FROM news WHERE published = 1 ORDER BY published_at DESC LIMIT 30');
   res.json(rows.map(n => ({ title: n.title, summary: n.summary, published_at: n.published_at, url: abs(req, `/news/${n.slug}`), image: abs(req, n.image_url) })));
+});
+
+// ---- player movement ----
+const draftLib = require('../lib/draft');
+const tradesLib = require('../lib/trades');
+const listsLib = require('../lib/lists');
+const brief = t => (t ? { id: t.id, abbr: t.abbr, name: `${t.city} ${t.name}`, slug: t.slug, logo: teamLogoUrl(t) } : null);
+
+v1.get('/drafts', (req, res) => {
+  res.json(draftLib.allDrafts().filter(d => d.public).map(d => ({
+    id: d.id, name: d.name, slug: d.slug, status: d.status, date: d.draft_date, rounds: d.rounds, picks: d.picks, made: d.made, url: abs(req, `/draft/${d.slug}`),
+  })));
+});
+v1.get('/drafts/:slug', (req, res) => {
+  const d = draftLib.bySlug(req.params.slug) || (Number(req.params.slug) ? get('SELECT * FROM drafts WHERE id = ?', Number(req.params.slug)) : null);
+  if (!d || !d.public) return res.status(404).json({ error: 'Not found' });
+  const b = draftLib.board(d.id);
+  res.set('Cache-Control', 'no-store');
+  res.json({
+    id: d.id, name: d.name, slug: d.slug, status: d.status, rounds: d.rounds, order_type: d.order_type, seconds_per_pick: d.pick_seconds,
+    on_the_clock: b.onClock ? { pick_id: b.onClock.id, round: b.onClock.round, pick: b.onClock.pick, overall: b.onClock.overall, team: brief(b.onClock.team), seconds_left: b.remaining == null ? null : Math.round(b.remaining) } : null,
+    picks: b.picks.map(k => ({
+      id: k.id, round: k.round, pick: k.pick, overall: k.overall, team: brief(k.team), from_team: brief(k.original),
+      player: k.player_name ? { name: k.player_name, position: k.position, hometown: k.hometown, current_team: k.current_team, id: k.player_id } : null,
+      passed: !!k.skipped, made_at: k.made_at,
+    })),
+  });
+});
+v1.get('/transactions', (req, res) => {
+  const t = req.query.team ? st.teamsMap().bySlug.get(String(req.query.team)) : null;
+  res.json(tradesLib.listTrades({ teamId: t ? t.id : null, status: ['approved'], limit: 100 }).map(x => ({
+    id: x.id, date: x.decided_at, teams: x.sides.map(sd => ({ team: brief(sd.team), receives: sd.gets.map(i => ({ type: i.kind, description: i.description, from: brief(i.from) })) })),
+  })));
+});
+v1.get('/lists/:slug', (req, res) => {
+  const l = listsLib.getListBySlug(req.params.slug);
+  if (!l || !l.public) return res.status(404).json({ error: 'Not found' });
+  res.json({
+    name: l.name, kind: l.kind, max_per_team: l.max_size,
+    players: listsLib.entries(l.id).map(e => ({ team: e.team_abbr, name: e.name, position: e.pos, birth_year: e.dob ? Number(e.dob.slice(0, 4)) : null, hometown: e.home, current_team: e.current_team, player_id: e.external ? null : e.player_id })),
+  });
 });
 
 module.exports = router;

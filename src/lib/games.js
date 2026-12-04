@@ -61,12 +61,45 @@ function validateEvent(g, d) {
 
 function badReq(msg) { const e = new Error(msg); e.status = 400; return e; }
 
+// Is this player dressed for / rostered with this team in this game's season?
+function playerOnTeam(g, teamId, pid) {
+  return !!(get('SELECT 1 FROM game_lineups WHERE game_id = ? AND team_id = ? AND player_id = ?', g.id, teamId, pid)
+    || get('SELECT 1 FROM roster WHERE season_id = ? AND team_id = ? AND player_id = ?', g.season_id, teamId, pid));
+}
+
+function idList(v) {
+  if (v == null || v === '') return [];
+  return [...new Set((Array.isArray(v) ? v : String(v).split(',')).map(Number).filter(n => Number.isInteger(n) && n > 0))];
+}
+
+// Skaters on the ice for a goal: on_ice_for (scoring team) and on_ice_against (other team), up to 6 each.
+function saveOnIce(g, eventId, ev, d) {
+  if (!('on_ice_for' in d) && !('on_ice_against' in d)) return;
+  const opp = ev.team_id === g.home_team_id ? g.away_team_id : g.home_team_id;
+  const forIds = idList(d.on_ice_for);
+  const againstIds = idList(d.on_ice_against);
+  if (forIds.length) for (const pid of [ev.player_id, ev.assist1_id, ev.assist2_id]) if (pid && !forIds.includes(pid)) forIds.push(pid);
+  if (forIds.length > 6 || againstIds.length > 6) throw badReq('At most 6 players can be on the ice for a team');
+  for (const pid of forIds) if (!playerOnTeam(g, ev.team_id, pid)) throw badReq('An on-ice player is not on the scoring team');
+  for (const pid of againstIds) if (!playerOnTeam(g, opp, pid)) throw badReq('An on-ice player is not on the other team');
+  run('DELETE FROM goal_onice WHERE event_id = ?', eventId);
+  for (const pid of forIds) run('INSERT OR IGNORE INTO goal_onice (event_id, team_id, player_id) VALUES (?, ?, ?)', eventId, ev.team_id, pid);
+  for (const pid of againstIds) run('INSERT OR IGNORE INTO goal_onice (event_id, team_id, player_id) VALUES (?, ?, ?)', eventId, opp, pid);
+}
+
 function addEvent(gameId, d) {
   const g = getGame(gameId);
   const ev = validateEvent(g, d);
   const id = tx(() => {
     const newId = insert('game_events', { game_id: g.id, ...ev });
-    if (ev.type === 'goal') recomputeScore(g.id);
+    if (ev.type === 'goal') {
+      saveOnIce(g, newId, ev, d);
+      if (d.add_shot === true || d.add_shot === 1 || d.add_shot === '1') {
+        bumpShots(g, ev.team_id, ev.period, 1);
+        if (ev.player_id) bumpPlayerShots(g, ev.team_id, ev.player_id, 1);
+      }
+      recomputeScore(g.id);
+    }
     touch(g.id);
     return newId;
   });
@@ -81,6 +114,7 @@ function updateEvent(gameId, eventId, d) {
   const ev = validateEvent(g, { ...existing, ...d, type: existing.type });
   tx(() => {
     update('game_events', existing.id, ev);
+    if (ev.type === 'goal') saveOnIce(g, existing.id, ev, d);
     recomputeScore(g.id);
     touch(g.id);
   });
@@ -109,9 +143,54 @@ function setShots(gameId, teamId, period, shots) {
   live.publish(g.id);
 }
 
-function adjustShots(gameId, teamId, period, delta) {
-  const row = get('SELECT shots FROM game_shots WHERE game_id = ? AND team_id = ? AND period = ?', Number(gameId), Number(teamId), Number(period));
-  setShots(gameId, teamId, period, Math.max(0, (row ? row.shots : 0) + Number(delta)));
+function bumpShots(g, teamId, period, delta) {
+  const row = get('SELECT shots FROM game_shots WHERE game_id = ? AND team_id = ? AND period = ?', g.id, teamId, period);
+  run(`INSERT INTO game_shots (game_id, team_id, period, shots) VALUES (?, ?, ?, ?)
+    ON CONFLICT(game_id, team_id, period) DO UPDATE SET shots = excluded.shots`, g.id, teamId, period, Math.max(0, (row ? row.shots : 0) + delta));
+}
+
+function bumpPlayerShots(g, teamId, playerId, delta) {
+  const row = get('SELECT shots FROM game_player_stats WHERE game_id = ? AND player_id = ?', g.id, playerId);
+  const v = Math.max(0, ((row && row.shots) || 0) + delta);
+  run(`INSERT INTO game_player_stats (game_id, player_id, team_id, shots) VALUES (?, ?, ?, ?)
+    ON CONFLICT(game_id, player_id) DO UPDATE SET shots = excluded.shots, team_id = excluded.team_id`, g.id, playerId, teamId, v);
+}
+
+// +/- a team shot; optionally credit (or remove) it from a shooter
+function adjustShots(gameId, teamId, period, delta, playerId) {
+  const g = getGame(gameId);
+  teamId = Number(teamId);
+  if (teamId !== g.home_team_id && teamId !== g.away_team_id) throw badReq('Team is not in this game');
+  period = Math.max(1, Math.min(12, Number(period) || 1));
+  delta = Math.sign(Number(delta) || 0) * Math.min(5, Math.abs(Number(delta) || 0));
+  const pid = Number(playerId) || null;
+  if (pid && !playerOnTeam(g, teamId, pid)) throw badReq('That player is not on this team');
+  tx(() => {
+    bumpShots(g, teamId, period, delta);
+    if (pid) bumpPlayerShots(g, teamId, pid, delta);
+    touch(g.id);
+  });
+  live.publish(g.id);
+}
+
+// Individual line for one player in one game: shots on goal and/or time on ice (seconds)
+function setPlayerStats(gameId, playerId, d) {
+  const g = getGame(gameId);
+  const pid = Number(playerId);
+  const teamId = (get('SELECT team_id FROM game_lineups WHERE game_id = ? AND player_id = ?', g.id, pid) || {}).team_id
+    || (get('SELECT team_id FROM roster WHERE season_id = ? AND player_id = ? AND team_id IN (?, ?)', g.season_id, pid, g.home_team_id, g.away_team_id) || {}).team_id;
+  if (!teamId) throw badReq('That player is not in this game');
+  const cur = get('SELECT * FROM game_player_stats WHERE game_id = ? AND player_id = ?', g.id, pid) || {};
+  const num = (v, max) => (v === '' || v == null ? null : Math.max(0, Math.min(max, Math.round(Number(v) || 0))));
+  const shots = 'shots' in d ? num(d.shots, 60) : (cur.shots ?? null);
+  const toi = 'toi' in d ? num(d.toi, 4 * 3600) : (cur.toi ?? null);
+  if (shots == null && toi == null) run('DELETE FROM game_player_stats WHERE game_id = ? AND player_id = ?', g.id, pid);
+  else {
+    run(`INSERT INTO game_player_stats (game_id, player_id, team_id, shots, toi) VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT(game_id, player_id) DO UPDATE SET shots = excluded.shots, toi = excluded.toi, team_id = excluded.team_id`, g.id, pid, teamId, shots, toi);
+  }
+  touch(g.id);
+  live.publish(g.id);
 }
 
 function ensureLineups(gameId) {
@@ -282,7 +361,7 @@ function setMeta(gameId, d) {
 }
 
 module.exports = {
-  getGame, recomputeScore, addEvent, updateEvent, deleteEvent, setShots, adjustShots, ensureLineups, setLineup,
+  getGame, recomputeScore, addEvent, updateEvent, deleteEvent, setShots, adjustShots, setPlayerStats, ensureLineups, setLineup,
   setStarter, startGame, clock, finalize, suggestFinalType, reopen, setStatus, quickResult, setMeta, defaultStarter,
   STRENGTHS,
 };

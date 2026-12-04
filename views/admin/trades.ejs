@@ -1,0 +1,26 @@
+<%- include('_head', { topActions: `<a class="btn btn-primary" href="/admin/trades/new${u.role === 'team' ? '' : ''}">+ Propose a trade</a>` }) %>
+<p class="muted" style="margin-top:-6px;max-width:780px">Every team in a trade must accept it, then the league approves it. When the league approves, players move to their new rosters, draft picks change hands and list rights move automatically. Approved trades are published on the website's Transactions page.</p>
+<% if (isAdmin) { %>
+<form method="get" class="page-tools" style="margin-bottom:14px">
+  <label class="small muted">Team <select class="select" name="team" data-autosubmit><option value="">All teams</option><% for (const t of teams) { %><option value="<%= t.id %>" <%= teamId === t.id ? 'selected' : '' %>><%= t.city %> <%= t.name %></option><% } %></select></label>
+</form>
+<% } %>
+<% const sec = (title, list, empty) => ({ title, list, empty }); %>
+<% for (const g of [sec('Needs your action', action, isAdmin ? 'No trades are waiting for league approval.' : 'No trades are waiting for your answer.'), sec('In progress', open, 'No other open trades.'), sec('Completed', done, 'No completed trades yet.')]) { %>
+  <% if (!g.list.length && g.title === 'In progress') continue; %>
+  <div class="section-title" style="margin-top:18px"><h2 style="font-size:20px"><%= g.title %><% if (g.list.length) { %> <span class="muted" style="font-size:15px">(<%= g.list.length %>)</span><% } %></h2></div>
+  <% if (!g.list.length) { %><div class="card"><div class="empty"><%= g.empty %></div></div><% } %>
+  <div class="stack">
+    <% for (const t of g.list) { %>
+      <div class="card"><%- include('../partials/trade-card', { trade: t, tradeLink: '/admin/trades/' + t.id }) %>
+        <% if (['pending', 'league'].includes(t.status)) { %>
+        <div class="trade-foot small">
+          <% for (const x of t.teams) { %><span class="tt-st <%= x.status %>"><%= x.team.abbr %>: <%= x.status === 'accepted' ? '✓ accepted' : x.status === 'rejected' ? '✕ rejected' : 'waiting' %></span><% } %>
+          <span class="tt-st <%= t.status === 'league' ? 'pending' : '' %>">League: <%= t.status === 'league' ? 'waiting' : 'after teams accept' %></span>
+        </div>
+        <% } %>
+      </div>
+    <% } %>
+  </div>
+<% } %>
+<%- include('_foot') %>

@@ -17,7 +17,7 @@
       <% for (const p of roster) { %>
         <a class="roster-card" href="<%= base %>/players/<%= p.id %>">
           <div class="rc-top"><span class="no"><%= p.number %></span><%- include('../partials/avatar', { avTeam: T, avNum: p.number, avPhoto: p.photo_url, avSize: '' }) %></div>
-          <div class="rc-b"><b><%= p.first_name %> <%= p.last_name %><% if (p.letter) { %> <span class="badge"><%= p.letter %></span><% } %></b><span><%= fmt.posName(p.position) %> · <%= p.hometown || '' %></span></div>
+          <div class="rc-b"><b><%= p.first_name %> <%= p.last_name %><%- fmt.desig(p) %></b><span><%= fmt.posName(p.position) %> · <%= p.hometown || '' %></span></div>
         </a>
       <% } %>
     </div>
@@ -37,6 +37,32 @@
   <% } else if (view === 'news') { %>
     <div class="news-grid"><% for (const n of items) { %><%- include('../partials/news-card', { n }) %><% } %></div>
     <% if (!items.length) { %><div class="card empty">No stories yet.</div><% } %>
+  <% } else if (view === 'moves') { %>
+    <% for (const d of liveDrafts) { %><a class="dash-alert live" href="<%= LG %>/draft/<%= d.slug %>"><b>● <%= d.name %> is <%= d.status === 'live' ? 'live now' : 'under way' %>.</b> Follow the draft board →</a><% } %>
+    <div class="layout">
+      <div class="stack">
+        <div class="section-title"><h2>Trades</h2><a class="more" href="<%= LG %>/transactions?team=<%= T.slug %>">League transactions →</a></div>
+        <% for (const t of teamTrades) { %><div class="card"><%- include('../partials/trade-card', { trade: t, showStatus: false }) %></div><% } %>
+        <% if (!teamTrades.length) { %><div class="card"><div class="empty">No trades yet.</div></div><% } %>
+      </div>
+      <aside class="stack">
+        <div class="card"><div class="card-h"><h3>Draft picks</h3><a class="more" href="<%= LG %>/draft">Draft →</a></div>
+          <ul class="mini-list">
+            <% let _dn = null; for (const k of teamPicks) { if (k.draft_name !== _dn) { _dn = k.draft_name; %><li class="hd"><a href="<%= LG %>/draft/<%= k.draft_slug %>"><%= k.draft_name %></a></li><% } %>
+              <li><span class="muted">R<%= k.round %> · #<%= k.overall %><%= k.original ? ' (from ' + k.original.abbr + ')' : '' %></span><b><%= k.player_name || (k.skipped ? 'Passed' : k.draft_status === 'complete' ? '—' : 'To be made') %></b></li>
+            <% } %>
+            <% if (!teamPicks.length) { %><li class="muted">No draft picks yet.</li><% } %>
+          </ul>
+        </div>
+        <% for (const x of teamLists) { %>
+        <div class="card"><div class="card-h"><h3><%= x.list.name %></h3><span class="small muted"><%= x.entries.length %><%= x.list.max_size ? ' / ' + x.list.max_size : '' %></span></div>
+          <ul class="mini-list">
+            <% for (const e of x.entries) { %><li><span><% if (e.external) { %><%= e.name %><% } else { %><a href="<%= L %>/players/<%= e.player_id %>"><%= e.name %></a><% } %></span><span class="muted"><%= [e.pos, e.dob ? e.dob.slice(0, 4) : ''].filter(Boolean).join(' · ') %></span></li><% } %>
+          </ul>
+        </div>
+        <% } %>
+      </aside>
+    </div>
   <% } else if (view === 'about') { %>
     <div class="layout">
       <div class="stack">

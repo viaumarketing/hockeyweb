@@ -183,7 +183,32 @@ function relTime(iso) {
   return fmtDate(iso.slice(0, 10), 'medium');
 }
 
+// Captain / alternate captain / affiliate badges for a roster row ({ letter, status } or { letter, rstatus }).
+// Returns trusted HTML (fixed strings only).
+function desig(r) {
+  if (!r) return '';
+  const st = r.rstatus !== undefined ? r.rstatus : r.status;
+  let h = '';
+  if (r.letter === 'C') h += ' <span class="desig c" title="Captain">C</span>';
+  else if (r.letter === 'A') h += ' <span class="desig a" title="Alternate captain">A</span>';
+  if (st === 'AP') h += ' <span class="desig ap" title="Affiliate player">AP</span>';
+  return h;
+}
+function desigName(r) {
+  if (!r) return '';
+  const st = r.rstatus !== undefined ? r.rstatus : r.status;
+  const out = [];
+  if (r.letter === 'C') out.push('Captain');
+  else if (r.letter === 'A') out.push('Alternate Captain');
+  if (st === 'AP') out.push('Affiliate Player');
+  return out.join(' · ');
+}
+// time on ice: seconds -> "18:32"; null-safe
+function toi(sec) { return sec == null ? '-' : mmss(Math.round(sec)); }
+function plusMinus(n) { return n > 0 ? `+${n}` : String(n || 0); }
+
 module.exports = {
+  desig, desigName, toi, plusMinus,
   parseISO, toISO, addDays, dayOfWeek, todayISO, nowMinutes, fmtDate, fmtTime, mmss, parseMMSS,
   periodLabel, periodLengthSec, clockRemaining, statusText, pct, num, age, slugify, teamName,
   posName, isGoalie, initials, safeColor, contrastText, relTime, safeUrl, zonedEpoch, POSITIONS, DAYS, MONTHS,

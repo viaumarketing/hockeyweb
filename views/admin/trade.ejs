@@ -1,0 +1,54 @@
+<%- include('_head', { topActions: '<a class="btn" href="/admin/trades">All trades</a>' }) %>
+<div class="grid" style="grid-template-columns:minmax(0,1.6fr) minmax(280px,1fr);gap:18px;align-items:start">
+  <div class="stack">
+    <div class="card"><%- include('../partials/trade-card', { trade: t }) %></div>
+    <% if (t.notes) { %><div class="card"><div class="card-h"><h3>Notes</h3></div><div class="card-b"><%= t.notes %></div></div><% } %>
+    <% if (t.league_note && t.status !== 'approved') { %><div class="notice"><b>League:</b> <%= t.league_note %></div><% } %>
+  </div>
+  <div class="stack">
+    <div class="card">
+      <div class="card-h"><h3>Approvals</h3></div>
+      <ul class="approvals">
+        <% for (const x of t.teams) { const canAnswer = t.status === 'pending' && x.status === 'pending' && (isAdmin || u.team_id === x.team_id); %>
+          <li>
+            <img src="<%= teamLogo(x.team) %>" alt="">
+            <div style="flex:1"><b><%= x.team.city %> <%= x.team.name %></b>
+              <div class="small <%= x.status === 'accepted' ? 'ok' : x.status === 'rejected' ? 'bad' : 'muted' %>"><%= x.status === 'accepted' ? '✓ Accepted' : x.status === 'rejected' ? '✕ Rejected' : 'Waiting' %><%= x.decided_by_name ? ' by ' + x.decided_by_name : '' %><%= x.decided_at ? ' · ' + fmt.fmtDate(x.decided_at.slice(0, 10), 'medium') : '' %></div>
+              <% if (canAnswer) { %>
+              <form method="post" action="/admin/trades/<%= t.id %>" class="form-actions" style="margin-top:8px">
+                <input type="hidden" name="team_id" value="<%= x.team_id %>">
+                <button class="btn btn-sm btn-ok" name="action" value="accept"><%= isAdmin && u.team_id !== x.team_id ? 'Accept for team' : 'Accept trade' %></button>
+                <button class="btn btn-sm btn-danger" name="action" value="reject" data-confirm="Reject this trade? It will be closed."><%= isAdmin && u.team_id !== x.team_id ? 'Reject for team' : 'Reject' %></button>
+              </form>
+              <% } %>
+            </div>
+          </li>
+        <% } %>
+        <li>
+          <img src="<%= leagueLogo %>" alt="">
+          <div style="flex:1"><b>League approval</b>
+            <div class="small <%= t.status === 'approved' ? 'ok' : t.status === 'rejected' && t.decided_by_name ? 'bad' : 'muted' %>">
+              <%= t.status === 'approved' ? '✓ Approved' : t.status === 'league' ? 'Waiting for the league' : t.status === 'pending' ? 'After every team accepts' : t.status === 'cancelled' ? 'Withdrawn' : 'Not approved' %><%= t.decided_by_name && ['approved', 'rejected'].includes(t.status) ? ' by ' + t.decided_by_name : '' %><%= t.decided_at && ['approved'].includes(t.status) ? ' · ' + fmt.fmtDate(t.decided_at.slice(0, 10), 'medium') : '' %>
+            </div>
+            <% if (isAdmin && ['pending', 'league'].includes(t.status)) { %>
+            <form method="post" action="/admin/trades/<%= t.id %>" class="stack" style="margin-top:8px;gap:8px">
+              <input class="input" name="league_note" placeholder="Note (optional, shown on approval or rejection)">
+              <div class="form-actions" style="margin:0">
+                <% if (t.status === 'league') { %><button class="btn btn-sm btn-ok" name="action" value="approve" data-confirm="Approve this trade? Players, picks and list rights will move now.">Approve trade</button><% } %>
+                <button class="btn btn-sm btn-danger" name="action" value="deny" data-confirm="Reject this trade?">Reject</button>
+              </div>
+            </form>
+            <% } %>
+          </div>
+        </li>
+      </ul>
+    </div>
+    <div class="card"><div class="card-b small muted">
+      Proposed <%= t.created_at ? fmt.fmtDate(t.created_at.slice(0, 10), 'medium') : '' %><%= t.proposer ? ' by the ' + t.proposer.city + ' ' + t.proposer.name : ' by the league office' %><%= t.created_by_name ? ' (' + t.created_by_name + ')' : '' %>.
+      <% if (['pending', 'league'].includes(t.status) && (isAdmin || (t.proposed_by_team_id && t.proposed_by_team_id === u.team_id))) { %>
+      <form method="post" action="/admin/trades/<%= t.id %>" style="margin-top:10px"><button class="btn btn-sm btn-danger" name="action" value="cancel" data-confirm="Withdraw this trade?">Withdraw trade</button></form>
+      <% } %>
+    </div></div>
+  </div>
+</div>
+<%- include('_foot') %>

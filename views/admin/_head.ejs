@@ -29,6 +29,10 @@
         <li><a class="<%= _p.startsWith('/admin/players') ? 'on' : '' %>" href="/admin/players"><span class="ic">🏒</span>Players</a></li>
         <li><a class="<%= _p.startsWith('/admin/news') ? 'on' : '' %>" href="/admin/news"><span class="ic">📰</span>News</a></li>
         <li><a class="<%= _p.startsWith('/admin/sponsors') ? 'on' : '' %>" href="/admin/sponsors"><span class="ic">🤝</span>Sponsors</a></li>
+        <li class="hd">Player movement</li>
+        <li><a class="<%= _p.startsWith('/admin/trades') ? 'on' : '' %>" href="/admin/trades"><span class="ic">🔁</span>Trades<% if (tradeBadge) { %><span class="nav-badge"><%= tradeBadge %></span><% } %></a></li>
+        <li><a class="<%= _p.startsWith('/admin/drafts') ? 'on' : '' %>" href="/admin/drafts"><span class="ic">🎯</span>Draft<% if (liveDraft) { %><span class="nav-badge live">LIVE</span><% } %></a></li>
+        <li><a class="<%= _p.startsWith('/admin/lists') ? 'on' : '' %>" href="/admin/lists"><span class="ic">📋</span>Player Lists</a></li>
       <% } %>
       <% if (isAdmin) { %>
         <li class="hd">League</li>

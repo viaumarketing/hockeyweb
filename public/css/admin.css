@@ -203,3 +203,49 @@ dialog.sk-dlg::backdrop { background: rgba(2, 6, 23, .7); }
 /* page-tools are styled for the dark public page header; admin uses them on a light background */
 .adm .page-tools { margin-top: 0; }
 .adm .page-tools select, .adm .page-tools .chip { background: #fff; color: var(--ink); border: 1px solid var(--line); }
+
+/* player movement (admin) */
+.nav-badge { margin-left: auto; background: var(--accent); color: #fff; border-radius: 999px; font-size: 11px; font-weight: 800; padding: 1px 7px; }
+.nav-badge.live { background: #e11d48; }
+.trade-foot { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 16px; border-top: 1px solid var(--line-2); background: #f8fafc; border-radius: 0 0 var(--radius) var(--radius); }
+.tt-st { padding: 2px 8px; border-radius: 999px; background: #e2e8f0; font-weight: 700; }
+.tt-st.accepted { background: #dcfce7; color: #166534; }
+.tt-st.rejected { background: #fee2e2; color: #991b1b; }
+.tt-st.pending { background: #fef3c7; color: #92400e; }
+.approvals { list-style: none; margin: 0; padding: 0; }
+.approvals li { display: flex; gap: 12px; padding: 12px 16px; border-top: 1px solid var(--line-2); }
+.approvals li:first-child { border-top: 0; }
+.approvals img { width: 38px; height: 38px; object-fit: contain; }
+.approvals .ok { color: #15803d; font-weight: 700; }
+.approvals .bad { color: #b91c1c; font-weight: 700; }
+.team-picks { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px; }
+.team-pick { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; font-weight: 600; font-size: 14px; }
+.team-pick:has(input:checked) { border-color: var(--accent); background: #fff1f2; }
+.team-pick img { width: 28px; height: 28px; object-fit: contain; }
+.trade-build { display: grid; grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); gap: 18px; }
+.trade-col { border: 1px solid var(--line); border-radius: 12px; padding: 14px; min-width: 0; }
+.trade-col h4 { margin: 14px 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+.asset { display: flex; align-items: center; gap: 8px; padding: 4px 0; font-size: 14px; }
+.asset label { flex: 1; display: flex; align-items: center; gap: 6px; cursor: pointer; min-width: 0; }
+.asset .n { display: inline-block; width: 22px; text-align: right; color: var(--muted); font-weight: 700; }
+.asset select { max-width: 96px; }
+.room-ctl { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 14px; background: #0b1628; color: #cbd5e1; border-radius: 12px; margin-bottom: 14px; }
+.room-ctl b { color: #fff; margin-right: 6px; font-size: 13px; text-transform: uppercase; letter-spacing: .08em; }
+.room-grid { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 18px; align-items: start; }
+.room-pick { position: sticky; top: 12px; }
+.turn-note { margin: 0 16px; padding: 10px 12px; border-radius: 10px; background: #f1f5f9; font-weight: 700; font-size: 14px; }
+.room.my-turn .turn-note { background: #fef9c3; color: #854d0e; box-shadow: 0 0 0 2px #facc15; }
+.pool { max-height: 520px; overflow: auto; margin: 0 -6px; }
+.pool-row { display: flex; align-items: center; gap: 10px; padding: 7px 6px; border-bottom: 1px solid var(--line-2); }
+.pool-row .rk { width: 24px; text-align: right; color: var(--muted); font-weight: 800; font-size: 13px; }
+.pool-row .nm { flex: 1; min-width: 0; }
+.pool-row .nm b { display: block; font-size: 14px; }
+.pool-row .nm small { color: var(--muted); font-size: 12px; }
+.pool-row.taken { opacity: .45; }
+.pool-row.taken button { display: none; }
+.hide-taken .pool-row.taken { display: none; }
+@media (max-width: 1100px) {
+  .room-grid { grid-template-columns: 1fr; }
+  .room-pick { position: static; order: -1; }
+  .trade-build { grid-template-columns: 1fr; }
+}

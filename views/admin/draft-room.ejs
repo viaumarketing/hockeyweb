@@ -1,0 +1,96 @@
+<%- include('_head', { topActions: (isAdmin ? `<a class="btn" href="/admin/drafts/${d.id}">Set up</a> ` : '') + (d.public ? `<a class="btn" href="/draft/${d.slug}" target="_blank">Public board ↗</a>` : '') }) %>
+<% const canPick = !!b.onClock && (myTurn || (isAdmin && ['live', 'paused'].includes(d.status))); const dis = canPick ? '' : 'disabled'; %>
+<div class="room<%= myTurn ? ' my-turn' : '' %>" data-draft-live="<%= d.id %>" data-fragment="/admin/drafts/<%= d.id %>/room" data-my-team="<%= myTeamId || '' %>" data-admin="<%= isAdmin ? 1 : 0 %>" data-view="<%= view %>" data-room>
+  <% if (isAdmin) { %>
+  <form method="post" action="/admin/drafts/<%= d.id %>/control" class="room-ctl">
+    <b>League controls</b>
+    <% if (d.status === 'setup') { %><button class="btn btn-ok" name="action" value="start" data-confirm="Start the draft now?">▶ Start draft</button><% } %>
+    <% if (d.status === 'paused') { %><button class="btn btn-ok" name="action" value="start">▶ Resume</button><% } %>
+    <% if (d.status === 'live') { %><button class="btn" name="action" value="pause">❚❚ Pause</button><% } %>
+    <% if (['live', 'paused'].includes(d.status)) { %>
+      <% if (d.pick_seconds) { %><button class="btn" name="action" value="clock">↺ Restart clock</button><% } %>
+      <button class="btn" name="action" value="skip" data-confirm="Skip this pick? The team loses it.">⏭ Skip pick</button>
+    <% } %>
+    <% if (b.totals.made) { %><button class="btn btn-danger" name="action" value="undo" data-confirm="Undo the last pick?">↶ Undo last pick</button><% } %>
+    <% if (d.status !== 'complete' && b.totals.made) { %><button class="btn btn-danger" name="action" value="finish" data-confirm="End the draft now?">Finish</button><% } %>
+  </form>
+  <% } %>
+  <div class="room-grid">
+    <div class="room-board card">
+      <nav class="tabs">
+        <a class="<%= view === 'round' ? 'on' : '' %>" href="?view=round">By round</a>
+        <a class="<%= view === 'team' ? 'on' : '' %>" href="?view=team">By team</a>
+        <span class="small muted" style="margin-left:auto;align-self:center;padding-right:14px"><span class="live-dot"></span> Live</span>
+      </nav>
+      <div class="card-b">
+        <%- include('../public/_draftboard', { b, view, myTeamId, room: true }) %>
+      </div>
+    </div>
+
+    <aside class="room-pick stack">
+      <div class="card">
+        <div class="card-h"><h2>Make a pick</h2></div>
+        <div class="turn-note" data-turn-note><%= myTurn ? "You're on the clock. Make your pick below." : isAdmin && b.onClock ? 'You can enter the pick for the team on the clock.' : d.status === 'live' ? 'Waiting for your turn. The buttons turn on when you are on the clock.' : d.status === 'paused' ? 'The draft is paused.' : d.status === 'complete' ? 'The draft is complete.' : 'The draft has not started yet.' %></div>
+        <div class="card-b" style="padding-top:8px">
+          <div class="page-tools" style="margin-bottom:8px">
+            <input class="input" type="search" placeholder="Filter prospects…" data-prospect-filter style="flex:1;min-width:140px">
+            <label class="check small"><input type="checkbox" data-hide-taken checked> Hide drafted</label>
+          </div>
+          <div class="pool">
+            <% for (const p of prospects) { %>
+            <div class="pool-row<%= p.pick ? ' taken' : '' %>" data-prospect="<%= p.id %>" data-player="<%= p.player_id || '' %>">
+              <span class="rk"><%= p.rank || '' %></span>
+              <span class="nm"><b><%= p.first_name %> <%= p.last_name %></b><small><%= [p.position, p.birthdate ? p.birthdate.slice(0, 4) : '', p.current_team || p.hometown].filter(Boolean).join(' · ') %></small></span>
+              <form method="post" action="/admin/drafts/<%= d.id %>/pick" data-pick-form>
+                <input type="hidden" name="pick_id" value="<%= b.onClock ? b.onClock.id : '' %>">
+                <input type="hidden" name="prospect_id" value="<%= p.id %>">
+                <button class="btn btn-sm btn-primary" <%= dis %> data-confirm="Draft <%= p.first_name %> <%= p.last_name %>?">Draft</button>
+              </form>
+            </div>
+            <% } %>
+            <% if (!prospects.length) { %><p class="small muted">The league hasn't added a prospect list. Pick a player from the system or enter one below.</p><% } %>
+          </div>
+        </div>
+      </div>
+
+      <details class="card" <%= q ? 'open' : '' %>><summary class="card-h" style="cursor:pointer"><h3>Pick a player in the system</h3></summary><div class="card-b">
+        <form method="get" class="page-tools" style="margin-bottom:8px"><input type="hidden" name="view" value="<%= view %>"><input class="input" type="search" name="q" value="<%= q %>" placeholder="Search by name…" style="flex:1"><button class="btn btn-sm">Search</button></form>
+        <% for (const p of found) { %>
+          <div class="pool-row" data-prospect="sys-<%= p.id %>" data-player="<%= p.id %>">
+            <span class="nm"><b><%= p.first_name %> <%= p.last_name %></b><small><%= [p.position, p.birthdate ? p.birthdate.slice(0, 4) : '', p.team ? p.team.abbr : p.hometown].filter(Boolean).join(' · ') %></small></span>
+            <form method="post" action="/admin/drafts/<%= d.id %>/pick" data-pick-form>
+              <input type="hidden" name="pick_id" value="<%= b.onClock ? b.onClock.id : '' %>">
+              <input type="hidden" name="player_id" value="<%= p.id %>">
+              <button class="btn btn-sm btn-primary" <%= dis %> data-confirm="Draft <%= p.first_name %> <%= p.last_name %>?">Draft</button>
+            </form>
+          </div>
+        <% } %>
+        <% if (q && !found.length) { %><p class="small muted">No players found.</p><% } %>
+      </div></details>
+
+      <details class="card"><summary class="card-h" style="cursor:pointer"><h3>Pick a player who isn't listed</h3></summary><div class="card-b">
+        <form method="post" action="/admin/drafts/<%= d.id %>/pick" class="form-grid" data-pick-form style="grid-template-columns:1fr 1fr">
+          <input type="hidden" name="pick_id" value="<%= b.onClock ? b.onClock.id : '' %>">
+          <label class="field"><span>First name</span><input type="text" name="first_name" required></label>
+          <label class="field"><span>Last name</span><input type="text" name="last_name" required></label>
+          <label class="field"><span>Position</span><select name="position"><option value="">—</option><% for (const x of ['C', 'LW', 'RW', 'F', 'D', 'G']) { %><option><%= x %></option><% } %></select></label>
+          <label class="field"><span>Birthdate</span><input type="date" name="birthdate"></label>
+          <label class="field"><span>Hometown</span><input type="text" name="hometown"></label>
+          <label class="field"><span>Current team</span><input type="text" name="current_team"></label>
+          <div class="full"><button class="btn btn-primary" <%= dis %>>Make this pick</button></div>
+        </form>
+      </div></details>
+
+      <% if (myTeamId) { %>
+      <div class="card"><div class="card-h"><h3>Your picks</h3></div>
+        <ul class="mini-list">
+          <% for (const k of myPicks) { %><li><span class="muted">R<%= k.round %> · #<%= k.overall %><%= k.original ? ' (from ' + k.original.abbr + ')' : '' %></span><b><%= k.player_name || (k.skipped ? 'Passed' : '—') %></b></li><% } %>
+          <% if (!myPicks.length) { %><li class="muted">You have no picks in this draft.</li><% } %>
+        </ul>
+      </div>
+      <% } %>
+    </aside>
+  </div>
+</div>
+<script src="/static/js/draft.js" defer></script>
+<%- include('_foot') %>

@@ -1,0 +1,12 @@
+<form method="post" action="<%= action %>" class="form-grid">
+  <label class="field"><span>Name</span><input type="text" name="name" value="<%= l.name || '' %>" placeholder="Protected List" required></label>
+  <label class="field"><span>Type</span><select name="kind"><% for (const [k, v] of Object.entries(KINDS)) { %><option value="<%= k %>" <%= l.kind === k ? 'selected' : '' %>><%= v %></option><% } %></select><small>Affiliate lists let teams call players up as AP.</small></label>
+  <label class="field"><span>Players per team</span><input type="number" name="max_size" min="0" value="<%= l.max_size || '' %>" placeholder="No limit"></label>
+  <label class="field"><span>Order</span><input type="number" name="sort_order" value="<%= l.sort_order || 0 %>"></label>
+  <label class="field full"><span>Description / rules</span><input type="text" name="description" value="<%= l.description || '' %>" placeholder="e.g. Each team may protect up to 50 players born 2006-2011."></label>
+  <label class="check"><input type="checkbox" name="exclusive" value="1" <%= l.exclusive ? 'checked' : '' %>> A player can be on only one team's list</label>
+  <label class="check"><input type="checkbox" name="team_editable" value="1" <%= l.team_editable ? 'checked' : '' %>> Team managers add and remove their own players</label>
+  <label class="check"><input type="checkbox" name="public" value="1" <%= l.public ? 'checked' : '' %>> Show on the league and team websites</label>
+  <label class="check"><input type="checkbox" name="locked" value="1" <%= l.locked ? 'checked' : '' %>> Locked (frozen: only the league can change it)</label>
+  <div class="full form-actions" style="margin-top:4px"><button class="btn btn-primary"><%= submit %></button><% if (locals.del) { %><button class="btn btn-danger" name="action" value="delete" data-confirm="Delete this list and every player on it?">Delete list</button><% } %></div>
+</form>

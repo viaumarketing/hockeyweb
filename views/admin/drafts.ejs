@@ -1,0 +1,25 @@
+<%- include('_head') %>
+<p class="muted" style="margin-top:-6px;max-width:780px">Run your draft live. Teams sign in and open the draft room: they see who is on the clock, and when it's their turn they enter their pick. Fans follow every pick live on the website.</p>
+<div class="stack">
+  <% for (const d of drafts) { const st = { live: 'live', paused: 'postponed', setup: 'scheduled', complete: 'final' }[d.status]; %>
+  <div class="card"><div class="card-b" style="display:flex;gap:16px;align-items:center;flex-wrap:wrap">
+    <div style="flex:1;min-width:220px">
+      <span class="status <%= st %>"><%= STATUS[d.status] %></span>
+      <h2 style="margin:6px 0 2px;font-size:22px"><%= d.name %></h2>
+      <div class="small muted"><%= d.draft_date ? fmt.fmtDate(d.draft_date.slice(0, 10), 'long') + (d.draft_date.length > 10 ? ' · ' + fmt.fmtTime(d.draft_date.slice(11, 16)) : '') : 'Date to be announced' %> · <%= d.rounds %> rounds · <%= d.made %> of <%= d.picks %> picks made</div>
+    </div>
+    <div class="form-actions" style="margin:0">
+      <a class="btn btn-primary" href="/admin/drafts/<%= d.id %>/room"><%= d.status === 'live' ? '● Enter draft room' : 'Draft room' %></a>
+      <% if (isAdmin) { %><a class="btn btn-dark" href="/admin/drafts/<%= d.id %>">Set up</a><% } %>
+      <% if (d.public) { %><a class="btn" href="/draft/<%= d.slug %>" target="_blank">Public board ↗</a><% } %>
+    </div>
+  </div></div>
+  <% } %>
+  <% if (!drafts.length) { %><div class="card"><div class="empty">No drafts yet.<%= isAdmin ? ' Create one below.' : '' %></div></div><% } %>
+</div>
+<% if (isAdmin) { %>
+<div class="card" style="margin-top:18px"><div class="card-h"><h2>New draft</h2></div><div class="card-b">
+  <%- include('_draft-fields', { d: { rounds: 5, order_type: 'straight', public: 1, season_id: currentSeasonId, list_id: (lists.find(l => l.kind === 'protected') || {}).id }, action: '/admin/drafts', submit: 'Create draft' }) %>
+</div></div>
+<% } %>
+<%- include('_foot') %>

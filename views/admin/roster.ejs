@@ -6,17 +6,18 @@
 <% if (!rseason) { %><div class="notice">Create a season first (Seasons &amp; Divisions).</div><% } else { %>
 <div class="card" style="margin-bottom:18px">
   <div class="tbl-wrap"><table class="tbl admin-tbl">
-    <thead><tr><th>#</th><th>Player</th><th>Pos</th><th>Born</th><th>Hometown</th><th>Status</th><th>Letter</th><th></th></tr></thead>
+    <thead><tr><th>#</th><th>Player</th><th>Pos</th><th>Born</th><th>Hometown</th><th>Status</th><th title="Captain / Alternate">C / A</th><th></th></tr></thead>
     <tbody>
     <% for (const r of roster) { const fid = 'r' + r.roster_id; %>
       <tr<%- r.status === 'released' ? ' style="opacity:.5"' : '' %>>
         <td><input class="input" form="<%= fid %>" name="number" value="<%= r.number || '' %>" style="width:58px" aria-label="Number"></td>
-        <td><a class="b" href="/admin/players/<%= r.id %>"><%= r.last_name %>, <%= r.first_name %></a></td>
+        <td><a class="b" href="/admin/players/<%= r.id %>"><%= r.last_name %>, <%= r.first_name %></a><%- fmt.desig(r) %>
+          <% if (r.status === 'AP') { const n = apGames.get(t.id + ':' + r.id) || 0; %><div class="small" style="color:<%= s.ap_game_limit && n >= s.ap_game_limit ? 'var(--accent)' : 'var(--muted)' %>">AP games: <%= n %><%= s.ap_game_limit ? ' of ' + s.ap_game_limit : '' %></div><% } %></td>
         <td><%= r.position %></td>
         <td class="small nowrap"><%= r.birthdate ? fmt.fmtDate(r.birthdate, 'medium') : '' %></td>
         <td class="small"><%= r.hometown || '' %></td>
-        <td><select class="select" form="<%= fid %>" name="status"><% for (const x of ['active', 'injured', 'suspended', 'AP', 'released']) { %><option value="<%= x %>" <%= r.status === x ? 'selected' : '' %>><%= x === 'AP' ? 'Affiliate (AP)' : x[0].toUpperCase() + x.slice(1) %></option><% } %></select></td>
-        <td><select class="select" form="<%= fid %>" name="letter"><option value="">—</option><option <%= r.letter === 'C' ? 'selected' : '' %>>C</option><option <%= r.letter === 'A' ? 'selected' : '' %>>A</option></select></td>
+        <td><select class="select" form="<%= fid %>" name="status"><% for (const x of ['active', 'injured', 'suspended', 'AP', 'released']) { %><option value="<%= x %>" <%= r.status === x ? 'selected' : '' %>><%= x === 'AP' ? 'Affiliate (AP)' : x[0].toUpperCase() + x.slice(1) %></option><% } %><% if (r.status === 'traded') { %><option value="traded" selected>Traded</option><% } %></select></td>
+        <td><select class="select" form="<%= fid %>" name="letter"><option value="">—</option><option value="C" <%= r.letter === 'C' ? 'selected' : '' %>>C · Captain</option><option value="A" <%= r.letter === 'A' ? 'selected' : '' %>>A · Alternate</option></select></td>
         <td class="nowrap" style="text-align:right">
           <form id="<%= fid %>" class="inline-form" method="post" action="/admin/roster/<%= r.roster_id %>">
             <button class="btn btn-sm">Save</button>

@@ -33,6 +33,8 @@ router.use((req, res, next) => {
   res.locals.u = req.user;
   res.locals.isAdmin = req.user.role === 'admin';
   res.locals.myTeam = req.user.team_id ? st.teamsMap().map.get(req.user.team_id) : null;
+  res.locals.tradeBadge = req.user.role === 'scorekeeper' ? 0 : require('../lib/trades').needsAction(req.user).length;
+  res.locals.liveDraft = get("SELECT id, name FROM drafts WHERE status IN ('live', 'paused') ORDER BY id DESC LIMIT 1") || null;
   res.set('Cache-Control', 'no-store');
   next();
 });
@@ -57,6 +59,10 @@ function seasonParam(req) {
   const id = Number(req.query.season || (req.body && req.body.season_id));
   return (id && get('SELECT * FROM seasons WHERE id = ?', id)) || require('../lib/settings').currentSeason();
 }
+
+router.use(require('./admin-lists'));
+router.use(require('./admin-trades'));
+router.use(require('./admin-drafts'));
 
 // ---------------------------------------------------------------------------
 // Dashboard
@@ -101,6 +107,7 @@ router.post('/settings', adminOnly, upload.any(), (req, res) => {
   for (const k of ['points_win', 'points_otl', 'points_sol', 'period_minutes', 'ot_minutes', 'playoff_ot_minutes']) {
     if (k in b) out[k] = String(Math.max(0, Math.min(60, Number(b[k]) || 0)));
   }
+  if ('ap_game_limit' in b) out.ap_game_limit = String(Math.max(0, Math.min(99, Math.floor(Number(b.ap_game_limit) || 0))));
   out.base_domain = str(b.base_domain).toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '');
   if (!out.league_name) out.league_name = s.league_name;
   setSettings(out);
@@ -219,6 +226,8 @@ router.post('/teams/:id', upload.any(), (req, res) => {
   if (req.body.action === 'delete' && req.user.role === 'admin') {
     const n = get('SELECT COUNT(*) AS n FROM games WHERE home_team_id = ? OR away_team_id = ?', t.id, t.id).n;
     if (n) return back(res, `/admin/teams/${t.id}`, 'This team has games. Mark it inactive instead.', true);
+    const moves = get('SELECT (SELECT COUNT(*) FROM draft_picks WHERE team_id = ? OR original_team_id = ?) + (SELECT COUNT(*) FROM trade_teams WHERE team_id = ?) AS n', t.id, t.id, t.id).n;
+    if (moves) return back(res, `/admin/teams/${t.id}`, 'This team has draft picks or trades. Mark it inactive instead.', true);
     run('DELETE FROM teams WHERE id = ?', t.id);
     return back(res, '/admin/teams', 'Team deleted');
   }
@@ -253,7 +262,7 @@ router.get('/teams/:id/roster', (req, res) => {
   guardTeam(req, t.id);
   const season = seasonParam(req);
   const roster = season ? st.teamRoster(season.id, t.id) : [];
-  res.render('admin/roster', { title: `${t.name} Roster`, t, rseason: season, roster });
+  res.render('admin/roster', { title: `${t.name} Roster`, t, rseason: season, roster, apGames: season ? st.apGameCounts(season.id) : new Map() });
 });
 
 function playerFields(b) {
@@ -331,7 +340,7 @@ router.post('/roster/:id', (req, res) => {
       return back(res, url, 'Player moved (trade/transfer recorded)');
     }
   }
-  update('roster', r.id, { number: nul(req.body.number), status: ['active', 'injured', 'suspended', 'released', 'AP'].includes(req.body.status) ? req.body.status : 'active', letter: ['C', 'A'].includes(req.body.letter) ? req.body.letter : null });
+  update('roster', r.id, { number: nul(req.body.number), status: ['active', 'injured', 'suspended', 'released', 'traded', 'AP'].includes(req.body.status) ? req.body.status : 'active', letter: ['C', 'A'].includes(req.body.letter) ? req.body.letter : null });
   back(res, url, 'Roster updated');
 });
 
@@ -519,11 +528,13 @@ function consoleState(gameId) {
   const s = getSettings();
   const teams = st.teamsMap().map;
   const lineup = all('SELECT team_id, player_id FROM game_lineups WHERE game_id = ?', g.id);
+  const apGames = st.apGameCounts(g.season_id);
   const side = tid => {
     const t = teams.get(tid);
     return {
       id: t.id, abbr: t.abbr, city: t.city, name: t.name, color: t.primary_color, color2: t.secondary_color, logo: require('../lib/logo').teamLogoUrl(t),
-      roster: st.teamRoster(g.season_id, tid).map(p => ({ id: p.id, number: p.number || '', first: p.first_name, last: p.last_name, pos: p.position, status: p.status })),
+      roster: st.teamRoster(g.season_id, tid).filter(p => !['released', 'traded'].includes(p.status) || lineup.some(l => l.player_id === p.id))
+        .map(p => ({ id: p.id, number: p.number || '', first: p.first_name, last: p.last_name, pos: p.position, status: p.status, letter: p.letter || null, apGames: p.status === 'AP' ? (apGames.get(`${tid}:${p.id}`) || 0) : null })),
       lineup: lineup.filter(l => l.team_id === tid).map(l => l.player_id),
     };
   };
@@ -540,6 +551,9 @@ function consoleState(gameId) {
     home: side(g.home_team_id), away: side(g.away_team_id),
     events: all('SELECT * FROM game_events WHERE game_id = ? ORDER BY period, elapsed, id', g.id),
     shots: all('SELECT team_id, period, shots FROM game_shots WHERE game_id = ?', g.id),
+    onIce: all('SELECT o.event_id, o.team_id, o.player_id FROM goal_onice o JOIN game_events e ON e.id = o.event_id WHERE e.game_id = ?', g.id),
+    pstats: all('SELECT player_id, team_id, shots, toi FROM game_player_stats WHERE game_id = ?', g.id),
+    apLimit: s.ap_game_limit,
   };
 }
 
@@ -563,9 +577,10 @@ api.post('/events', wrap(req => games.addEvent(req.game.id, req.body)));
 api.post('/events/:eid', wrap(req => games.updateEvent(req.game.id, req.params.eid, req.body)));
 api.post('/events/:eid/delete', wrap(req => games.deleteEvent(req.game.id, req.params.eid)));
 api.post('/shots', wrap(req => {
-  if (req.body.delta != null) games.adjustShots(req.game.id, req.body.team_id, req.body.period, req.body.delta);
+  if (req.body.delta != null) games.adjustShots(req.game.id, req.body.team_id, req.body.period, req.body.delta, req.body.player_id);
   else games.setShots(req.game.id, req.body.team_id, req.body.period, req.body.shots);
 }));
+api.post('/pstats', wrap(req => games.setPlayerStats(req.game.id, req.body.player_id, req.body)));
 api.post('/starter', wrap(req => games.setStarter(req.game.id, req.body.team_id, req.body.player_id)));
 api.post('/lineup', wrap(req => games.setLineup(req.game.id, req.body.team_id, Array.isArray(req.body.player_ids) ? req.body.player_ids : [])));
 api.post('/final', wrap(req => games.finalize(req.game.id, req.body.final_type, req.body.so_winner_team_id)));
