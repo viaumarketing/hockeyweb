@@ -52,10 +52,12 @@ router.get('/video', adminOnly, (req, res) => {
 });
 
 router.post('/video/access', adminOnly, (req, res) => {
-  const v = str(req.body.video_access);
-  if (!video.ACCESS.includes(v)) return back(res, '/admin/video', 'Choose who can watch', true);
+  const v = str(req.body.video_access), to = req.body.from === 'passes' ? '/admin/passes' : '/admin/video';
+  if (!video.ACCESS.includes(v)) return back(res, to, 'Choose who can watch', true);
   setSettings({ video_access: v });
-  back(res, '/admin/video', v === 'free' ? 'Everyone can watch game video.' : 'Fans need a free account to watch game video.');
+  const sell = require('../lib/passes').onSale();
+  back(res, to, v === 'free' ? 'Everyone can watch game video.' : v === 'account' ? 'Fans need a free account to watch game video.'
+    : `Fans need a video pass to watch game video.${sell ? '' : " Passes can't be bought until Stripe is connected (Passes & Sales): until then only games marked free can be watched."}`, v === 'paid' && !sell);
 });
 
 router.post('/video/connect', adminOnly, async (req, res) => {

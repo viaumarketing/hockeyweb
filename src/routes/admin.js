@@ -149,6 +149,7 @@ router.use(require('./admin-playoffs'));
 router.use(require('./admin-homedates'));
 router.use(require('./admin-fans'));
 router.use(require('./admin-video'));
+router.use(require('./admin-passes'));
 
 // ---------------------------------------------------------------------------
 // Dashboard
@@ -673,6 +674,8 @@ function gameFields(b) {
     game_number: nul(b.game_number), series_label: nul(b.series_label), notes: nul(b.notes), stream_url: webUrl(b.stream_url),
     // another camera than the home team's rink's (a neutral rink); empty: the home team's
     camera_id: Number(b.camera_id) && get('SELECT 1 FROM cameras WHERE id = ?', Number(b.camera_id)) ? Number(b.camera_id) : null,
+    // free to watch with an account when video needs a pass (only from the form that shows the box)
+    ...(b.free_video_shown ? { free_video: b.free_video ? 1 : 0 } : {}),
   };
 }
 
@@ -893,7 +896,8 @@ router.post('/games/:id', (req, res) => {
     }
     update('games', g.id, f);
     live.publish(g.id);
-    if ((f.camera_id || null) !== (g.camera_id || null)) live.publishVideo(g.id);   // its video now comes from another camera
+    // its video now comes from another camera, or who may watch it changed
+    if ((f.camera_id || null) !== (g.camera_id || null) || ('free_video' in f && f.free_video !== g.free_video)) live.publishVideo(g.id);
     back(res, url, `Game saved${f.date !== g.date || f.time !== g.time || f.home_team_id !== g.home_team_id || f.away_team_id !== g.away_team_id ? clashes(f, g.id) : ''}`);
   } catch (e) { back(res, url, e.message, true); }
 });
@@ -1108,13 +1112,18 @@ router.get('/users', adminOnly, (req, res) => {
     fans: get("SELECT COUNT(*) AS n FROM users WHERE role = 'fan'").n,
   });
 });
-router.post('/users', adminOnly, (req, res) => {
+router.post('/users', adminOnly, async (req, res) => {
   const b = req.body;
   const role = ['admin', 'team', 'scorekeeper'].includes(b.role) ? b.role : 'scorekeeper';
   const id = Number(b.id);
   if (id) {
     if (b.action === 'delete') {
       if (id === req.user.id) return back(res, '/admin/users', "You can't delete yourself", true);
+      try {
+        await require('../lib/passes').endSubscriptions(id);   // a monthly pass bought before: it isn't charged again
+      } catch (e) {
+        return back(res, '/admin/users', `The user wasn't deleted: their monthly pass couldn't be stopped at Stripe (${e.message}).`, true);
+      }
       run('DELETE FROM users WHERE id = ?', id);
       return back(res, '/admin/users', 'User deleted');
     }

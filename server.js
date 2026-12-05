@@ -11,6 +11,7 @@ const { teamLogoUrl, leagueLogoUrl } = require('./src/lib/logo');
 const { loadUser, sameOrigin, parseCookies, isStaff } = require('./src/lib/auth');
 const stats = require('./src/lib/stats');
 const video = require('./src/lib/video');
+const passes = require('./src/lib/passes');
 const { get } = require('./src/db');
 const seed = require('./src/seed');
 
@@ -80,6 +81,8 @@ app.get('/favicon.ico', (req, res) => res.redirect(leagueLogoUrl(getSettings()))
 app.get('/healthz', (req, res) => res.json({ ok: true }));
 // the video service's notices (a replay is ready): signed, so read as sent, before anything else
 app.post('/hooks/video', express.raw({ type: () => true, limit: '256kb' }), video.webhook);
+// the payment service's notices (a pass was paid for, renewed or refunded), the same way
+app.post('/hooks/stripe', express.raw({ type: () => true, limit: '512kb' }), passes.webhook);
 
 // Team websites on their own domain or subdomain (e.g. stallions.example.com).
 function teamByHost(host) {
@@ -99,7 +102,7 @@ app.use((req, res, next) => {
   const host = (req.hostname || '').toLowerCase();
   if (!host || /^(localhost|127\.|\[::1\])/.test(host)) return next();
   const team = teamByHost(host);
-  if (team && !/^\/(static|uploads|api|logo|embed|admin|login|logout|signup|forgot|reset|account|sites|healthz|hooks)(\/|$)/.test(req.path)) {
+  if (team && !/^\/(static|uploads|api|logo|embed|admin|login|logout|signup|forgot|reset|account|passes|sites|healthz|hooks)(\/|$)/.test(req.path)) {
     req.teamHost = team;
     req.url = `/sites/${team.slug}${req.url === '/' ? '' : req.url}`;
   }
@@ -145,6 +148,7 @@ app.use('/admin', require('./src/routes/admin'));
 app.use('/sites/:slug', require('./src/routes/teamsite'));
 app.use('/', require('./src/routes/auth'));
 app.use('/', require('./src/routes/account'));
+app.use('/', require('./src/routes/passes'));
 app.use('/', require('./src/routes/public-moves'));
 app.use('/', require('./src/routes/public'));
 
@@ -181,6 +185,7 @@ const PORT = Number(process.env.PORT) || 3000;
 if (require.main === module) {
   require('./src/lib/backup').start();   // a copy of the data every night, the last 7 kept
   video.start();                          // cameras on and off air, recordings becoming replays
+  passes.start();                         // monthly passes at their renewal, payments on their way
   app.listen(PORT, () => console.log(`${getSettings().league_name} running on http://localhost:${PORT}`));
 }
 

@@ -1,0 +1,90 @@
+<%- include('../partials/head') %>
+<%
+  const _here = game ? '/passes?game=' + game.id : '/passes';
+  const _login = '/login?next=' + encodeURIComponent(_here), _signup = '/signup?next=' + encodeURIComponent(_here);
+  const _back = game ? '/games/' + game.id + '#watch' : '/watch';
+  const _cards = game ? offer : all;
+  const _gamePrice = !game && onSaleGame ? onSaleGame : null;
+  const _perks = { game: ['Live on the game page', 'The replay, any time after'], month: ['Every game, live', 'Every replay', 'Renews monthly: cancel any time'], season: ['Every game of the season, live', 'The playoffs included', 'Every replay of the season'] };
+%>
+<section class="page-head"><div class="container">
+  <div class="eyebrow"><%= s.league_short %> Video</div>
+  <h1>Video passes</h1>
+  <div class="sub">Every game live on its game page, and the replay afterwards.</div>
+</div></section>
+<main id="main" class="page"><div class="container">
+<% if (a !== 'paid') { %>
+  <div class="card"><div class="card-b">
+    <h2 style="margin-top:0">No pass needed</h2>
+    <p><%= a === 'account' ? 'Every game is free to watch with a free account.' : 'Every game is free to watch.' %></p>
+    <a class="btn btn-primary" href="/watch">Watch games</a>
+  </div></div>
+<% } else { %>
+  <% if (staff) { %><div class="notice" style="margin-bottom:18px">You're signed in with a league staff account: you can always watch, no pass needed.</div><% } %>
+  <% if (demo) { %><div class="alert alert-warn">Demo site: checkout here is a demo. No card is asked for, and nothing is charged.</div><% } %>
+  <% if (noGame) { %><div class="alert alert-warn">That game isn't streamed on this site.</div><% } %>
+
+  <% if (game) { %>
+  <div class="pass-game card">
+    <div class="pass-game-t">
+      <img src="<%= teamLogo(game.away) %>" alt=""><span class="muted">@</span><img src="<%= teamLogo(game.home) %>" alt="">
+      <span><b><%= game.away.city %> <%= game.away.name %> at <%= game.home.city %> <%= game.home.name %></b><br>
+      <span class="small muted"><%= fmt.fmtDate(game.date, 'long') %><%= game.time ? ' · ' + fmt.fmtTime(game.time) : '' %> · <%= fmt.statusText(game) %><%= game.free_video ? ' · Free game' : '' %></span></span>
+    </div>
+    <a class="btn btn-sm" href="<%= _back %>">Game page →</a>
+  </div>
+  <% } %>
+
+  <% if (game && game.free_video && !canGame) { %>
+  <div class="notice" style="margin-bottom:18px">This game is free to watch with an account: no pass needed. <a href="<%= _login.replace(encodeURIComponent(_here), encodeURIComponent(_back)) %>"><b>Sign in</b></a> or <a href="<%= _signup.replace(encodeURIComponent(_here), encodeURIComponent(_back)) %>"><b>create a free account</b></a>.</div>
+  <% } %>
+  <% if (hasAll || (game && canGame)) { %>
+  <div class="alert alert-ok"><%= game && canGame && !hasAll ? (game.free_video ? '✓ This game is free to watch with your account.' : '✓ You have a pass for this game.') : monthAll ? '✓ Your monthly pass lets you watch every game.' : '✓ Your season pass lets you watch every game this season.' %> <a href="<%= _back %>">Watch →</a></div>
+  <% } %>
+
+  <% if (!_cards.length && !_gamePrice) { %>
+  <div class="card empty">Video passes aren't on sale right now.</div>
+  <% } else { %>
+  <div class="pass-grid">
+    <% if (_gamePrice) { %>
+    <div class="card pass-card">
+      <h2>Game pass</h2>
+      <div class="pass-price"><%= _gamePrice %></div>
+      <ul class="pass-perks"><% for (const t of _perks.game) { %><li><%= t %></li><% } %></ul>
+      <div class="pass-act"><a class="btn btn-block" href="/watch">Choose a game</a><span class="small muted">Buy it on the game's page.</span></div>
+    </div>
+    <% } %>
+    <% for (const o of _cards) { %>
+    <div class="card pass-card<%= o.kind === 'season' ? ' pass-best' : '' %>">
+      <h2><%= o.kind === 'game' ? 'This game' : o.kind === 'month' ? 'Monthly pass' : 'Season pass' %></h2>
+      <div class="pass-price"><%= o.price.replace(/ a month$/, '') %><% if (o.per) { %><small>/month</small><% } %></div>
+      <% if (o.kind === 'season') { %><div class="small muted"><%= season.name %> season</div><% } %>
+      <ul class="pass-perks"><% for (const t of _perks[o.kind]) { %><li><%= t %></li><% } %></ul>
+      <div class="pass-act">
+        <% if (staff || hasAll || (o.kind === 'game' && canGame)) { %>
+          <span class="btn btn-block" aria-disabled="true">Not needed</span>
+        <% } else if (!user) { %>
+          <a class="btn btn-primary btn-block" href="<%= _login %>">Sign in to buy</a>
+        <% } else { %>
+          <form method="post" action="/passes/buy"><input type="hidden" name="kind" value="<%= o.kind %>"><% if (game) { %><input type="hidden" name="game" value="<%= game.id %>"><% } %><input type="hidden" name="back" value="<%= _back %>"><button class="btn btn-primary btn-block">Buy · <%= o.price %></button></form>
+        <% } %>
+      </div>
+    </div>
+    <% } %>
+  </div>
+  <% if (!user) { %><p class="pass-signin">New here? <a href="<%= _signup %>"><b>Create a free account</b></a>, then choose your pass.</p><% } %>
+  <% } %>
+
+  <% if (mine.length) { %>
+  <div class="card" style="margin-top:24px"><div class="card-h"><h2>My passes</h2><a class="more" href="/account#passes">My account →</a></div>
+    <ul class="pass-list"><% for (const p of mine) { %><li><b><%= p.label %></b><span class="small muted"><%= p.d.state %></span></li><% } %></ul>
+  </div>
+  <% } %>
+
+  <div class="pass-fine small muted">
+    <p>Prices in <%= currency %>. Payments are handled by Stripe: this site never sees your card. A monthly pass renews each month until you cancel it on your account page; you keep watching until the end of the month you paid for.</p>
+    <p>Some games are free to watch with an account: they're marked “Free game”.<% if (s.contact_email) { %> Questions about a pass? Write to <a href="mailto:<%= s.contact_email %>"><%= s.contact_email %></a>.<% } %></p>
+  </div>
+<% } %>
+</div></main>
+<%- include('../partials/foot') %>

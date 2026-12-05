@@ -264,8 +264,8 @@ test('who can watch: everyone, or fans with a free account; league staff always'
   assert.match(watchOf(await page(`/games/${fin.id}`, scorer)), /<video src=/);
   assert.match(watchOf(await page(`/games/${fin.id}`, admin)), /<video src=/);
 
-  // only those two choices, and only the office's to make
-  r = await form('/admin/video/access', { video_access: 'paid' }, { cookie: admin });
+  // only the choices there are (a pass is in passes.test.js), and only the office's to make
+  r = await form('/admin/video/access', { video_access: 'vip' }, { cookie: admin });
   assert.match(flashOf(r), /^Choose who can watch$/);
   r = await form('/admin/video/access', { video_access: 'free' }, { cookie: scorer });
   assert.equal(r.status, 403);

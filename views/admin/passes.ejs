@@ -1,0 +1,121 @@
+<%- include('_head') %>
+<%
+  const _when = ms => ms ? fmt.fmtDate(fmt.localParts(ms, s.timezone).date, 'medium') : '';
+  const _dollars = c => c ? (c / 100).toFixed(2) : '';
+  const _cur = prices.currency.toUpperCase();
+  const _keep = `<input type="hidden" name="q" value="${q.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))}"><input type="hidden" name="show" value="${show}">`;
+%>
+<div class="stat-tiles">
+  <div class="tile"><b><%= sales.month.n %></b><span>Monthly passes<% if (sales.month.amount) { %> · <%= money(sales.month.amount, prices.currency) %> a month<% } %></span></div>
+  <div class="tile"><b><%= sales.season.n %></b><span>Season passes<%= sales.season_name ? ' · ' + sales.season_name : '' %><% if (sales.season.amount) { %> · <%= money(sales.season.amount, prices.currency) %><% } %></span></div>
+  <div class="tile"><b><%= sales.game.n %></b><span>Game passes, last 30 days<% if (sales.game.amount) { %> · <%= money(sales.game.amount, prices.currency) %><% } %></span></div>
+  <div class="tile"><b><%= sales.refunded.n %></b><span>Refunded, last 30 days</span></div>
+</div>
+
+<% if (access !== 'paid') { %><div class="alert" style="background:#eff6ff;color:#1e3a8a;border:1px solid #bfdbfe">Game video is <%= access === 'free' ? 'free for everyone' : 'free with an account' %> now, so fans don't need a pass. Choose <b>Fans with a video pass</b> under Who can watch to sell passes.</div><% } %>
+
+<div class="layout" style="grid-template-columns:minmax(0,1fr) 340px">
+  <div class="stack">
+    <div class="card"><div class="card-h"><h2>Payments</h2>
+      <% if (ps.configured && !ps.keyProblem) { %><span class="badge <%= ps.mode === 'live' ? 'badge-final' : 'badge-ppd' %>">✓ Stripe<%= ps.mode === 'test' ? ' · test mode' : ' · live' %></span>
+      <% } else if (ps.demo) { %><span class="badge badge-ppd">Demo checkout</span>
+      <% } else { %><span class="badge badge-ppd">Not set up</span><% } %>
+    </div><div class="card-b">
+      <% if (!ps.configured) { %>
+        <p>Fans pay on <b>Stripe</b>'s secure checkout page with a card, Apple Pay or Google Pay; the money goes to the league's bank account. This site never sees a card. <% if (ps.demo) { %>Until it's set up, this demo site sells passes through a <b>demo checkout</b>: no card is asked for and nothing is charged.<% } else { %>Until it's set up, fans can't buy passes.<% } %></p>
+        <p><b>To sell passes:</b></p>
+        <ol class="steps">
+          <li>Create a Stripe account at stripe.com (or sign in) and finish activating it, so payouts can reach the league's bank account. Stripe charges a fee on each payment.</li>
+          <li>In Stripe's Dashboard, open <b>Developers → API keys</b> and copy the <b>Secret key</b> (sk_live_…). To try everything first, switch on <b>Test mode</b> and copy that secret key (sk_test_…): nothing is charged, and Stripe's test card 4242 4242 4242 4242 works.</li>
+          <li>On Railway, open the site's <b>Variables</b> and add <code>STRIPE_SECRET_KEY</code> with that key. The site restarts.</li>
+          <li>Come back to this page and press <b>Connect</b>: the site asks Stripe to tell it when payments go through, and sets up the page where fans see their receipts and cancel.</li>
+          <li>Set the prices below, then choose <b>Fans with a video pass</b> under Who can watch.</li>
+        </ol>
+      <% } else { %>
+        <% if (ps.keyProblem) { %><div class="alert alert-err"><%= ps.keyProblem %></div><% } %>
+        <% if (ps.checked && ps.checked.ok === false) { %><div class="alert alert-err">Last try: <%= ps.checked.error %></div><% } %>
+        <% if (!ps.checked || !ps.checked.ok) { %><p>The site has the Stripe key. <b>Connect</b> to finish: the site checks the key, asks Stripe to tell it when payments go through, and sets up the page where fans see their receipts and cancel.</p><% } %>
+        <dl class="acct-meta">
+          <dt>Mode</dt><dd><%= ps.mode === 'live' ? 'Live: real payments' : "Test: only Stripe's test cards work, nothing is charged" %></dd>
+          <dt>Payment notices</dt><dd><% if (ps.hook) { %>✓ Sent to <span style="overflow-wrap:anywhere"><%= ps.hook.url %></span><% } else if (ps.envSecret) { %>✓ Set up by hand (STRIPE_WEBHOOK_SECRET)<% } else if (ps.checked && ps.checked.hookError) { %><span style="color:#b91c1c">Not set: <%= ps.checked.hookError %>.</span> Passes still start when fans come back from checkout, and monthly passes are checked at each renewal.<% } else { %>Not yet<% } %></dd>
+          <dt>Billing page</dt><dd><% if (ps.checked && ps.checked.ok && !ps.checked.portalError) { %>✓ Fans see their receipts, change their card and cancel there<% } else if (ps.checked && ps.checked.portalError) { %><span style="color:#b91c1c"><%= ps.checked.portalError %></span><% } else { %>Not yet<% } %></dd>
+          <dt>Last connected</dt><dd><%= ps.checked && ps.checked.ok ? fmt.relTime(new Date(ps.checked.at).toISOString()) : 'never' %></dd>
+        </dl>
+        <% if (ps.hook && ps.hook.url && !ps.hook.url.startsWith(origin)) { %><p class="small" style="color:#b91c1c">Payment notices go to <%= ps.hook.url %>, but this site is now at <%= origin %>: press Connect again.</p><% } %>
+        <% if (!/^https:/.test(origin)) { %><p class="small muted">Payment notices need the site's public https address: set the Site URL under Settings.</p><% } %>
+        <form method="post" action="/admin/passes/connect" class="form-actions"><button class="btn btn-primary"><%= ps.checked && ps.checked.ok ? 'Connect again' : 'Connect' %></button></form>
+      <% } %>
+    </div></div>
+
+    <div class="card" id="list"><div class="card-h"><h2>Passes</h2>
+      <span class="small muted"><%= rows.length === 200 ? 'The latest 200' : rows.length + ' shown' %></span></div>
+      <div class="card-b" style="padding-bottom:0">
+        <form class="page-tools" method="get" action="/admin/passes" style="margin:0;flex-wrap:wrap">
+          <% for (const [v, l] of [['active', 'In use'], ['all', 'All'], ['refunded', 'Refunded'], ['ended', 'Ended']]) { %><a class="chip<%= show === v ? ' on' : '' %>" href="/admin/passes?show=<%= v %><%= q ? '&q=' + encodeURIComponent(q) : '' %>#list"><%= l %></a><% } %>
+          <input type="hidden" name="show" value="<%= show %>">
+          <input class="input" type="search" name="q" value="<%= q %>" placeholder="Email, name or game" aria-label="Find a pass by email, name or game" style="flex:1 1 150px;min-width:0;max-width:240px">
+          <button class="btn btn-sm">Search</button>
+        </form>
+      </div>
+      <div class="tbl-wrap"><table class="tbl admin-tbl">
+        <thead><tr><th>Fan</th><th>Pass</th><th>Paid</th><th></th></tr></thead>
+        <tbody>
+        <% for (const p of rows) { %>
+          <tr>
+            <td><% if (p.email) { %><b style="overflow-wrap:anywhere"><%= p.email %></b><% if (p.name) { %><div class="small muted"><%= p.name %></div><% } %><% } else { %><span class="muted">Deleted account</span><% } %></td>
+            <td><%= p.label %><div class="small <%= p.status === 'past_due' || p.status === 'failed' ? '' : 'muted' %>"<%- p.status === 'past_due' || p.status === 'failed' ? ' style="color:#b91c1c"' : '' %>><%= p.d.state %><% if (p.note) { %> · <%= p.note %><% } %></div></td>
+            <td class="nowrap small"><% if (p.source === 'stripe') { %><b><%= money(p.amount, p.currency) %></b><%= p.kind === 'month' ? ' a month' : '' %><% } else if (p.source === 'demo') { %>Demo<% } else { %>Free (office)<% } %><div class="muted"><%= _when(p.created_at) %></div></td>
+            <td><div class="fan-actions">
+              <% if (p.source === 'stripe' && p.kind !== 'month' && p.status !== 'refunded' && p.payment_id) { %><form method="post" action="/admin/passes/<%= p.id %>/refund"><%- _keep %><button class="btn btn-sm" data-confirm="Refund <%= money(p.amount, p.currency) %> to <%= p.email || 'this fan' %>? Their pass ends now.">Refund</button></form><% } %>
+              <% if (p.source === 'stripe' && p.kind === 'month' && ['active', 'past_due', 'pending'].includes(p.status)) { %><form method="post" action="/admin/passes/<%= p.id %>/cancel"><%- _keep %><button class="btn btn-sm" data-confirm="Cancel this monthly pass now? It ends at once and isn't charged again.">Cancel</button></form><% } %>
+              <% if (p.source !== 'stripe' && ['active', 'past_due', 'pending'].includes(p.status)) { %><form method="post" action="/admin/passes/<%= p.id %>/end"><%- _keep %><button class="btn btn-sm" data-confirm="End this pass now?">End</button></form><% } %>
+            </div></td>
+          </tr>
+        <% } %>
+        <% if (!rows.length) { %><tr><td colspan="4" class="muted" style="text-align:center;padding:28px"><%= q ? 'No passes match.' : show === 'active' ? 'No passes in use.' : 'No passes yet.' %></td></tr><% } %>
+        </tbody>
+      </table></div>
+      <div class="legend">Amounts are before Stripe's fees. Payouts, disputes and each monthly renewal are in Stripe's Dashboard.</div>
+    </div>
+  </div>
+
+  <aside class="stack">
+    <div class="card"><div class="card-h"><h3>Who can watch</h3></div><div class="card-b">
+      <form method="post" action="/admin/video/access" class="stack-form">
+        <input type="hidden" name="from" value="passes">
+        <label class="check top"><input type="radio" name="video_access" value="free" <%= access === 'free' ? 'checked' : '' %>> <span><b>Everyone</b></span></label>
+        <label class="check top"><input type="radio" name="video_access" value="account" <%= access === 'account' ? 'checked' : '' %>> <span><b>Fans with a free account</b></span></label>
+        <label class="check top"><input type="radio" name="video_access" value="paid" <%= access === 'paid' ? 'checked' : '' %>> <span><b>Fans with a video pass</b><br><span class="small muted">Games marked “Free to watch” (on the game's page in the office) only need an account.</span></span></label>
+        <div><button class="btn">Save</button></div>
+      </form>
+      <p class="small muted" style="margin-bottom:0">League staff can always watch.</p>
+    </div></div>
+
+    <div class="card" id="prices"><div class="card-h"><h3>Prices</h3></div><div class="card-b">
+      <form method="post" action="/admin/passes/prices" class="stack-form">
+        <label class="field"><span>Game pass</span><input class="input" type="text" inputmode="decimal" name="game" value="<%= _dollars(prices.game) %>" placeholder="Not sold"><small>One game, live and its replay.</small></label>
+        <label class="field"><span>Monthly pass</span><input class="input" type="text" inputmode="decimal" name="month" value="<%= _dollars(prices.month) %>" placeholder="Not sold"><small>Every game, charged each month until the fan cancels.</small></label>
+        <label class="field"><span>Season pass</span><input class="input" type="text" inputmode="decimal" name="season" value="<%= _dollars(prices.season) %>" placeholder="Not sold"><small>Every game of the <%= season ? season.name : 'current' %> season, playoffs included.</small></label>
+        <label class="field"><span>Currency</span><select name="currency"><% for (const c of CURRENCIES) { %><option value="<%= c %>" <%= c === prices.currency ? 'selected' : '' %>><%= c.toUpperCase() %></option><% } %></select></label>
+        <div><button class="btn btn-primary">Save prices</button></div>
+      </form>
+      <p class="small muted" style="margin-bottom:0">Empty: that pass isn't sold. New prices apply to passes bought from then on; monthly passes keep the price they started with.</p>
+    </div></div>
+
+    <details class="card" id="give">
+      <summary class="card-h" style="cursor:pointer"><h3>Give a pass</h3></summary>
+      <div class="card-b">
+        <p class="small muted" style="margin-top:0">For a sponsor, a player's family, or to make up for a game that didn't stream. Nothing is charged.</p>
+        <form method="post" action="/admin/passes/give" class="stack-form">
+          <label class="field"><span>Fan's email</span><input class="input" type="email" name="email" required placeholder="The email of their account"></label>
+          <label class="field"><span>Pass</span><select name="kind"><option value="game">One game</option><option value="month">Every game, for some days</option><option value="season">The <%= season ? season.name : 'current' %> season</option></select></label>
+          <label class="field"><span>Game <span class="hint">(a game pass)</span></span><select name="game"><option value="">Choose…</option><% for (const g of games) { %><option value="<%= g.id %>"><%= fmt.fmtDate(g.date, 'medium') %> · <%= g.away.abbr %> at <%= g.home.abbr %></option><% } %></select></label>
+          <label class="field"><span>Days <span class="hint">(every game)</span></span><input class="input" type="number" name="days" min="1" max="366" value="30"></label>
+          <label class="field"><span>Note <span class="hint">(optional, office only)</span></span><input class="input" type="text" name="note" maxlength="200" placeholder="e.g. Sponsor: Main Street Pizza"></label>
+          <div><button class="btn">Give pass</button></div>
+        </form>
+      </div>
+    </details>
+  </aside>
+</div>
+<%- include('_foot') %>

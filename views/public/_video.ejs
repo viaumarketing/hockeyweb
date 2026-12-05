@@ -8,6 +8,7 @@
   const _login = '/login?next=' + encodeURIComponent(_here + '#watch'), _signup = '/signup?next=' + encodeURIComponent(_here + '#watch');
   const _drop = (g.time ? fmt.fmtTime(g.time) : '');
   const _title = vA && vH ? `${vA.city} ${vA.name} at ${vH.city} ${vH.name}` : 'Game video';
+  const _passes = '/passes?game=' + g.id, _offer = V.offer || [];
 %>
 <section class="watch is-<%= V.state %>" id="watch" aria-label="Game video" data-video="<%= g.id %>" data-video-url="<%= L %>/games/<%= g.id %>/video" data-video-key="<%= V.key %>" data-video-status="<%= g.status %>"<%= V.state === 'none' ? ' hidden' : '' %>>
 <% if (V.state === 'upcoming' || V.state === 'saving') { %>
@@ -15,9 +16,12 @@
     <span class="watch-ic" aria-hidden="true"><%= V.state === 'saving' ? '🎬' : '📺' %></span>
     <span class="watch-strip-t">
       <% if (V.state === 'saving') { %><b>The replay is being saved</b><span>It will play here shortly after the final horn.</span>
-      <% } else { %><b>Streamed live on this page</b><span><%= fmt.fmtDate(g.date, 'long') %><%= _drop ? ' · puck drop ' + _drop : '' %><%= V.allowed ? '' : ' · free with an account' %></span><% } %>
+      <% } else { %><b>Streamed live on this page</b><span><%= fmt.fmtDate(g.date, 'long') %><%= _drop ? ' · puck drop ' + _drop : '' %><%= V.allowed ? '' : V.needs === 'pass' ? ' · with a video pass' : V.free ? ' · free to watch with an account' : ' · free with an account' %></span><% } %>
     </span>
-    <% if (V.state === 'upcoming' && !V.allowed) { %><a class="btn btn-sm btn-primary" href="<%= _login %>">Sign in</a><% } %>
+    <% if (V.state === 'upcoming' && !V.allowed) { %>
+      <% if (V.needs !== 'pass') { %><a class="btn btn-sm btn-primary" href="<%= _login %>">Sign in</a>
+      <% } else if (_offer.length) { %><a class="btn btn-sm btn-primary" href="<%= _passes %>">Get a pass</a><% } %>
+    <% } %>
   </div></div>
 <% } else if (V.state !== 'none') { %>
   <div class="container">
@@ -29,9 +33,22 @@
       <% } else { %>
         <div class="watch-cover" style="--ch:<%= _ch %>;--ca:<%= _ca %>">
           <div class="watch-logos" aria-hidden="true"><img src="<%= teamLogo(vA) %>" alt=""><span>@</span><img src="<%= teamLogo(vH) %>" alt=""></div>
-          <% if (!V.allowed) { %>
+          <% if (!V.allowed && V.needs === 'pass') { %>
+            <b><%= V.state === 'replay' ? 'Watch the replay with a pass' : 'Watch live with a pass' %></b>
+            <% if (!_offer.length) { %><span>Video passes aren't on sale right now.</span>
+            <% } else if (V.signedIn) { %>
+            <span class="watch-cta watch-buy">
+              <% for (const o of _offer) { %><form method="post" action="/passes/buy"><input type="hidden" name="kind" value="<%= o.kind %>"><input type="hidden" name="game" value="<%= g.id %>"><input type="hidden" name="back" value="<%= _here %>#watch"><button class="btn <%= o.kind === 'game' ? 'btn-primary' : 'btn-ghost' %>"><%= o.name %><small><%= o.price %></small></button></form><% } %>
+            </span>
+            <span class="small"><a href="<%= _passes %>">About video passes</a></span>
+            <% } else { %>
+            <span><%= _offer.map(o => o.name.replace(/^The /, '') + ' ' + o.price).join(' · ') %></span>
+            <span class="watch-cta"><a class="btn btn-primary" href="<%= _login %>">Sign in</a><a class="btn btn-ghost" href="<%= _signup %>">Create an account</a></span>
+            <span class="small">Sign in or create a free account, then choose a pass.</span>
+            <% } %>
+          <% } else if (!V.allowed) { %>
             <b><%= V.state === 'replay' ? 'Sign in to watch the replay' : 'Sign in to watch live' %></b>
-            <span>Watching is free with an account.</span>
+            <span><%= V.free ? 'This game is free to watch with an account.' : 'Watching is free with an account.' %></span>
             <span class="watch-cta"><a class="btn btn-primary" href="<%= _login %>">Sign in</a><a class="btn btn-ghost" href="<%= _signup %>">Create a free account</a></span>
           <% } else if (V.state === 'waiting') { %>
             <b>Waiting for the video</b>
@@ -51,6 +68,7 @@
         <% for (const p of V.parts) { %><a href="<%= _here %>?part=<%= p.id %>#watch"<% if (p.active) { %> aria-current="true"<% } %>>Part <%= p.n %><%= p.duration ? ' · ' + fmt.runtime(p.duration) : '' %></a><% } %>
       </nav>
       <% } else if (V.parts && V.parts[0] && V.parts[0].duration) { %><span class="watch-len"><%= fmt.runtime(V.parts[0].duration) %></span><% } %>
+      <% if (V.free) { %><span class="watch-tag watch-free">Free game</span><% } %>
       <% if (V.sample) { %><span class="watch-tag" title="A demo camera: a real one shows the game">Sample video</span><% } %>
       <% if (V.camera) { %><span class="watch-cam">📷 <%= V.camera.name %></span><% } %>
     </div>

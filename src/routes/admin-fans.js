@@ -51,8 +51,14 @@ router.post('/fans/:id/verify', (req, res) => {
   acct.markVerified(u.id);
   back(res, backTo(req), `${u.email} is marked as confirmed.`);
 });
-router.post('/fans/:id/delete', (req, res) => {
+router.post('/fans/:id/delete', async (req, res) => {
   const u = fan(req.params.id);
+  // their monthly pass stops first, so they aren't charged again for an account that's gone
+  try {
+    await require('../lib/passes').endSubscriptions(u.id);
+  } catch (e) {
+    return back(res, backTo(req), `The account for ${u.email} wasn't deleted: its monthly pass couldn't be stopped at Stripe (${e.message}). Try again in a few minutes.`, true);
+  }
   run('DELETE FROM users WHERE id = ?', u.id);
   back(res, backTo(req), `The account for ${u.email} was deleted.`);
 });

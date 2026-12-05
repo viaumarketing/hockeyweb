@@ -11,6 +11,7 @@
     <% } else if (kind === 'upcoming') { %><span class="vbadge"><%= fmt.fmtTime(_g.time) %></span>
     <% } else if (x.duration) { %><span class="vbadge"><%= fmt.runtime(x.duration) %><%= x.parts > 1 ? ' · ' + x.parts + ' parts' : '' %></span>
     <% } else if (x.sample) { %><span class="vbadge">Sample</span><% } %>
+    <% if (locals.access === 'paid' && _g.free_video) { %><span class="vbadge free">Free game</span><% } %>
     <span class="vplay" aria-hidden="true">▶</span>
   </span>
   <span class="vmeta">

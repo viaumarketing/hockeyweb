@@ -9,6 +9,7 @@ const { buildCalendar } = require('../lib/ics');
 const csv = require('../lib/csv');
 const { getSettings } = require('../lib/settings');
 const video = require('../lib/video');
+const passes = require('../lib/passes');
 
 const router = express.Router();
 
@@ -442,10 +443,13 @@ router.get('/watch', (req, res) => {
   const team = teamId ? st.teamsMap().map.get(teamId) || null : null;
   const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1);
   const w = video.watchPage({ teamId: team ? team.id : null, page });
+  if (req.user) res.set('Cache-Control', 'private, no-store');   // what it offers depends on the fan's passes
   res.render('public/watch', {
     title: team ? `Watch the ${team.city} ${team.name}` : 'Watch',
     description: `Watch ${getSettings().league_name} games live, and the replays of every game.`,
     w, team, access: video.access(), canWatch: video.canWatch(req.user),
+    passOffer: passes.offer(null), gamePass: passes.onSale() && !!passes.prices().game,
+    freeGames: [...w.liveNow, ...w.upcoming].some(x => x.g.free_video) || w.replays.some(x => x.g.free_video),
   });
 });
 

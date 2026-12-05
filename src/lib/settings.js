@@ -31,7 +31,11 @@ const DEFAULTS = {
   base_domain: '',
   ap_game_limit: '0',
   review_pim: '20',
-  video_access: 'free',                     // who can watch game video: free (everyone) | account (signed in)
+  video_access: 'free',                     // who can watch game video: free (everyone) | account (signed in) | paid (a pass)
+  pass_game: '499',                         // pass prices in cents; empty: not sold
+  pass_month: '1499',
+  pass_season: '7999',
+  pass_currency: 'cad',
 };
 
 const NUMERIC = ['period_minutes', 'ot_minutes', 'playoff_ot_minutes'];

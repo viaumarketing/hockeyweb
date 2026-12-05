@@ -1,0 +1,24 @@
+<%- include('../partials/head') %>
+<main id="main" class="page"><div class="container">
+  <div class="acct-wrap">
+    <div class="card acct-card pass-demo">
+      <span class="badge badge-ppd">Demo checkout</span>
+      <h1>Checkout</h1>
+      <% if (teams) { %><div class="pass-demo-logos" aria-hidden="true"><img src="<%= teamLogo(teams.away) %>" alt=""><span>@</span><img src="<%= teamLogo(teams.home) %>" alt=""></div><% } %>
+      <dl class="pass-demo-item">
+        <dt><%= label %></dt>
+        <dd><%= w.kind === 'game' ? 'This game, live and its replay' : w.kind === 'month' ? 'Every game, live and replays. Renews monthly.' : 'Every game of the ' + w.season.name + ' season, playoffs included' %></dd>
+        <dt class="pass-demo-total">Total</dt><dd class="pass-demo-total"><b><%= price %></b></dd>
+      </dl>
+      <p class="small muted">This is the demo site, so no card is asked for and nothing is charged. On a real league site, fans pay on Stripe's secure checkout page.</p>
+      <form method="post" action="/passes/demo">
+        <input type="hidden" name="kind" value="<%= w.kind %>">
+        <% if (w.game) { %><input type="hidden" name="game" value="<%= w.game.id %>"><% } %>
+        <input type="hidden" name="back" value="<%= w.backTo %>">
+        <button class="btn btn-primary btn-block">Pay <%= price %> (demo)</button>
+      </form>
+    </div>
+    <p class="acct-alt"><a href="<%= w.backTo %>">← Cancel</a></p>
+  </div>
+</div></main>
+<%- include('../partials/foot') %>

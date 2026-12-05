@@ -3,12 +3,14 @@
 // passwords, and the account page (name, email, password, followed teams, deleting the account).
 // Signing in and out is in routes/auth.js.
 const express = require('express');
-const { get, run, update } = require('../db');
+const { get, all, run, update } = require('../db');
 const auth = require('../lib/auth');
 const acct = require('../lib/accounts');
 const st = require('../lib/stats');
 const { back, str } = require('./admin-util');
 const { safeNext } = require('./auth');
+const passes = require('../lib/passes');
+const video = require('../lib/video');
 
 const router = express.Router();
 
@@ -118,7 +120,16 @@ router.get('/account', (req, res) => {
     const next = gs.find(g => g.status === 'scheduled' && g.date >= today);
     return { team: t, games: [last, ...gs.filter(g => g.status === 'live'), next].filter(Boolean) };
   });
-  res.render('public/account', { title: 'My account', me, teams, following, mine });
+  // video passes: the ones in use, and the last few that ended
+  const now = Date.now();
+  const myPasses = all('SELECT * FROM passes WHERE user_id = ? ORDER BY id DESC LIMIT 30', me.id).map(p => ({ ...p, d: passes.describe(p, now) }))
+    .filter((p, i) => p.d.live || p.status === 'pending' || p.status === 'past_due' || i < 5);
+  const paid = video.access() === 'paid';
+  res.render('public/account', {
+    title: 'My account', me, teams, following, mine, myPasses, passesOn: paid,
+    billing: passes.configured() && String(get('SELECT stripe_customer FROM users WHERE id = ?', me.id).stripe_customer || '').startsWith(passes.mode() + ':'),
+    needPass: paid && !auth.isStaff(me) && !passes.coversAll(passes.entitlements(me.id)) && passes.onSale(),
+  });
 });
 
 router.post('/account/verify/resend', (req, res) => {
@@ -180,6 +191,13 @@ router.post('/account/delete', async (req, res) => {
   if (auth.isStaff(u)) return back(res, '/account', 'League staff accounts are removed by the league office.', true);
   const wrong = await confirmPassword(req, u);
   if (wrong) return back(res, '/account', `Your account wasn't deleted. ${wrong}`, true);
+  // a monthly pass stops first, so the fan isn't charged again for an account that's gone
+  try {
+    await passes.endSubscriptions(u.id);
+  } catch (e) {
+    console.error('[account] delete: monthly pass:', e.message);
+    return back(res, '/account', "Your account wasn't deleted: we couldn't stop your monthly pass at the payment service. Try again in a few minutes.", true);
+  }
   run('DELETE FROM users WHERE id = ?', u.id);
   auth.destroySession(req, res);
   back(res, '/', 'Your account was deleted.');

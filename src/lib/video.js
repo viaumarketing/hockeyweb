@@ -24,6 +24,7 @@ const { getSecret, setSecret } = require('./secrets');
 const { isStaff } = require('./auth');
 const fmt = require('./format');
 const live = require('./live');
+const passes = require('./passes');
 
 const MIN = 60e3, HOUR = 60 * MIN, DAY = 24 * HOUR;
 const SAMPLE = { src: '/static/video/sample.mp4', poster: '/static/video/sample.jpg' };
@@ -269,12 +270,19 @@ const cameraByInput = uid => get(`SELECT * FROM cameras WHERE provider = 'cloudf
 // ---------------------------------------------------------------------------
 // The video on a game page
 // ---------------------------------------------------------------------------
-const ACCESS = ['free', 'account'];
+const ACCESS = ['free', 'account', 'paid'];
 function access() { const v = getSettings().video_access; return ACCESS.includes(v) ? v : 'free'; }
-// league staff always; everyone when video is free; signed-in fans when it takes an account
-function canWatch(user) {
+// League staff always; everyone when video is free; signed-in fans when it takes an account; when
+// it takes a pass, fans with one for the game (or every game), and any signed-in fan for a game the
+// office made free. Without a game: can they watch every game this season.
+function canWatch(user, g) {
   if (isStaff(user)) return true;
-  return access() === 'free' || !!user;
+  const a = access();
+  if (a === 'free') return true;
+  if (!user) return false;
+  if (a === 'account') return true;
+  const ent = passes.entitlements(user.id);
+  return g ? !!g.free_video || passes.covers(ent, g) : passes.coversAll(ent);
 }
 
 const playableVideo = v => v.provider === 'demo' || (v.provider === 'cloudflare' && playable());
@@ -316,7 +324,7 @@ function panel(g, user, { part } = {}) {
   const st = stateOf(g);
   if (!st) return { state: 'none', key: 'none' };
   const { state, cam, ready } = st;
-  const allowed = canWatch(user);
+  const allowed = canWatch(user, g), a = access();
   let player = null, cur = null, sample = false;
   if (state === 'live' || state === 'pregame') {
     sample = cam.provider === 'demo';
@@ -329,8 +337,11 @@ function panel(g, user, { part } = {}) {
   if (player && !player.src) player = null;   // couldn't sign a link: the office's setup page says why
   const parts = ready.map((v, i) => ({ id: v.id, n: i + 1, duration: v.duration, active: cur ? v.id === cur.id : false }));
   const shown = cur ? camera(cur.camera_id) : cam;   // a replay: the camera that recorded it
+  // not allowed: what it takes (an account, or a pass: the passes on sale for this game)
+  const needs = allowed ? null : a === 'paid' && !g.free_video ? 'pass' : 'account';
   return {
     state, allowed, player, sample, parts, camera: shown ? { id: shown.id, name: shown.name } : null,
+    needs, offer: needs === 'pass' ? passes.offer(g) : [], signedIn: !!user, free: a === 'paid' && !!g.free_video,
     key: [state, allowed ? 'y' : 'n', player ? player.kind : '-', cur ? cur.id : '', cam ? cam.id : ''].join(':'),
   };
 }

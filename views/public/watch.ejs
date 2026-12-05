@@ -5,7 +5,9 @@
   <div class="sub">Every game live on its game page, and the replay afterwards.</div>
 </div></section>
 <main id="main" class="page"><div class="container">
-  <% if (!canWatch) { %><div class="notice" style="margin-bottom:22px">Watching is free with an account. <a href="/login?next=<%= encodeURIComponent('/watch') %>"><b>Sign in</b></a> or <a href="/signup?next=<%= encodeURIComponent('/watch') %>"><b>create a free account</b></a>.</div><% } %>
+  <% if (!canWatch && access === 'paid') { %>
+  <div class="notice watch-pass"><span><b>Watch every game with a video pass.</b><% if (passOffer.length) { %> <%= passOffer.map(o => (o.kind === 'month' ? 'Monthly: ' : 'Season: ') + o.price).join(' · ') %>. Or get a pass for one game on its page.<% } else { %> Passes aren't on sale right now.<% } %><%= freeGames ? ' Games marked “Free game” only need a free account.' : '' %></span><% if (passOffer.length || gamePass) { %><a class="btn btn-primary btn-sm" href="/passes">See passes</a><% } %></div>
+  <% } else if (!canWatch) { %><div class="notice" style="margin-bottom:22px">Watching is free with an account. <a href="/login?next=<%= encodeURIComponent('/watch') %>"><b>Sign in</b></a> or <a href="/signup?next=<%= encodeURIComponent('/watch') %>"><b>create a free account</b></a>.</div><% } %>
 
   <% if (w.liveNow.length) { %>
   <div class="section-title"><h2><span class="live-dot" style="margin-right:2px"></span> On now</h2></div>

@@ -22,6 +22,35 @@
         <% } %>
       </div>
       <% } %>
+      <% if (myPasses.length || needPass) { %>
+      <div class="card" id="passes">
+        <div class="card-h"><h2>Video passes</h2><% if (passesOn) { %><a class="more" href="/passes">All passes →</a><% } %></div>
+        <% if (myPasses.length) { %>
+        <ul class="pass-list">
+          <% for (const p of myPasses) { %>
+          <li class="<%= p.d.live || p.status === 'pending' || p.status === 'past_due' ? '' : 'is-off' %>">
+            <span class="pass-what"><b><% if (p.kind === 'game' && p.game_id) { %><a href="/games/<%= p.game_id %>#watch"><%= p.label %></a><% } else { %><%= p.label %><% } %></b>
+              <span class="small<%= p.status === 'past_due' || p.status === 'failed' ? '' : ' muted' %>"<%- p.status === 'past_due' || p.status === 'failed' ? ' style="color:#b91c1c"' : '' %>><%= p.d.what %> · <%= p.d.state %><%= p.source === 'demo' ? ' · demo' : p.source === 'office' ? ' · from the league' : '' %></span></span>
+            <% if (p.kind === 'month' && p.source === 'stripe' && p.status === 'past_due') { %>
+            <span class="pass-do"><form method="post" action="/account/passes/<%= p.id %>/cancel" onsubmit="return confirm('Stop your monthly pass now? The payment that failed is not tried again.')"><button class="btn btn-sm">Stop the pass</button></form></span>
+            <% } else if (p.kind === 'month' && p.source === 'stripe' && p.status === 'active' && p.d.live) { %>
+            <span class="pass-do">
+              <% if (p.renews) { %><form method="post" action="/account/passes/<%= p.id %>/cancel" onsubmit="return confirm('Stop renewing your monthly pass? You can watch until the end of the month you paid for.')"><button class="btn btn-sm">Cancel renewal</button></form>
+              <% } else { %><form method="post" action="/account/passes/<%= p.id %>/resume"><button class="btn btn-sm">Keep renewing</button></form><% } %>
+            </span>
+            <% } %>
+          </li>
+          <% } %>
+        </ul>
+        <% } else { %><p class="card-b muted" style="margin:0">Game video needs a pass. Get one for a game, a month of every game, or the season.</p><% } %>
+        <% if (billing || needPass) { %>
+        <div class="card-b form-actions" style="border-top:1px solid var(--line-2);margin:0">
+          <% if (needPass) { %><a class="btn btn-primary btn-sm" href="/passes">Get a pass</a><% } %>
+          <% if (billing) { %><form method="post" action="/account/billing" class="inline-form"><button class="btn btn-sm">Receipts and card</button></form><% } %>
+        </div>
+        <% } %>
+      </div>
+      <% } %>
       <div class="card">
         <div class="card-h"><h2>Teams I follow</h2><span class="muted small"><%= following.size %> of <%= teams.length %></span></div>
         <div class="card-b">
@@ -70,7 +99,8 @@
       <details class="card danger">
         <summary>Delete my account</summary>
         <div class="card-b">
-          <p class="small">This removes your account and the teams you follow. It can't be undone.</p>
+          <% const _stops = myPasses.some(p => p.kind === 'month' && p.source === 'stripe' && p.renews && ['active', 'past_due'].includes(p.status)); %>
+          <p class="small">This removes your account and the teams you follow<%= _stops || myPasses.some(p => p.d.live) ? ', and ends your video passes' : '' %><%= _stops ? ' (your monthly pass is cancelled and not charged again)' : '' %>. It can't be undone.</p>
           <form method="post" action="/account/delete" class="stack-form" onsubmit="return confirm('Delete your account for good?')">
             <label class="field"><span>Current password</span><input type="password" name="current" required autocomplete="current-password"></label>
             <div><button class="btn btn-danger">Delete my account</button></div>

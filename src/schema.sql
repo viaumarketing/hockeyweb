@@ -280,6 +280,36 @@ CREATE INDEX IF NOT EXISTS videos_game ON videos(game_id);
 CREATE INDEX IF NOT EXISTS videos_camera ON videos(camera_id, started_at);
 CREATE INDEX IF NOT EXISTS videos_started ON videos(started_at);
 
+-- Video passes fans buy (from the payment service, Stripe) when game video needs a pass, or the
+-- office gives: one game, a month of every game (renews until cancelled), or a season.
+CREATE TABLE IF NOT EXISTS passes (
+  id              INTEGER PRIMARY KEY,
+  user_id         INTEGER REFERENCES users(id) ON DELETE SET NULL,   -- kept for the sales records when an account is deleted
+  kind            TEXT NOT NULL,                     -- game | month | season
+  game_id         INTEGER REFERENCES games(id) ON DELETE SET NULL,
+  season_id       INTEGER REFERENCES seasons(id) ON DELETE SET NULL,
+  status          TEXT NOT NULL,                     -- active | pending (payment on its way) | past_due (a renewal failed) | ended | refunded | failed
+  source          TEXT NOT NULL,                     -- stripe | demo | office
+  label           TEXT,                              -- what it was sold as: "Game pass: BRK at STB, Dec 5"
+  amount          INTEGER NOT NULL DEFAULT 0,        -- cents paid (a month pass: each month)
+  currency        TEXT,
+  starts_at       INTEGER NOT NULL,
+  ends_at         INTEGER,                           -- a month pass: the end of the month paid for
+  renews          INTEGER NOT NULL DEFAULT 0,        -- a month pass that renews at ends_at
+  checkout_id     TEXT UNIQUE,                       -- the payment service's checkout
+  payment_id      TEXT,                              -- its payment (refunds)
+  subscription_id TEXT,                              -- a month pass: its subscription
+  note            TEXT,
+  created_by      INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  checked_at      INTEGER,
+  created_at      INTEGER NOT NULL,
+  updated_at      INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS passes_user ON passes(user_id, status);
+CREATE INDEX IF NOT EXISTS passes_sub ON passes(subscription_id);
+CREATE INDEX IF NOT EXISTS passes_payment ON passes(payment_id);
+CREATE INDEX IF NOT EXISTS passes_created ON passes(created_at);
+
 -- Keys the site keeps for outside services (the video signing key, webhook secrets). Never shown on a page.
 CREATE TABLE IF NOT EXISTS secrets (
   key         TEXT PRIMARY KEY,

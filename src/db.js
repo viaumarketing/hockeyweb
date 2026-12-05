@@ -40,6 +40,8 @@ if (addColumn('users', 'email_verified', 'INTEGER NOT NULL DEFAULT 0')) db.exec(
 addColumn('users', 'last_login_at', 'INTEGER');
 addColumn('teams', 'camera_id', 'INTEGER REFERENCES cameras(id) ON DELETE SET NULL');   // the camera at the team's rink: it streams their home games
 addColumn('games', 'camera_id', 'INTEGER REFERENCES cameras(id) ON DELETE SET NULL');   // another camera for this game (a neutral rink)
+addColumn('games', 'free_video', 'INTEGER NOT NULL DEFAULT 0');   // free to watch with an account when video needs a pass
+addColumn('users', 'stripe_customer', 'TEXT');   // the fan at the payment service: "test:cus_..." or "live:cus_..."
 db.exec('CREATE INDEX IF NOT EXISTS games_series ON games(series_id)');
 
 // Links typed in the office show on the public sites, so they must be web addresses: "www.x.ca"

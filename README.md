@@ -14,10 +14,11 @@ HockeyWeb is a complete platform for running a hockey league:
 - **Schedule generator**: enter each team's home dates (the ice it has booked), set how many times teams meet (for example 2 home and 2 away against each division rival, 1 and 1 against the other division), and the generator picks an opponent for every home date. It can also build a schedule on league game nights.
 - **Admin panel**: manage seasons, divisions, teams, rosters (edit the whole roster at once, or import a spreadsheet with a preview), players, the schedule (with the generator and CSV import), results, news (drafts, scheduled stories and previews), sponsors, users and branding. Nightly backups can be downloaded.
 - **Fan accounts**: fans create a free account, follow their teams and see each one's latest result and next game. Fans and league staff sign in on the same page, and forgotten passwords are reset by email.
-- **Game video**: a camera at each rink streams its games live on the game page, and every game is kept as a replay. The Watch page lists what's on now, what's coming and every replay. Watching is free, for everyone or for fans with an account.
+- **Game video**: a camera at each rink streams its games live on the game page, and every game is kept as a replay. The Watch page lists what's on now, what's coming and every replay. Watching is free for everyone, free with an account, or paid with a video pass.
+- **Video passes**: fans buy a pass for one game, a monthly pass for every game (it renews until they cancel), or a season pass, on Stripe's checkout page. The office sets the prices, sees the sales, refunds, cancels and gives passes.
 - **Sharing**: embeddable widgets, a public JSON API and calendar (ICS) feeds.
 
-Everything is in one Node.js app with a single SQLite file. No external database is needed. Email is optional and goes through [Resend](https://resend.com) (see [Email](#email)); video goes through [Cloudflare Stream](https://developers.cloudflare.com/stream/) (see [Game video](#game-video)).
+Everything is in one Node.js app with a single SQLite file. No external database is needed. Email is optional and goes through [Resend](https://resend.com) (see [Email](#email)); video goes through [Cloudflare Stream](https://developers.cloudflare.com/stream/) (see [Game video](#game-video)), and payments for video passes through [Stripe](https://stripe.com) (see [Video passes](#video-passes)).
 
 ---
 
@@ -162,7 +163,7 @@ Every game can be streamed on its own page and kept as a replay. A camera at eac
 
 - **On the game page.** While the rink's camera is sending video, from up to two hours before puck drop, the game page plays it live. When the camera stops, Cloudflare saves the broadcast, and soon after it plays on the same page as the replay. If the camera dropped out and came back, the replay has parts. Before the game, the page says the game will be streamed there. Pages left open switch to the live video, or to the replay, by themselves.
 - **The Watch page** (`/watch`, in the menu once there is video) lists the games on now, the games of the next two weeks and every replay, for all teams or one.
-- **Who can watch** (League office → Cameras & Video): everyone, or fans with a free account. League staff can always watch.
+- **Who can watch** (League office → Cameras & Video): everyone, fans with a free account, or fans with a video pass (see [Video passes](#video-passes)). League staff can always watch.
 - **Cameras.** Each rink gets a camera (League office → Cameras & Video → *Add a camera*), and it streams the home games of the teams that play there. A game at another rink can use that rink's camera instead (the game's page in the office → *Camera*). A camera's page has the address and stream key for the encoder at the rink (OBS Studio, a phone app such as Larix Broadcaster, or a hardware encoder), a check of whether it's sending video now, and a button for a new stream key. Team managers find their rink's camera under **Rink Camera** in their menu: they see its stream key and can check it.
 - **Recordings** (League office → Recordings): every broadcast, the game it shows and whether it's ready. A recording goes to the camera's game that was on when it began, or the next one to start within three hours (the warm-up), or one that had just ended. The office can move a recording to another game, hide it, or delete it here and at Cloudflare.
 - **Demo.** The demo league has a demo camera at each rink. While one of its games is live, the game page plays a sample video, and each finished game gets a sample replay. On a demo camera's page, **Connect** turns it into a real one once Cloudflare Stream is set up.
@@ -175,6 +176,33 @@ Every game can be streamed on its own page and kept as a replay. A camera at eac
 4. In **League office → Cameras & Video**, press **Connect**. The site checks the token, makes a key to sign video links with, and asks Cloudflare to say when a replay is ready. Cameras added before then get their stream keys.
 
 Cloudflare sends its notices to the site's public https address: the **Site URL** in Settings, or the address Railway gives the site. Without them, the site still finds new replays by asking Cloudflare. While a game is near, the site asks every 30 seconds whether its camera is sending video.
+
+## Video passes
+
+When **Who can watch** is *Fans with a video pass*, fans buy a pass to watch:
+
+| Pass | What it plays | Paid |
+|---|---|---|
+| **Game pass** | One game, live and its replay | Once |
+| **Monthly pass** | Every game, live and replays | Each month, until the fan cancels |
+| **Season pass** | Every game of the current season, the playoffs included, and their replays | Once |
+
+- **Buying.** A game page's video shows the passes for that game and their prices. A signed-in fan picks one and pays on Stripe's own checkout page (card, Apple Pay, Google Pay); the site never sees the card. Back on the game page, the video plays. The **Passes** page (`/passes`) explains each pass, and the Watch page says what a pass costs. Visitors without an account are asked to sign in or create one first.
+- **Free games.** A game can be made free to watch with just an account (the game's page in the office → *Free to watch*), for a season opener, say. It's marked "Free game".
+- **The fan's account page** lists their passes and where each stands (active, renews or ends on a date, a payment on its way, a failed renewal). A monthly pass can be stopped there (it plays until the end of the month paid for) or resumed; one whose renewal failed is stopped at once, so the card isn't tried again. **Receipts and card** opens Stripe's billing page. Deleting the account stops a monthly pass first, so it isn't charged again.
+- **League office → Passes & Sales**: connecting Stripe, who can watch, the prices and currency, passes in use and what they brought in (before Stripe's fees), and every pass: find one by email, refund a game or season pass, cancel a monthly pass at once, end a pass the office gave, or **give a pass** (one game, every game for some days, or the season) to a sponsor or a fan whose stream dropped. New prices apply to passes bought from then on; monthly passes keep the price they started with.
+- **Renewals and refunds.** Stripe tells the site (a webhook) when a payment goes through, a month renews or ends, a renewal fails, or a payment is refunded in Stripe's Dashboard. A monthly pass whose renewal failed keeps playing for a day while Stripe tries the card again. The site also asks Stripe about monthly passes when their month ends, in case a notice didn't come.
+- **Demo.** Until Stripe is set up, the demo league sells passes through a demo checkout: no card is asked for and nothing is charged.
+
+### Setting up Stripe
+
+1. Create a Stripe account at stripe.com and activate it, so payouts reach the league's bank account. Stripe charges a fee on each payment.
+2. In Stripe's Dashboard, **Developers → API keys**: copy the **Secret key** (`sk_live_…`). To try everything first, switch on **Test mode** and use its secret key (`sk_test_…`): nothing is charged, and Stripe's test card `4242 4242 4242 4242` works.
+3. On Railway, add the variable `STRIPE_SECRET_KEY` with that key.
+4. In **League office → Passes & Sales**, press **Connect**. The site checks the key, asks Stripe to send its notices to `/hooks/stripe` at the site's public https address (the **Site URL** in Settings, or the address Railway gives the site), and sets up the billing page where fans see receipts, change their card and cancel. Press it again after changing the key or the site's address.
+5. Set the prices, then choose **Fans with a video pass** under *Who can watch*.
+
+Without notices (a site that isn't public yet), passes still start when fans come back from checkout. To make the notice address by hand in Stripe's Dashboard instead, add its signing secret as `STRIPE_WEBHOOK_SECRET`.
 
 ## League office
 
@@ -395,6 +423,8 @@ Any host that runs Node 22 works. With **Railway**:
 | `RESEND_API_KEY` | none | Sends email through Resend. Without it, emails wait in the office's outbox (see [Email](#email)) |
 | `MAIL_FROM` | none | The address emails come from, at a domain verified in Resend |
 | `CLOUDFLARE_ACCOUNT_ID` / `CLOUDFLARE_STREAM_TOKEN` | none | Game video through Cloudflare Stream (see [Game video](#game-video)). Without them, the demo cameras play a sample video and other cameras wait |
+| `STRIPE_SECRET_KEY` | none | Video passes paid through Stripe (see [Video passes](#video-passes)). Without it, the demo league sells passes through a demo checkout, and other leagues can't sell them |
+| `STRIPE_WEBHOOK_SECRET` | none | Only for a notice address made by hand in Stripe's Dashboard; **Connect** sets one up itself |
 
 ### Backups
 
@@ -420,6 +450,7 @@ To restore a copy, stop the service, put the copy in place of `DATA_DIR/league.d
 - Uploaded images are checked by their content, not their name, and served so that they can't run scripts.
 - Players' birthdates show only the year on the public site and in the API.
 - Video plays only through links the site signs, which expire after 8 hours, so a copied link stops working and the league decides who can watch. A camera's stream key is shown only to the league office and the managers of the teams that play at that rink. Notices from Cloudflare are accepted only with a valid, recent signature.
+- Fans pay on Stripe's own page, so card numbers never reach the site. A pass starts only when Stripe confirms the payment (the site asks Stripe itself, whatever the page or notice says), each checkout makes one pass at most, and Stripe's notices are accepted only with a valid signature less than five minutes old.
 
 ## Development
 
@@ -431,7 +462,7 @@ npm run dev
 npm test
 ```
 
-`npm run dev` restarts the server when its code changes, and reads page templates fresh on every request (`npm start` keeps them in memory). `npm test` runs the stats engine, schedule generator, lists, trades, draft, routes, permissions, security, speed, fan account and video tests. The video tests talk to a stand-in for Cloudflare Stream on the same machine (`CLOUDFLARE_API_BASE` points the site at it).
+`npm run dev` restarts the server when its code changes, and reads page templates fresh on every request (`npm start` keeps them in memory). `npm test` runs the stats engine, schedule generator, lists, trades, draft, routes, permissions, security, speed, fan account, video and video pass tests. The video tests talk to a stand-in for Cloudflare Stream on the same machine (`CLOUDFLARE_API_BASE` points the site at it), and the pass tests to a stand-in for Stripe (`STRIPE_API_BASE`).
 
 ```
 server.js              app setup, team-domain routing, error pages
@@ -447,6 +478,7 @@ src/lib/draft.js       draft order, picks, clock and board
 src/lib/accounts.js    fan accounts: sign-up, emailed links, followed teams
 src/lib/mail.js        email through Resend, or the office's outbox
 src/lib/video.js       game video: cameras, live video, replays, signed links (Cloudflare Stream or the demo)
+src/lib/passes.js      video passes: what each fan may watch, Stripe checkout, renewals, refunds, notices
 src/lib/secrets.js     keys the site keeps for itself, such as the one that signs video links
 src/routes/            public site, team sites, admin, API, widgets
 views/                 EJS templates

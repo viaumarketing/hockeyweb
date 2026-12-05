@@ -97,8 +97,9 @@
   <aside class="stack">
     <div class="card"><div class="card-h"><h3>Who can watch</h3></div><div class="card-b">
       <form method="post" action="/admin/video/access" class="stack-form">
-        <label class="check"><input type="radio" name="video_access" value="free" <%= vs.access === 'free' ? 'checked' : '' %>> <span><b>Everyone</b><br><span class="small muted">Live games and replays are free to watch.</span></span></label>
-        <label class="check"><input type="radio" name="video_access" value="account" <%= vs.access === 'account' ? 'checked' : '' %>> <span><b>Fans with a free account</b><br><span class="small muted">Visitors are asked to sign in or create an account first.</span></span></label>
+        <label class="check top"><input type="radio" name="video_access" value="free" <%= vs.access === 'free' ? 'checked' : '' %>> <span><b>Everyone</b><br><span class="small muted">Live games and replays are free to watch.</span></span></label>
+        <label class="check top"><input type="radio" name="video_access" value="account" <%= vs.access === 'account' ? 'checked' : '' %>> <span><b>Fans with a free account</b><br><span class="small muted">Visitors are asked to sign in or create an account first.</span></span></label>
+        <label class="check top"><input type="radio" name="video_access" value="paid" <%= vs.access === 'paid' ? 'checked' : '' %>> <span><b>Fans with a video pass</b><br><span class="small muted">Fans buy a pass for a game, a month or the season. Prices and sales: <a href="/admin/passes">Passes &amp; Sales</a>.</span></span></label>
         <div><button class="btn">Save</button></div>
       </form>
       <p class="small muted" style="margin-bottom:0">League staff can always watch.</p>
