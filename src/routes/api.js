@@ -214,8 +214,9 @@ v1.get('/players/:id', (req, res) => {
 
 v1.get('/news', (req, res) => {
   const t = req.query.team ? st.teamsMap().bySlug.get(req.query.team) : null;
-  const rows = t ? all('SELECT * FROM news WHERE published = 1 AND team_id = ? ORDER BY published_at DESC LIMIT 30', t.id)
-    : all('SELECT * FROM news WHERE published = 1 ORDER BY published_at DESC LIMIT 30');
+  const now = fmt.nowLocal(getSettings().timezone);
+  const rows = t ? all('SELECT * FROM news WHERE published = 1 AND published_at <= ? AND team_id = ? ORDER BY published_at DESC LIMIT 30', now, t.id)
+    : all('SELECT * FROM news WHERE published = 1 AND published_at <= ? ORDER BY published_at DESC LIMIT 30', now);
   res.json(rows.map(n => ({ title: n.title, summary: n.summary, published_at: n.published_at, url: abs(req, `/news/${n.slug}`), image: abs(req, n.image_url) })));
 });
 

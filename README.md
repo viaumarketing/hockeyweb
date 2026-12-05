@@ -12,7 +12,7 @@ HockeyWeb is a complete platform for running a hockey league:
 - **League rules**: edit penalty types and lengths, the points system and standings tiebreakers, and the playoff format: who qualifies, how they're seeded, byes, re-seeding, rounds and series lengths. The playoffs are built and scheduled from the standings.
 - **Suspensions**: suspend players, coaches and team staff for a number of games, until a date or indefinitely. A suspended person is marked on their profile, the roster and every game sheet they miss.
 - **Schedule generator**: enter each team's home dates (the ice it has booked), set how many times teams meet (for example 2 home and 2 away against each division rival, 1 and 1 against the other division), and the generator picks an opponent for every home date. It can also build a schedule on league game nights.
-- **Admin panel**: manage seasons, divisions, teams, rosters (with CSV import), players, the schedule (with the generator and CSV import), results, news, sponsors, users and branding.
+- **Admin panel**: manage seasons, divisions, teams, rosters (edit the whole roster at once, or import a spreadsheet with a preview), players, the schedule (with the generator and CSV import), results, news (drafts, scheduled stories and previews), sponsors, users and branding. Nightly backups can be downloaded.
 - **Sharing**: embeddable widgets, a public JSON API and calendar (ICS) feeds.
 
 Everything is in one Node.js app with a single SQLite file. No external database or services are needed.
@@ -120,6 +120,33 @@ Each team's website has a home page with the next game and a countdown, a live g
 | Own domain | `https://www.stallionshockey.ca` | Point the domain's DNS (CNAME) here, add it at your host, and enter it under the team's **Custom domain** |
 
 Team managers sign in to edit their own team's profile, website content, roster, news and sponsors.
+
+## League office
+
+The admin panel at `/admin`. League admins see everything; team managers see their own team; scorekeepers see only scoring.
+
+### Rosters and players
+
+- **Edit the whole roster at once.** Change numbers, statuses (active, AP, injured, suspended) and C/A letters in the table, then press **Save changes**. The page says when there are changes not saved yet, and asks before you leave it. After saving, it points out a number worn by two players or more than one captain.
+- **Adding a player.** Under **Already in the system?**, type part of a name: the search ignores accents and capitals (`gagne` finds Gagné), and shows each player's position, birth year and current team. Pick one and press **Add this player**. Use **New to the league** only for someone who has never played in the league. If the name and birthdate match a player already in the system, the page says so; tick **This is a different person** if it really is someone else.
+- **Import from a spreadsheet.** Paste rows or upload a CSV under **Import from a spreadsheet**. Common column names work: `#` or `Number`, `First Name` and `Last Name` (or one `Name` column), `Position`, `Shoots`, `Birthdate` (2009-03-14, Mar 14 2009 or 14/03/2009; a date like 03/04/2009 that could be read two ways is refused), `Hometown`, `Height`, `Weight` and `Status`. You get a preview first; nothing is saved until you confirm. Only the cells that have something in them change, so a sheet with just names and numbers doesn't erase birthdates. Players already in the system are matched, not added twice, and a player on another team's roster this season is skipped unless their status is AP.
+- **Players** lists every player in the league once, with a search, team and position filters, and pages of 100.
+
+### Schedule and results
+
+- The schedule opens at today's games. **Needs a result** lists the past games with no score yet.
+- When a game is added or moved, the page points out a team playing twice that day or two games at the same arena and time.
+- A game's teams can't change once it has a scoresheet (goals, penalties, lineups or shots) or belongs to a playoff series.
+- **Mark scheduled** or **Postpone** clears a score typed in by hand. A game with a scoresheet asks you to delete its goals and penalties first, so nothing is lost by accident. A playoff game needs a winner.
+- Games from a past season can be changed only by the league office.
+
+### News
+
+New stories start as drafts. **Publish** puts a story on the site now; set **Publish date and time** in the future to schedule it, and it appears on the site at that time (in the league's time zone). Drafts and scheduled stories can be opened with **Preview** by the league office and, for a team's story, by that team's manager; nobody else can see them.
+
+### Forms
+
+If a save is refused (a missing name, an email already in use), the form comes back with what you typed, except passwords and files.
 
 ## Schedule: home dates and the generator
 
@@ -316,7 +343,7 @@ To restore a copy, stop the service, put the copy in place of `DATA_DIR/league.d
 
 - Passwords are stored as scrypt hashes, and sessions as hashes of their tokens. Changing a password signs that account out on its other devices.
 - After 8 failed sign-ins to one account, or 20 from one address, sign-in is paused for 15 minutes.
-- Team managers can change their own team's games until they are final; after that, only the league office and scorekeepers can.
+- Team managers can change their own team's games until they are final; after that, only the league office and scorekeepers can. Games from a past season can be changed only by the league office.
 - Uploaded images are checked by their content, not their name, and served so that they can't run scripts.
 - Players' birthdates show only the year on the public site and in the API.
 

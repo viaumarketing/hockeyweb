@@ -1,34 +1,36 @@
 <%- include('_head', { topActions: `<a class="btn" href="/admin/teams/${t.id}">Team profile</a> <a class="btn" href="/sites/${t.slug}/roster" target="_blank">View on website ↗</a>` }) %>
 <div class="page-tools" style="margin-bottom:14px">
   <form method="get"><label class="small muted">Season <select class="select" name="season" data-autosubmit><% for (const x of seasons) { %><option value="<%= x.id %>" <%= rseason && x.id === rseason.id ? 'selected' : '' %>><%= x.name %></option><% } %></select></label></form>
-  <span class="small muted"><%= roster.filter(r => r.status !== 'released').length %> active · <%= roster.length %> total</span>
+  <span class="small muted"><%= roster.filter(r => !['released', 'traded'].includes(r.status)).length %> on the roster · <%= roster.length %> this season</span>
 </div>
 <% if (!rseason) { %><div class="notice">Create a season first (Seasons &amp; Divisions).</div><% } else { %>
+<% const _on = roster.filter(r => !['released', 'traded'].includes(r.status)), _count = {};
+   for (const r of _on) if (r.number) _count[r.number] = (_count[r.number] || 0) + 1;
+   const _caps = _on.filter(r => r.letter === 'C').length; %>
+<form id="roster-save" method="post" action="/admin/teams/<%= t.id %>/roster/save?season=<%= rseason.id %>" data-guard></form>
 <div class="card" style="margin-bottom:18px">
-  <div class="tbl-wrap"><table class="tbl admin-tbl">
+  <div class="save-bar"><span class="small muted">Change numbers, status or letters on any rows, then save them together.</span><span class="dirty-note" hidden>Unsaved changes</span><button class="btn btn-primary" form="roster-save">Save changes</button></div>
+  <div class="tbl-wrap"><table class="tbl admin-tbl roster-tbl">
     <thead><tr><th>#</th><th>Player</th><th>Pos</th><th>Born</th><th>Hometown</th><th>Status</th><th title="Captain / Alternate">C / A</th><th></th></tr></thead>
     <tbody>
-    <% for (const r of roster) { const fid = 'r' + r.roster_id; %>
-      <tr<%- r.status === 'released' ? ' style="opacity:.5"' : '' %>>
-        <td><input class="input" form="<%= fid %>" name="number" value="<%= r.number || '' %>" style="width:58px" aria-label="Number"></td>
+    <% for (const r of roster) { const k = '_' + r.roster_id, dup = r.number && _count[r.number] > 1 && !['released', 'traded'].includes(r.status); %>
+      <tr<%- ['released', 'traded'].includes(r.status) ? ' class="row-off"' : '' %>>
+        <td><input class="input num-in<%= dup ? ' dup' : '' %>" form="roster-save" name="number<%= k %>" value="<%= r.number || '' %>" inputmode="numeric" maxlength="3" aria-label="Number for <%= r.first_name %> <%= r.last_name %>"<%- dup ? ' title="Another player on this roster wears this number"' : '' %>></td>
         <td><a class="b" href="/admin/players/<%= r.id %>"><%= r.last_name %>, <%= r.first_name %></a><%- fmt.desig(r) %>
           <% if (r.status === 'AP') { const n = apGames.get(t.id + ':' + r.id) || 0; %><div class="small" style="color:<%= s.ap_game_limit && n >= s.ap_game_limit ? 'var(--accent)' : 'var(--muted)' %>">AP games: <%= n %><%= s.ap_game_limit ? ' of ' + s.ap_game_limit : '' %></div><% } %></td>
         <td><%= r.position %></td>
         <td class="small nowrap"><%= r.birthdate ? fmt.fmtDate(r.birthdate, 'medium') : '' %></td>
         <td class="small"><%= r.hometown || '' %></td>
-        <td><select class="select" form="<%= fid %>" name="status"><% for (const x of ['active', 'injured', 'suspended', 'AP', 'released']) { %><option value="<%= x %>" <%= r.status === x ? 'selected' : '' %>><%= x === 'AP' ? 'Affiliate (AP)' : x[0].toUpperCase() + x.slice(1) %></option><% } %><% if (r.status === 'traded') { %><option value="traded" selected>Traded</option><% } %></select></td>
-        <td><select class="select" form="<%= fid %>" name="letter"><option value="">—</option><option value="C" <%= r.letter === 'C' ? 'selected' : '' %>>C · Captain</option><option value="A" <%= r.letter === 'A' ? 'selected' : '' %>>A · Alternate</option></select></td>
-        <td class="nowrap" style="text-align:right">
-          <form id="<%= fid %>" class="inline-form" method="post" action="/admin/roster/<%= r.roster_id %>">
-            <button class="btn btn-sm">Save</button>
-            <button class="btn btn-sm btn-danger" name="action" value="delete" data-confirm="Remove <%= r.first_name %> <%= r.last_name %> from this roster?">✕</button>
-          </form>
+        <td><select class="select" form="roster-save" name="status<%= k %>" aria-label="Status"><% for (const x of ['active', 'injured', 'suspended', 'AP', 'released']) { %><option value="<%= x %>" <%= r.status === x ? 'selected' : '' %>><%= x === 'AP' ? 'Affiliate (AP)' : x[0].toUpperCase() + x.slice(1) %></option><% } %><% if (r.status === 'traded') { %><option value="traded" selected>Traded</option><% } %></select></td>
+        <td><select class="select<%= r.letter === 'C' && _caps > 1 ? ' dup' : '' %>" form="roster-save" name="letter<%= k %>" aria-label="Captain or alternate"><option value="">—</option><option value="C" <%= r.letter === 'C' ? 'selected' : '' %>>C · Captain</option><option value="A" <%= r.letter === 'A' ? 'selected' : '' %>>A · Alternate</option></select></td>
+        <td class="nowrap row-actions">
+          <button class="btn btn-sm btn-danger" form="roster-save" name="remove" value="<%= r.roster_id %>" title="Remove from this roster" aria-label="Remove <%= r.first_name %> <%= r.last_name %> from this roster" data-confirm="Remove <%= r.first_name %> <%= r.last_name %> from this roster? Other changes on this page are saved too.">✕</button>
           <% if (isAdmin) { %>
-          <details style="display:inline-block;position:relative"><summary class="btn btn-sm">Move</summary>
-            <form method="post" action="/admin/roster/<%= r.roster_id %>" style="position:absolute;right:0;z-index:5;background:#fff;border:1px solid var(--line);border-radius:10px;padding:10px;box-shadow:var(--shadow-lg);display:flex;gap:6px">
+          <details class="move-pop"><summary class="btn btn-sm">Move</summary>
+            <form method="post" action="/admin/roster/<%= r.roster_id %>">
               <input type="hidden" name="action" value="move">
-              <select class="select" name="to_team"><% for (const x of navTeams) { if (x.id !== t.id) { %><option value="<%= x.id %>"><%= x.city %> <%= x.name %></option><% } } %></select>
-              <button class="btn btn-sm btn-primary">Move</button>
+              <select class="select" name="to_team" aria-label="Move to team"><% for (const x of navTeams) { if (x.id !== t.id) { %><option value="<%= x.id %>"><%= x.city %> <%= x.name %></option><% } } %></select>
+              <button class="btn btn-sm btn-primary" data-confirm="Move <%= r.first_name %> <%= r.last_name %> to the team picked? They are released from this roster.">Move</button>
             </form>
           </details>
           <% } %>
@@ -38,13 +40,25 @@
     <% if (!roster.length) { %><tr><td colspan="8" class="empty">No players on this roster yet.</td></tr><% } %>
     </tbody>
   </table></div>
+  <% if (roster.length > 8) { %><div class="save-bar bottom"><span class="dirty-note" hidden>Unsaved changes</span><button class="btn btn-primary" form="roster-save">Save changes</button></div><% } %>
 </div>
 <div class="grid g-2" style="align-items:start">
-  <div class="card"><div class="card-h"><h2>Add a player</h2></div><div class="card-b">
+  <div class="card" id="add"><div class="card-h"><h2>Add a player</h2></div><div class="card-b">
+    <form method="post" action="/admin/teams/<%= t.id %>/roster?season=<%= rseason.id %>" class="form-grid find-player" style="margin-bottom:18px">
+      <div class="field full"><span>Already in the system?</span>
+        <div class="ac"><input class="input" type="search" data-player-search="/admin/players/search?team=<%= t.id %>&amp;season=<%= rseason.id %>" placeholder="Type a name…" autocomplete="off" aria-label="Find a player already in the system"><div class="ac-list" role="listbox" hidden></div></div>
+        <input type="hidden" name="player_id" data-player-id>
+        <small class="ac-picked" hidden></small>
+      </div>
+      <label class="field"><span>Number</span><input type="text" name="number" maxlength="3" inputmode="numeric"></label>
+      <label class="field"><span>Status</span><select name="status"><option value="active">Active</option><option value="AP">Affiliate (AP)</option><option value="injured">Injured</option></select></label>
+      <div class="full"><button class="btn btn-dark" data-needs-player disabled>Add this player</button></div>
+    </form>
+    <h3 class="sub-h">New to the league</h3>
     <form method="post" action="/admin/teams/<%= t.id %>/roster?season=<%= rseason.id %>" class="form-grid">
       <label class="field"><span>First name</span><input type="text" name="first_name" required></label>
       <label class="field"><span>Last name</span><input type="text" name="last_name" required></label>
-      <label class="field"><span>Number</span><input type="text" name="number" maxlength="3"></label>
+      <label class="field"><span>Number</span><input type="text" name="number" maxlength="3" inputmode="numeric"></label>
       <label class="field"><span>Position</span><select name="position"><% for (const p of ['C', 'LW', 'RW', 'F', 'D', 'G']) { %><option><%= p %></option><% } %></select></label>
       <label class="field"><span>Shoots / catches</span><select name="shoots"><option value="">—</option><option>L</option><option>R</option></select></label>
       <label class="field"><span>Birthdate</span><input type="date" name="birthdate"></label>
@@ -52,15 +66,16 @@
       <label class="field"><span>Height</span><input type="text" name="height" placeholder="6'1&quot;"></label>
       <label class="field"><span>Weight (lbs)</span><input type="number" name="weight"></label>
       <label class="field"><span>Status</span><select name="status"><option value="active">Active</option><option value="AP">Affiliate (AP)</option><option value="injured">Injured</option></select></label>
+      <label class="check full"><input type="checkbox" name="new_person" value="1"> This is a different person from a player with the same name already in the system</label>
       <div class="full"><button class="btn btn-primary">Add to roster</button></div>
     </form>
   </div></div>
-  <div class="card"><div class="card-h"><h2>Import from CSV</h2></div><div class="card-b">
+  <div class="card" id="import"><div class="card-h"><h2>Import from a spreadsheet</h2></div><div class="card-b">
     <form method="post" action="/admin/teams/<%= t.id %>/roster/import?season=<%= rseason.id %>" enctype="multipart/form-data" class="stack">
-      <p class="small muted" style="margin:0">Columns (header row required): <code>number, first_name, last_name, position, shoots, birthdate, hometown, height, weight</code>. Existing players are updated, new ones are created.</p>
+      <p class="small muted" style="margin:0">Save the sheet as CSV. The first row names the columns: <b>#</b> (or Number), <b>First name</b>, <b>Last name</b> (or one <b>Name</b> column), and any of Position, Shoots, Birthdate, Hometown, Height, Weight, Status. Empty cells leave what's already saved. You'll see what will change before anything is saved.</p>
       <label class="field"><span>CSV file</span><input type="file" name="file" accept=".csv,text/csv"></label>
-      <label class="field"><span>…or paste CSV</span><textarea name="csv" rows="5" placeholder="number,first_name,last_name,position,shoots,birthdate,hometown&#10;9,Alex,Morin,C,L,2006-03-14,Ottawa ON"></textarea></label>
-      <div><button class="btn btn-dark">Import players</button></div>
+      <label class="field"><span>…or paste the rows</span><textarea name="csv" rows="5" placeholder="#,First name,Last name,Pos,Shoots,Birthdate,Hometown&#10;9,Alex,Morin,C,L,2006-03-14,Ottawa ON"></textarea></label>
+      <div><button class="btn btn-dark">Preview import</button></div>
     </form>
   </div></div>
 </div>

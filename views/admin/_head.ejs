@@ -14,6 +14,7 @@
 <body class="admin">
 <div class="adm">
   <aside class="adm-side" data-adm-side>
+    <button class="adm-close" type="button" data-adm-close aria-label="Close menu">✕</button>
     <a class="brand" href="/admin"><img src="<%= leagueLogo %>" alt=""><span><span class="brand-name"><%= s.league_short %> Admin</span><span class="brand-tag"><%= u.role === 'team' && myTeam ? myTeam.city + ' ' + myTeam.name : u.role === 'scorekeeper' ? 'Scorekeeper' : 'League office' %></span></span></a>
     <% const _on = (p) => path === p || (p !== '/admin' && path.startsWith(p)) ? 'on' : ''; const _p = path.replace(/\/$/, '') || '/admin'; %>
     <ul class="adm-nav">

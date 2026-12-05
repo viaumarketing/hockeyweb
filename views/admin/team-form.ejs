@@ -49,9 +49,14 @@
 <div class="card" id="staff" style="margin-top:22px">
   <div class="card-h"><h2>Staff</h2></div>
   <div class="tbl-wrap"><table class="tbl admin-tbl">
-    <thead><tr><th>Name</th><th>Role</th><th>Email</th><th></th></tr></thead>
+    <thead><tr><th>Name</th><th>Role</th><th>Email</th><th style="text-align:right">Order</th></tr></thead>
     <tbody>
-      <% for (const m of staff) { %><tr><td><%= m.name %></td><td><%= m.role %></td><td><%= m.email || '' %></td><td style="text-align:right"><form class="inline-form" method="post" action="/admin/staff/<%= m.id %>/delete"><button class="btn btn-sm btn-danger" data-confirm="Remove <%= m.name %>?">Remove</button></form></td></tr><% } %>
+      <% for (const m of staff) { const sf = 'st' + m.id; %><tr>
+        <td><input class="input" form="<%= sf %>" name="name" value="<%= m.name %>" required aria-label="Name"></td>
+        <td><input class="input" form="<%= sf %>" name="role" value="<%= m.role %>" required list="roles" aria-label="Role"></td>
+        <td><input class="input" form="<%= sf %>" name="email" value="<%= m.email || '' %>" type="email" aria-label="Email"></td>
+        <td class="nowrap" style="text-align:right"><input class="input" form="<%= sf %>" type="number" name="sort_order" value="<%= m.sort_order || 0 %>" aria-label="Order" style="width:64px"> <form id="<%= sf %>" class="inline-form" method="post" action="/admin/staff/<%= m.id %>"><button class="btn btn-sm">Save</button> <button class="btn btn-sm btn-danger" name="action" value="delete" formnovalidate data-confirm="Remove <%= m.name %>?" aria-label="Remove <%= m.name %>">✕</button></form></td>
+      </tr><% } %>
     </tbody>
   </table></div>
   <div class="card-b">

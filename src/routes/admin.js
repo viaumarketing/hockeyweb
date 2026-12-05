@@ -6,9 +6,9 @@ const path = require('path');
 const crypto = require('crypto');
 const multer = require('multer');
 
-const { all, get, run, tx, insert, update, UPLOAD_DIR } = require('../db');
+const { all, get, run, tx, insert, update, startsLike, UPLOAD_DIR } = require('../db');
 const { getSettings, setSettings, DEFAULTS } = require('../lib/settings');
-const { requireLogin, requireRole, canManageTeam, canScore, canChangeResult, hashPassword, checkPassword, endSessions } = require('../lib/auth');
+const { requireLogin, requireRole, canManageTeam, canScore, canChangeResult, resultLock, hashPassword, checkPassword, endSessions } = require('../lib/auth');
 const st = require('../lib/stats');
 const fmt = require('../lib/format');
 const games = require('../lib/games');
@@ -84,6 +84,11 @@ router.use((req, res, next) => {
   if (req.path.startsWith('/api/')) return next();   // the console's JSON calls need no menu badges
   res.locals.u = req.user;
   res.locals.isAdmin = req.user.role === 'admin';
+  // the teams a form offers: the active ones, plus the record's own team if it has gone inactive,
+  // so saving a form never moves a game, story or account to another team
+  const tm = st.teamsMap();
+  res.locals.teamById = id => tm.map.get(Number(id)) || null;
+  res.locals.teamChoices = (...keep) => tm.rows.filter(t => t.active || keep.map(Number).includes(t.id));
   res.locals.myTeam = req.user.team_id ? st.teamsMap().map.get(req.user.team_id) : null;
   res.locals.tradeBadge = req.user.role === 'scorekeeper' ? 0 : require('../lib/trades').needsAction(req.user).length;
   res.locals.liveDraft = get("SELECT id, name FROM drafts WHERE status IN ('live', 'paused') ORDER BY id DESC LIMIT 1") || null;
@@ -155,7 +160,7 @@ router.get('/', (req, res) => {
   }
   const counts = {
     teams: get('SELECT COUNT(*) AS n FROM teams WHERE active = 1').n,
-    players: get('SELECT COUNT(*) AS n FROM roster WHERE season_id = ?', sid).n,
+    players: get("SELECT COUNT(DISTINCT player_id) AS n FROM roster WHERE season_id = ? AND status NOT IN ('released', 'traded')", sid).n,
     played: get("SELECT COUNT(*) AS n FROM games WHERE season_id = ? AND status = 'final'", sid).n,
     scheduled: get("SELECT COUNT(*) AS n FROM games WHERE season_id = ? AND status = 'scheduled'", sid).n,
     live: get("SELECT COUNT(*) AS n FROM games WHERE status = 'live'").n,
@@ -168,7 +173,14 @@ router.get('/', (req, res) => {
 // Settings
 // ---------------------------------------------------------------------------
 router.get('/settings', adminOnly, (req, res) => {
-  res.render('admin/settings', { title: 'League Settings', tzs: Intl.supportedValuesOf ? Intl.supportedValuesOf('timeZone').filter(z => /^America\//.test(z)) : ['America/Toronto'], backups: require('../lib/backup').list() });
+  // every time zone, by region, the Americas first
+  const zones = Intl.supportedValuesOf ? Intl.supportedValuesOf('timeZone') : ['America/Toronto'];
+  const cur = getSettings().timezone;
+  if (cur && !zones.includes(cur)) zones.push(cur);
+  const byRegion = new Map();
+  for (const z of zones) { const r = z.includes('/') ? z.split('/')[0] : 'Other'; byRegion.set(r, [...(byRegion.get(r) || []), z]); }
+  const tzs = [...byRegion].sort((a, b) => (a[0] === 'America' ? -1 : b[0] === 'America' ? 1 : a[0].localeCompare(b[0])));
+  res.render('admin/settings', { title: 'League Settings', tzs, backups: require('../lib/backup').list() });
 });
 router.post('/settings', adminOnly, upload.any(), (req, res) => {
   const s = getSettings();
@@ -184,6 +196,7 @@ router.post('/settings', adminOnly, upload.any(), (req, res) => {
   if ('ap_game_limit' in b) out.ap_game_limit = String(Math.max(0, Math.min(99, Math.floor(Number(b.ap_game_limit) || 0))));
   if ('review_pim' in b) out.review_pim = String(Math.max(0, Math.min(99, Math.floor(Number(b.review_pim) || 0))));
   out.base_domain = str(b.base_domain).toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '');
+  if (out.timezone) { try { new Intl.DateTimeFormat('en', { timeZone: out.timezone }); } catch { delete out.timezone; } }
   if (!out.league_name) out.league_name = s.league_name;
   setSettings(out);
   back(res, '/admin/settings', 'Settings saved');
@@ -225,7 +238,7 @@ router.post('/seasons', adminOnly, (req, res) => {
     const from = Number(req.body.copy_from);
     if (from) {
       run(`INSERT OR IGNORE INTO roster (season_id, team_id, player_id, number, status, letter)
-        SELECT ?, team_id, player_id, number, status, letter FROM roster WHERE season_id = ? AND status != 'released'`, id, from);
+        SELECT ?, team_id, player_id, number, status, letter FROM roster WHERE season_id = ? AND status NOT IN ('released', 'traded')`, id, from);
     }
   });
   back(res, '/admin/league', 'Season created');
@@ -233,8 +246,10 @@ router.post('/seasons', adminOnly, (req, res) => {
 router.post('/seasons/:id', adminOnly, (req, res) => {
   const id = Number(req.params.id);
   if (req.body.action === 'current') {
+    const season = get('SELECT * FROM seasons WHERE id = ?', id);
+    if (!season) return back(res, '/admin/league', 'That season was not found', true);
     tx(() => { run('UPDATE seasons SET is_current = 0'); run('UPDATE seasons SET is_current = 1 WHERE id = ?', id); });
-    return back(res, '/admin/league', 'Current season updated');
+    return back(res, '/admin/league', `${season.name} is now the current season`);
   }
   if (req.body.action === 'delete') {
     const season = get('SELECT id, is_current FROM seasons WHERE id = ?', id);
@@ -349,6 +364,16 @@ router.post('/staff/:id/delete', (req, res) => {
   run('DELETE FROM staff WHERE id = ?', m.id);
   back(res, `/admin/teams/${m.team_id}#staff`, 'Staff member removed');
 });
+router.post('/staff/:id', (req, res) => {
+  const m = get('SELECT * FROM staff WHERE id = ?', Number(req.params.id));
+  if (!m) throw notFound();
+  guardTeam(req, m.team_id);
+  const url = `/admin/teams/${m.team_id}#staff`;
+  if (req.body.action === 'delete') { run('DELETE FROM staff WHERE id = ?', m.id); return back(res, url, `${m.name} removed from the staff`); }
+  if (!str(req.body.name) || !str(req.body.role)) return back(res, url, 'A staff member needs a name and a role', true);
+  update('staff', m.id, { name: str(req.body.name), role: str(req.body.role), email: nul(req.body.email), sort_order: Number(req.body.sort_order) || 0 });
+  back(res, url, `${str(req.body.name)} saved`);
+});
 
 // ---------------------------------------------------------------------------
 // Rosters & players
@@ -398,14 +423,24 @@ router.post('/teams/:id/roster', (req, res) => {
   } else {
     const f = playerFields(req.body);
     if (!f.first_name || !f.last_name) return back(res, url, 'First and last name are required', true);
+    // someone with this name is already in the system: pick them rather than make a second profile
+    const same = all(`SELECT p.*, (SELECT t.abbr FROM roster r JOIN teams t ON t.id = r.team_id WHERE r.player_id = p.id ORDER BY r.season_id DESC, r.id DESC LIMIT 1) AS team
+      FROM players p WHERE fold(trim(p.first_name)) = fold(?) AND fold(trim(p.last_name)) = fold(?)`, f.first_name, f.last_name)
+      .filter(p => !f.birthdate || !p.birthdate || p.birthdate === f.birthdate);
+    if (same.length && !req.body.new_person) {
+      const desc = same.map(p => [p.birthdate ? 'born ' + p.birthdate.slice(0, 4) : null, p.team ? 'last with ' + p.team : null].filter(Boolean).join(', ') || 'no details').join('; ');
+      return back(res, url + '#add', `${f.first_name} ${f.last_name} is already in the system (${desc}). Find them under "Already in the system?" to add them, or tick "This is a different person" to make a new profile.`, true);
+    }
     pid = insert('players', f);
   }
   run(`INSERT INTO roster (season_id, team_id, player_id, number, status, letter) VALUES (?, ?, ?, ?, ?, ?)
     ON CONFLICT(season_id, team_id, player_id) DO UPDATE SET number = excluded.number, status = excluded.status, letter = excluded.letter`,
   season.id, t.id, pid, nul(req.body.number), rosterStatus(req.body.status), rosterLetter(req.body.letter));
-  back(res, url, 'Player added to roster');
+  const pl = get('SELECT first_name, last_name FROM players WHERE id = ?', pid);
+  back(res, url, `${pl.first_name} ${pl.last_name} added to the roster${rosterWarnings(season.id, t.id)}`);
 });
 
+// Import from a spreadsheet: first a preview of what will change, then the import itself.
 router.post('/teams/:id/roster/import', csvUpload.single('file'), (req, res) => {
   const t = get('SELECT * FROM teams WHERE id = ?', Number(req.params.id));
   if (!t) throw notFound();
@@ -414,25 +449,56 @@ router.post('/teams/:id/roster/import', csvUpload.single('file'), (req, res) => 
   guardSeason(req, season.id);
   const url = `/admin/teams/${t.id}/roster?season=${season.id}`;
   const text = req.file ? req.file.buffer.toString('utf8') : str(req.body.csv);
-  const rows = csv.parseObjects(text);
-  let n = 0;
+  if (!text) return back(res, url + '#import', 'Choose a CSV file or paste the rows first', true);
+  const ri = require('../lib/roster-import');
+  const p = ri.plan(text, t.id, season.id);
+  if (p.error) return back(res, url + '#import', p.error, true);
+  if (req.body.confirm !== '1') {
+    return res.render('admin/roster-import', { title: `Import roster · ${t.city} ${t.name}`, t, rseason: season, p, text, LABELS: ri.LABELS });
+  }
+  const { done } = ri.apply(p, t.id, season.id);
+  const c = p.counts;
+  const parts = [c.new && `${c.new} new player${c.new === 1 ? '' : 's'}`, c.add && `${c.add} added from the system`, c.update && `${c.update} updated`].filter(Boolean);
+  back(res, url, done ? `Roster imported: ${parts.join(', ')}${c.skip ? `. ${c.skip} line${c.skip === 1 ? ' was' : 's were'} skipped` : ''}` : 'Nothing to change: the roster already matches the file');
+});
+
+// The whole roster saved at once (numbers, status, C/A), so edits to several rows are all kept.
+router.post('/teams/:id/roster/save', (req, res) => {
+  const t = get('SELECT * FROM teams WHERE id = ?', Number(req.params.id));
+  if (!t) throw notFound();
+  guardTeam(req, t.id);
+  const season = seasonParam(req);
+  guardSeason(req, season.id);
+  const url = `/admin/teams/${t.id}/roster?season=${season.id}`;
+  const b = req.body, remove = Number(b.remove) || 0;
+  let changed = 0, removed = null;
   tx(() => {
-    for (const r of rows) {
-      const first = r.first_name || r.first || (r.name || '').split(' ')[0];
-      const last = r.last_name || r.last || (r.name || '').split(' ').slice(1).join(' ');
-      if (!first || !last) continue;
-      const pos = String(r.position || r.pos || 'F').toUpperCase();
-      const f = playerFields({ first_name: first, last_name: last, position: pos, shoots: String(r.shoots || r.catches || '').toUpperCase(), birthdate: r.birthdate || r.dob, hometown: r.hometown, height: r.height, weight: r.weight });
-      const existing = get(`SELECT p.id FROM players p JOIN roster ro ON ro.player_id = p.id WHERE ro.team_id = ? AND p.first_name = ? AND p.last_name = ? LIMIT 1`, t.id, f.first_name, f.last_name);
-      let pid;
-      if (existing) { pid = existing.id; update('players', pid, f); } else pid = insert('players', f);
-      run(`INSERT INTO roster (season_id, team_id, player_id, number) VALUES (?, ?, ?, ?)
-        ON CONFLICT(season_id, team_id, player_id) DO UPDATE SET number = excluded.number`, season.id, t.id, pid, nul(r.number || r.no || r.jersey));
-      n++;
+    for (const r of all('SELECT r.*, p.first_name, p.last_name FROM roster r JOIN players p ON p.id = r.player_id WHERE r.season_id = ? AND r.team_id = ?', season.id, t.id)) {
+      if (r.id === remove) { run('DELETE FROM roster WHERE id = ?', r.id); removed = `${r.first_name} ${r.last_name}`; continue; }
+      const has = k => `${k}_${r.id}` in b;
+      if (!has('number') && !has('status') && !has('letter')) continue;   // added since the page was opened
+      const f = {
+        number: has('number') ? nul(String(b[`number_${r.id}`]).replace(/^#/, '')) : r.number,
+        status: has('status') ? rosterStatus(b[`status_${r.id}`]) : r.status,
+        letter: has('letter') ? rosterLetter(b[`letter_${r.id}`]) : r.letter,
+      };
+      if (f.number !== r.number || f.status !== r.status || f.letter !== r.letter) { update('roster', r.id, f); changed++; }
     }
   });
-  back(res, url, `Imported ${n} player${n === 1 ? '' : 's'}`, n === 0);
+  const msg = [removed && `${removed} removed from the roster`, changed && `${changed} player${changed === 1 ? '' : 's'} updated`].filter(Boolean).join('. ') || 'No changes to save';
+  back(res, url, msg + rosterWarnings(season.id, t.id));
 });
+// Things worth a second look on a roster: two players with one number, more than one captain.
+function rosterWarnings(seasonId, teamId) {
+  const rows = all(`SELECT r.number, r.letter, p.first_name, p.last_name FROM roster r JOIN players p ON p.id = r.player_id
+    WHERE r.season_id = ? AND r.team_id = ? AND r.status NOT IN ('released', 'traded')`, seasonId, teamId);
+  const out = [], byNum = new Map();
+  for (const r of rows) if (r.number) byNum.set(r.number, [...(byNum.get(r.number) || []), `${r.first_name} ${r.last_name}`]);
+  for (const [n, who] of byNum) if (who.length > 1) out.push(`#${n} is worn by ${who.join(' and ')}`);
+  const caps = rows.filter(r => r.letter === 'C');
+  if (caps.length > 1) out.push(`${caps.length} players have the C`);
+  return out.length ? `. Check this: ${out.join('; ')}.` : '';
+}
 
 router.post('/roster/:id', (req, res) => {
   const r = get('SELECT * FROM roster WHERE id = ?', Number(req.params.id));
@@ -453,24 +519,58 @@ router.post('/roster/:id', (req, res) => {
           ON CONFLICT(season_id, team_id, player_id) DO UPDATE SET status = 'active'`, r.season_id, to, r.player_id, r.number);
       });
       const dest = st.teamsMap().map.get(to);
-      return back(res, url, `Player moved to ${dest ? dest.city + ' ' + dest.name : 'the new team'}`);
+      return back(res, url, `Player moved to ${dest ? dest.city + ' ' + dest.name : 'the new team'}${rosterWarnings(r.season_id, to)}`);
     }
   }
   update('roster', r.id, { number: nul(req.body.number), status: rosterStatus(req.body.status), letter: rosterLetter(req.body.letter) });
   back(res, url, 'Roster updated');
 });
 
+// Players: one row each, with the team they are on in the chosen season.
+const PLAYER_PAGE = 100;
 router.get('/players', (req, res) => {
+  if (req.user.role === 'scorekeeper') throw forbid();
   const q = str(req.query.q);
   const sid = res.locals.season ? res.locals.season.id : 0;
-  const where = [];
-  const p = [sid];
-  if (q) { where.push("(p.first_name || ' ' || p.last_name) LIKE ?"); p.push(`%${q.replace(/[%_]/g, '')}%`); }
-  if (req.user.role === 'team') { where.push('r.team_id = ?'); p.push(req.user.team_id); }
-  const players = all(`SELECT p.*, r.number, r.team_id, r.status FROM players p LEFT JOIN roster r ON r.player_id = p.id AND r.season_id = ?
-    ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY p.last_name, p.first_name LIMIT 300`, ...p)
+  const where = [], p = [sid];
+  for (const like of startsLike(q)) { where.push("words(p.first_name || ' ' || p.last_name || ' ' || COALESCE(p.hometown, '')) LIKE ?"); p.push(like); }
+  const team = req.user.role === 'team' ? req.user.team_id : (req.query.team === 'none' ? 'none' : Number(req.query.team) || null);
+  if (team === 'none') where.push('r.id IS NULL');
+  else if (team) { where.push('r.team_id = ?'); p.push(team); }
+  const pos = ['C', 'LW', 'RW', 'F', 'D', 'G'].includes(req.query.pos) ? req.query.pos : null;
+  if (pos) { where.push(pos === 'F' ? "p.position IN ('C', 'LW', 'RW', 'F')" : 'p.position = ?'); if (pos !== 'F') p.push(pos); }
+  // a player traded during the season has two roster rows: the one that counts is where they are now
+  const from = `FROM players p LEFT JOIN roster r ON r.id = (SELECT r2.id FROM roster r2 WHERE r2.player_id = p.id AND r2.season_id = ?
+      ORDER BY r2.status IN ('traded', 'released'), r2.id DESC LIMIT 1) ${where.length ? 'WHERE ' + where.join(' AND ') : ''}`;
+  const total = get(`SELECT COUNT(*) AS n ${from}`, ...p).n;
+  const pages = Math.max(1, Math.ceil(total / PLAYER_PAGE));
+  const page = Math.min(pages, Math.max(1, Number(req.query.page) || 1));
+  const players = all(`SELECT p.*, r.number, r.team_id, r.status ${from} ORDER BY p.last_name COLLATE NOCASE, p.first_name COLLATE NOCASE LIMIT ? OFFSET ?`, ...p, PLAYER_PAGE, (page - 1) * PLAYER_PAGE)
     .map(x => ({ ...x, team: x.team_id ? st.teamsMap().map.get(x.team_id) : null }));
-  res.render('admin/players', { title: 'Players', players, q });
+  res.render('admin/players', { title: 'Players', players, q, team, pos, total, page, pages, perPage: PLAYER_PAGE });
+});
+
+// Find players already in the system, to add them to a roster (the roster page's search box).
+router.get('/players/search', (req, res) => {
+  if (req.user.role === 'scorekeeper') throw forbid();
+  const likes = startsLike(req.query.q);
+  if (likes.reduce((n, l) => n + l.length - 3, 0) < 2) return res.json([]);   // at least two letters typed
+  const sid = Number(req.query.season) || (require('../lib/settings').currentSeason() || {}).id || 0;
+  const teamId = Number(req.query.team) || 0;
+  const rows = all(`SELECT p.id, p.first_name, p.last_name, p.position, p.birthdate, p.hometown FROM players p
+    WHERE ${likes.map(() => "words(p.first_name || ' ' || p.last_name) LIKE ?").join(' AND ')}
+    ORDER BY p.last_name COLLATE NOCASE, p.first_name COLLATE NOCASE LIMIT 12`, ...likes);
+  const tm = st.teamsMap().map;
+  res.json(rows.map(x => {
+    const now = get(`SELECT team_id, status FROM roster WHERE player_id = ? AND season_id = ? AND status NOT IN ('released', 'traded') ORDER BY team_id = ? DESC, id DESC LIMIT 1`, x.id, sid, teamId);
+    const last = now ? null : get('SELECT r.team_id, s.name FROM roster r JOIN seasons s ON s.id = r.season_id WHERE r.player_id = ? ORDER BY s.start_date DESC, r.id DESC LIMIT 1', x.id);
+    return {
+      id: x.id, name: `${x.first_name} ${x.last_name}`, pos: x.position, born: x.birthdate ? x.birthdate.slice(0, 4) : null, hometown: x.hometown,
+      here: !!(now && now.team_id === teamId),
+      team: now ? tm.get(now.team_id).abbr + (now.status === 'AP' ? ' (AP)' : '') : null,
+      last: last ? `${tm.get(last.team_id).abbr}, ${last.name}` : null,
+    };
+  }));
 });
 
 // A team manager edits the players on their team now, not ones who were traded or released.
@@ -508,8 +608,9 @@ router.post('/players/:id', upload.any(), (req, res) => {
 router.get('/schedule', (req, res) => {
   const season = seasonParam(req);
   const teamId = Number(req.query.team) || (req.user.role === 'team' ? req.user.team_id : null);
-  const status = ['scheduled', 'live', 'final', 'postponed', 'cancelled'].includes(req.query.status) ? req.query.status : null;
-  let list = season ? st.scheduleFor(season.id, { teamId, status, withUnneeded: true }) : [];
+  const status = ['scheduled', 'live', 'final', 'postponed', 'cancelled', 'needs-result'].includes(req.query.status) ? req.query.status : null;
+  let list = season ? st.scheduleFor(season.id, { teamId, status: status === 'needs-result' ? 'scheduled' : status, withUnneeded: true }) : [];
+  if (status === 'needs-result') { const today = res.locals.today; list = list.filter(g => g.date < today); }
   const month = /^\d{4}-\d{2}$/.test(req.query.month || '') ? req.query.month : null;
   const months = [...new Set(list.map(g => g.date.slice(0, 7)))];
   if (month) list = list.filter(g => g.date.startsWith(month));
@@ -521,6 +622,7 @@ function gameFields(b) {
   if (!home || !away || home === away) { const e = new Error('Choose two different teams'); e.status = 400; throw e; }
   if (!/^\d{4}-\d{2}-\d{2}$/.test(str(b.date))) { const e = new Error('A valid date is required'); e.status = 400; throw e; }
   const homeTeam = get('SELECT arena FROM teams WHERE id = ?', home);
+  if (!homeTeam || !get('SELECT 1 FROM teams WHERE id = ?', away)) { const e = new Error('That team was not found'); e.status = 400; throw e; }
   return {
     date: str(b.date), time: /^\d{2}:\d{2}$/.test(str(b.time)) ? str(b.time) : null,
     home_team_id: home, away_team_id: away, venue: nul(b.venue) || (homeTeam && homeTeam.arena) || null,
@@ -529,14 +631,26 @@ function gameFields(b) {
   };
 }
 
+// Other games the same day that share a team, or the rink at the same time: worth a second look.
+function clashes(f, exceptId) {
+  const tm = st.teamsMap().map, out = [];
+  for (const o of all(`SELECT * FROM games WHERE date = ? AND id != ? AND status != 'cancelled' AND auto_cancelled = 0`, f.date, exceptId || 0)) {
+    const vs = `${tm.get(o.away_team_id).abbr} at ${tm.get(o.home_team_id).abbr}`;
+    const both = [f.home_team_id, f.away_team_id].filter(t => t === o.home_team_id || t === o.away_team_id);
+    if (both.length) out.push(`${both.map(t => tm.get(t).city).join(' and ')} already play${both.length === 1 ? 's' : ''} that day (${vs}${o.time ? ', ' + fmt.fmtTime(o.time) : ''})`);
+    else if (f.venue && o.venue && f.venue.toLowerCase() === o.venue.toLowerCase() && f.time && o.time === f.time) out.push(`${o.venue} already has a game at ${fmt.fmtTime(o.time)} (${vs})`);
+  }
+  return out.length ? `. Check this: ${out.join('; ')}.` : '';
+}
+
 router.post('/games', adminOnly, (req, res) => {
   const season = seasonParam(req);
   try {
     const f = gameFields(req.body);
     const id = insert('games', { ...f, season_id: season.id });
     live.publish(id);
-    back(res, `/admin/schedule?season=${season.id}`, `Game added (${fmt.fmtDate(f.date, 'medium')})`);
-  } catch (e) { back(res, `/admin/schedule?season=${season.id}`, e.message, true); }
+    back(res, `/admin/schedule?season=${season.id}#g${id}`, `Game added (${fmt.fmtDate(f.date, 'medium')})${clashes(f, id)}`);
+  } catch (e) { back(res, `/admin/schedule?season=${season.id}#add`, e.message, true); }
 });
 
 // Schedule generator: from each team's home dates, or league game nights.
@@ -694,7 +808,10 @@ router.get('/games/:id', (req, res) => {
   if (!canScore(req.user, g)) throw forbid();
   const detail = st.gameDetail(g.id);
   const susp = require('../lib/suspensions');
-  res.render('admin/game-form', { title: `Game #${g.game_number || g.id}`, g, detail, suspended: susp.forGame(g.id), penaltySusp: susp.byEvent(g.id), gameNote: susp.gameNote });
+  const teamsFixed = g.series_id ? 'The teams come from the playoff series.'
+    : get('SELECT 1 FROM game_events WHERE game_id = ? UNION SELECT 1 FROM game_lineups WHERE game_id = ? UNION SELECT 1 FROM game_shots WHERE game_id = ? LIMIT 1', g.id, g.id, g.id)
+      ? "The teams can't change once the game has a scoresheet." : null;
+  res.render('admin/game-form', { title: `Game #${g.game_number || g.id}`, g, detail, teamsFixed, lock: resultLock(req.user, g), suspended: susp.forGame(g.id), penaltySusp: susp.byEvent(g.id), gameNote: susp.gameNote });
 });
 router.post('/games/:id', (req, res) => {
   const g = games.getGame(req.params.id);
@@ -712,13 +829,20 @@ router.post('/games/:id', (req, res) => {
     return back(res, `/admin/schedule?season=${g.season_id}`, 'Game deleted');
   }
   if (['scheduled', 'postponed', 'cancelled'].includes(a)) {
-    games.setStatus(g.id, a);
+    try { games.setStatus(g.id, a); } catch (e) { if (e.status === 400) return back(res, url, e.message, true); throw e; }
     return back(res, url, `Game marked ${a}`);
   }
   try {
-    update('games', g.id, gameFields(req.body));
+    const f = gameFields(req.body);
+    if (f.home_team_id !== g.home_team_id || f.away_team_id !== g.away_team_id) {
+      if (g.series_id) return back(res, url, "This game is part of a playoff series, so its teams come from the series and can't be changed here", true);
+      if (get('SELECT 1 FROM game_events WHERE game_id = ? UNION SELECT 1 FROM game_lineups WHERE game_id = ? UNION SELECT 1 FROM game_shots WHERE game_id = ? LIMIT 1', g.id, g.id, g.id)) {
+        return back(res, url, "This game has a scoresheet, so its teams can't be changed. Add a new game instead, or clear the scoresheet first.", true);
+      }
+    }
+    update('games', g.id, f);
     live.publish(g.id);
-    back(res, url, 'Game saved');
+    back(res, url, `Game saved${f.date !== g.date || f.time !== g.time || f.home_team_id !== g.home_team_id || f.away_team_id !== g.away_team_id ? clashes(f, g.id) : ''}`);
   } catch (e) { back(res, url, e.message, true); }
 });
 
@@ -783,9 +907,8 @@ api.use((req, res, next) => {
   try {
     const g = games.getGame(req.params.id);
     if (!canScore(req.user, g)) return res.status(403).json({ error: 'Not allowed to score this game' });
-    if (req.method === 'POST' && req.path !== '/meta' && !canChangeResult(req.user, g)) {
-      return res.status(403).json({ error: 'This game is final. Ask the league office or a scorekeeper to change it.' });
-    }
+    const lock = req.method === 'POST' && req.path !== '/meta' && resultLock(req.user, g);
+    if (lock) return res.status(403).json({ error: lock });
     req.game = g;
     next();
   } catch (e) { next(e); }
@@ -845,8 +968,7 @@ router.get('/news', (req, res) => {
 });
 router.get('/news/new', (req, res) => {
   if (req.user.role === 'scorekeeper') throw forbid();
-  const now = new Date();
-  res.render('admin/news-form', { title: 'New Story', n: { published: 1, team_id: req.user.role === 'team' ? req.user.team_id : null, published_at: now.toISOString().slice(0, 16), author: req.user.name || '' } });
+  res.render('admin/news-form', { title: 'New Story', n: { published: 0, team_id: req.user.role === 'team' ? req.user.team_id : null, published_at: fmt.nowLocal(getSettings().timezone).replace(' ', 'T').slice(0, 16), author: req.user.name || '' } });
 });
 function newsFields(req, current = {}) {
   const b = req.body;
@@ -854,8 +976,9 @@ function newsFields(req, current = {}) {
   const pub = str(b.published_at).replace('T', ' ');
   return {
     title: str(b.title), summary: nul(b.summary), body: str(b.body), team_id: teamId, author: nul(b.author),
-    featured: req.user.role === 'admin' && b.featured ? 1 : 0, published: b.published ? 1 : 0,
-    published_at: /^\d{4}-\d{2}-\d{2}/.test(pub) ? (pub.length === 16 ? pub + ':00' : pub) : new Date().toISOString().slice(0, 19).replace('T', ' '),
+    featured: req.user.role === 'admin' && b.featured ? 1 : 0,
+    published: b.publish === '1' || b.publish === '0' ? Number(b.publish) : b.published ? 1 : (current.published || 0),
+    published_at: /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}(:\d{2})?$/.test(pub) ? (pub.length === 16 ? pub + ':00' : pub) : fmt.nowLocal(getSettings().timezone),
     image_url: imageField(req, 'image_url', current.image_url),
   };
 }
@@ -866,8 +989,14 @@ router.post('/news', upload.any(), (req, res) => {
   let slug = fmt.slugify(f.title);
   if (get('SELECT id FROM news WHERE slug = ?', slug)) slug += '-' + Date.now().toString(36);
   const id = insert('news', { ...f, slug });
-  back(res, `/admin/news/${id}`, 'Story published');
+  back(res, `/admin/news/${id}`, storyMessage(f));
 });
+// what saving a story did: on the site now, later, or not at all
+function storyMessage(f) {
+  if (!f.published) return "Draft saved. It isn't on the site yet: use Preview to see it.";
+  if (f.published_at > fmt.nowLocal(getSettings().timezone)) return `Story scheduled: it appears on the site ${fmt.fmtDate(f.published_at.slice(0, 10), 'medium')} at ${fmt.fmtTime(f.published_at.slice(11, 16))}`;
+  return 'Story published';
+}
 router.get('/news/:id', (req, res) => {
   const n = get('SELECT * FROM news WHERE id = ?', Number(req.params.id));
   if (!n) throw notFound();
@@ -882,7 +1011,7 @@ router.post('/news/:id', upload.any(), (req, res) => {
   const f = newsFields(req, n);
   if (!f.title) return back(res, `/admin/news/${n.id}`, 'Title is required', true);
   update('news', n.id, f);
-  back(res, `/admin/news/${n.id}`, 'Story saved');
+  back(res, `/admin/news/${n.id}`, n.published && f.published && f.published_at <= fmt.nowLocal(getSettings().timezone) ? 'Story saved' : storyMessage(f));
 });
 
 // ---------------------------------------------------------------------------

@@ -14,9 +14,11 @@ const router = express.Router();
 // ---------- shared helpers (also used by team sites) ----------
 function notFound(msg = 'Not found') { const e = new Error(msg); e.status = 404; return e; }
 
+// a story is on the site once it is published and its publish time (league time) has come
+const liveNow = () => fmt.nowLocal(getSettings().timezone);
 function newsList({ teamId, leagueOnly, limit = 12, offset = 0 } = {}) {
-  const where = ['n.published = 1'];
-  const p = [];
+  const where = ['n.published = 1', 'n.published_at <= ?'];
+  const p = [liveNow()];
   if (teamId) { where.push('n.team_id = ?'); p.push(teamId); }
   if (leagueOnly) where.push('n.team_id IS NULL');
   return all(`SELECT n.*, t.slug AS team_slug, t.city AS team_city, t.name AS team_name, t.primary_color, t.secondary_color, t.abbr AS team_abbr, t.logo_url AS team_logo_url
@@ -73,7 +75,7 @@ function sponsors(teamId = null) {
     : all('SELECT * FROM sponsors WHERE team_id IS NULL ORDER BY sort_order, name');
 }
 
-const helpers = { newsList, tickerGames, teamRecord, cards, sponsors, recStr };
+const helpers = { newsList, storyFor, liveNow, tickerGames, teamRecord, cards, sponsors, recStr };
 
 router.use((req, res, next) => {
   const season = res.locals.season;
@@ -411,10 +413,20 @@ router.get('/news', (req, res) => {
   res.render('public/news', { title: 'News', items: items.slice(0, per), hasMore: items.length > per, page, team });
 });
 
+// A story not on the site yet (a draft, or one scheduled for later) can be previewed by whoever can edit it.
+function storyFor(req, slug) {
+  const n = get(`SELECT n.*, t.slug AS team_slug FROM news n LEFT JOIN teams t ON t.id = n.team_id WHERE n.slug = ?`, slug);
+  if (!n) return null;
+  if (n.published && n.published_at <= liveNow()) return n;
+  const u = req.user;
+  const canEdit = u && (u.role === 'admin' || (u.role === 'team' && u.team_id && u.team_id === n.team_id));
+  return canEdit ? { ...n, preview: n.published ? `Scheduled: this story appears on the site ${fmt.fmtDate(n.published_at.slice(0, 10), 'medium')} at ${fmt.fmtTime(n.published_at.slice(11, 16))}.` : 'Draft: only people who can edit this story see it.' } : null;
+}
 router.get('/news/:slug', (req, res, next) => {
-  const n = get(`SELECT n.*, t.slug AS team_slug FROM news n LEFT JOIN teams t ON t.id = n.team_id WHERE n.slug = ? AND n.published = 1`, req.params.slug);
+  const n = storyFor(req, req.params.slug);
   if (!n) return next();
   const team = n.team_id ? st.teamsMap().map.get(n.team_id) : null;
+  if (n.preview) res.set('Cache-Control', 'no-store');
   res.render('public/article', { title: n.title, n, team, more: newsList({ limit: 5 }).filter(x => x.id !== n.id).slice(0, 4) });
 });
 
@@ -429,7 +441,7 @@ router.get('/search', (req, res) => {
       WHERE (p.first_name || ' ' || p.last_name) LIKE ? OR p.last_name LIKE ? ORDER BY p.last_name, p.first_name LIMIT 40`, sid, like, like)
       .map(p => ({ ...p, team: p.team_id ? st.teamsMap().map.get(p.team_id) : null }));
     teams = st.teamsMap().rows.filter(t => `${t.city} ${t.name} ${t.abbr}`.toLowerCase().includes(q.toLowerCase()));
-    news = all('SELECT * FROM news WHERE published = 1 AND (title LIKE ? OR summary LIKE ?) ORDER BY published_at DESC LIMIT 10', like, like);
+    news = all('SELECT * FROM news WHERE published = 1 AND published_at <= ? AND (title LIKE ? OR summary LIKE ?) ORDER BY published_at DESC LIMIT 10', liveNow(), like, like);
   }
   res.render('public/search', { title: 'Search', q, players, teams, news });
 });

@@ -1,0 +1,8 @@
+<%- include('_head') %>
+<div class="card"><div class="card-b adm-error">
+  <div class="adm-error-ic" aria-hidden="true"><%= code === 403 ? '🔒' : code === 404 ? '🔎' : '⚠' %></div>
+  <h2><%= code === 403 ? "You don't have access to this" : code === 404 ? "We couldn't find that page" : 'Something went wrong' %></h2>
+  <p class="muted"><%= message %></p>
+  <p><a class="btn btn-primary" href="/admin">Back to the dashboard</a><% if (back) { %> <a class="btn" href="<%= back %>">Back to the last page</a><% } %></p>
+</div></div>
+<%- include('_foot') %>

@@ -26,6 +26,16 @@ function todayISO(tz) {
     return new Date().toISOString().slice(0, 10);
   }
 }
+// now as the league's wall clock shows it, 'YYYY-MM-DD HH:MM:SS' (how story times are stored)
+function nowLocal(tz) {
+  try {
+    const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: tz || 'America/Toronto', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' })
+      .formatToParts(new Date()).map(x => [x.type, x.value]));
+    return `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}:${p.second}`;
+  } catch {
+    return new Date().toISOString().slice(0, 19).replace('T', ' ');
+  }
+}
 function nowMinutes(tz) {
   const parts = new Intl.DateTimeFormat('en-GB', { timeZone: tz || 'America/Toronto', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date());
   const [h, m] = parts.split(':').map(Number);
@@ -211,7 +221,7 @@ function plusMinus(n) { return n > 0 ? `+${n}` : String(n || 0); }
 
 module.exports = {
   desig, desigName, toi, plusMinus,
-  parseISO, toISO, addDays, dayOfWeek, todayISO, nowMinutes, fmtDate, fmtTime, mmss, parseMMSS,
+  parseISO, toISO, addDays, dayOfWeek, todayISO, nowLocal, nowMinutes, fmtDate, fmtTime, mmss, parseMMSS,
   periodLabel, periodLengthSec, clockRemaining, statusText, pct, num, age, slugify, teamName,
   posName, isGoalie, initials, safeColor, contrastText, relTime, safeUrl, zonedEpoch, POSITIONS, DAYS, MONTHS,
 };

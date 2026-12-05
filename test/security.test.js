@@ -144,7 +144,7 @@ test("team managers can't take another team's players or change a final game", a
   const past = db.get('SELECT id FROM seasons WHERE is_current = 0 LIMIT 1');
   if (past) assert.equal((await form(`/admin/teams/${me}/roster?season=${past.id}`, { first_name: 'Late', last_name: 'Addition' }, { cookie })).status, 403);
 
-  const fin = db.get("SELECT * FROM games WHERE status = 'final' AND (home_team_id = ? OR away_team_id = ?) LIMIT 1", me, me);
+  const fin = db.get("SELECT * FROM games WHERE status = 'final' AND season_id = ? AND (home_team_id = ? OR away_team_id = ?) LIMIT 1", season, me, me);
   const api = (p, body) => request(`/admin/api/games/${fin.id}${p}`, { method: 'POST', cookie, headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(body) });
   const goal = await api('/events', { type: 'goal', team_id: me, period: 1, elapsed: 60, player_id: db.get('SELECT player_id FROM roster WHERE season_id = ? AND team_id = ? LIMIT 1', fin.season_id, me).player_id });
   assert.equal(goal.status, 403);
@@ -152,6 +152,18 @@ test("team managers can't take another team's players or change a final game", a
   assert.equal((await api('/reopen', {})).status, 403);
   assert.equal((await form(`/admin/games/${fin.id}`, { action: 'result', home_score: 9, away_score: 0 }, { cookie })).status, 403);
   assert.equal(db.get('SELECT home_score FROM games WHERE id = ?', fin.id).home_score, fin.home_score);
+});
+
+test("only the league office changes a past season's games", async () => {
+  const cookie = await login('scorekeeper@example.com', 'score123');
+  const old = db.get("SELECT g.* FROM games g JOIN seasons s ON s.id = g.season_id AND s.is_current = 0 WHERE g.status = 'final' LIMIT 1");
+  const r = await request(`/admin/api/games/${old.id}/reopen`, { method: 'POST', cookie, headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: '{}' });
+  assert.equal(r.status, 403);
+  assert.match((await r.json()).error, /past season/);
+  assert.equal((await form(`/admin/games/${old.id}`, { action: 'result', home_score: 1, away_score: 0 }, { cookie })).status, 403);
+  assert.equal(db.get('SELECT status FROM games WHERE id = ?', old.id).status, 'final');
+  // the scoresheet can still be read
+  assert.equal((await request(`/admin/games/${old.id}`, { cookie })).status, 200);
 });
 
 test('a final score entered by hand: played games only, not over a scoresheet, overtime by one goal', async () => {

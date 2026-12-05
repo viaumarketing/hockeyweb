@@ -107,7 +107,7 @@
             <td><%= p.position || '' %></td>
             <td class="small nowrap"><%= p.birthdate || '' %></td>
             <td class="small"><%= p.current_team || '' %></td>
-            <td style="text-align:right" class="nowrap"><% if (p.pick) { %><span class="small">#<%= p.pick.overall %> <%= (navTeams.find(t => t.id === p.pick.team_id) || {}).abbr %></span><% } else { %>
+            <td style="text-align:right" class="nowrap"><% if (p.pick) { %><span class="small">#<%= p.pick.overall %> <%= (teamById(p.pick.team_id) || {}).abbr %></span><% } else { %>
               <form method="post" action="/admin/draft-prospects/<%= p.id %>/delete" class="inline-form"><button class="btn btn-sm btn-danger" data-confirm="Remove <%= p.first_name %> <%= p.last_name %> from the pool?">✕</button></form><% } %></td>
           </tr>
         <% } %>

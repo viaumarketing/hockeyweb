@@ -1,11 +1,14 @@
 <%- include('_head') %>
-<form method="get" class="page-tools" style="margin-bottom:14px">
-  <input class="input" type="search" name="q" value="<%= q %>" placeholder="Search players…" style="max-width:320px">
+<% const _qs = (over) => { const o = { season: query.season || '', q, team: team || '', pos: pos || '', page, ...over }; return '?' + Object.entries(o).filter(([, v]) => v !== '' && v != null).map(([k, v]) => k + '=' + encodeURIComponent(v)).join('&'); }; %>
+<form method="get" class="page-tools" style="margin-bottom:14px;flex-wrap:wrap">
+  <input class="input" type="search" name="q" value="<%= q %>" placeholder="Name or hometown…" style="max-width:260px" aria-label="Search players">
+  <% if (isAdmin) { %><select class="select" name="team" data-autosubmit aria-label="Team"><option value="">All players</option><% for (const x of navTeams) { %><option value="<%= x.id %>" <%= team === x.id ? 'selected' : '' %>><%= x.city %> <%= x.name %></option><% } %><option value="none" <%= team === 'none' ? 'selected' : '' %>>Not on a team this season</option></select><% } %>
+  <select class="select" name="pos" data-autosubmit aria-label="Position"><option value="">Any position</option><option value="F" <%= pos === 'F' ? 'selected' : '' %>>Forwards</option><option value="D" <%= pos === 'D' ? 'selected' : '' %>>Defence</option><option value="G" <%= pos === 'G' ? 'selected' : '' %>>Goalies</option></select>
   <button class="btn">Search</button>
-  <span class="small muted">Showing <%= players.length %> player<%= players.length === 1 ? '' : 's' %>. Add new players from a team's roster page.</span>
+  <span class="small muted"><%= total ? `Showing ${(page - 1) * perPage + 1}–${(page - 1) * perPage + players.length} of ${total}` : 'No players' %>. New players are added from a team's roster page.</span>
 </form>
 <div class="card"><div class="tbl-wrap"><table class="tbl admin-tbl" data-sortable>
-  <thead><tr><th data-sort="s">Player</th><th data-sort="s">Pos</th><th data-sort="s">Team (<%= season ? season.name : '' %>)</th><th data-sort="n">#</th><th data-sort="s">Born</th><th data-sort="s">Hometown</th><th></th></tr></thead>
+  <thead><tr><th data-sort="s">Player</th><th data-sort="s">Pos</th><th data-sort="s">Team (<%= season ? season.name : '' %>)</th><th data-sort="n">#</th><th data-sort="s">Born</th><th data-sort="s">Hometown</th><th class="row-actions"></th></tr></thead>
   <tbody>
   <% for (const p of players) { %>
     <tr>
@@ -15,10 +18,17 @@
       <td><%= p.number || '' %></td>
       <td class="small nowrap"><%= p.birthdate || '' %></td>
       <td class="small"><%= p.hometown || '' %></td>
-      <td style="text-align:right" class="nowrap"><a class="btn btn-sm" href="/players/<%= p.id %>" target="_blank">Profile ↗</a> <a class="btn btn-sm btn-dark" href="/admin/players/<%= p.id %>">Edit</a></td>
+      <td class="nowrap row-actions"><a class="btn btn-sm" href="/players/<%= p.id %>" target="_blank">Profile ↗</a> <a class="btn btn-sm btn-dark" href="/admin/players/<%= p.id %>">Edit</a></td>
     </tr>
   <% } %>
   <% if (!players.length) { %><tr><td colspan="7" class="empty">No players found.</td></tr><% } %>
   </tbody>
 </table></div></div>
+<% if (pages > 1) { %>
+<nav class="pager" aria-label="Pages">
+  <% if (page > 1) { %><a class="btn btn-sm" href="<%= _qs({ page: page - 1 }) %>">← Previous</a><% } %>
+  <span class="small muted">Page <%= page %> of <%= pages %></span>
+  <% if (page < pages) { %><a class="btn btn-sm" href="<%= _qs({ page: page + 1 }) %>">Next →</a><% } %>
+</nav>
+<% } %>
 <%- include('_foot') %>

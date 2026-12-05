@@ -1,32 +1,41 @@
 <% const H = detail.home, A = detail.away; %>
 <%- include('_head', { topActions: (g.status !== 'cancelled' ? `<a class="btn btn-primary" href="/admin/games/${g.id}/live">${g.status === 'live' ? '● Continue live scoring' : g.status === 'final' ? '📝 Full scoresheet' : '▶ Score this game live'}</a> ` : '') + `<a class="btn" href="/games/${g.id}" target="_blank">Game centre ↗</a>` }) %>
 <div class="card" style="margin-bottom:18px">
-  <div class="card-b" style="display:flex;align-items:center;justify-content:center;gap:28px;flex-wrap:wrap;text-align:center">
+  <div class="card-b game-head">
     <div><img src="<%= teamLogo(A) %>" alt="" width="64" height="64"><div class="b"><%= A.city %> <%= A.name %></div><div class="small muted">Visitor</div></div>
-    <div style="font-family:var(--display);font-size:48px;font-weight:800"><%= g.status === 'scheduled' ? 'vs' : g.away_score + ' – ' + g.home_score %></div>
+    <div class="score"><%= g.status === 'scheduled' ? 'vs' : g.away_score + ' – ' + g.home_score %></div>
     <div><img src="<%= teamLogo(H) %>" alt="" width="64" height="64"><div class="b"><%= H.city %> <%= H.name %></div><div class="small muted">Home</div></div>
-    <div style="flex-basis:100%"><span class="status <%= g.status %>"><%= fmt.statusText(g) %></span> <span class="small muted">· <%= fmt.fmtDate(g.date, 'long') %> <%= fmt.fmtTime(g.time) %> · <%= g.venue || '' %></span></div>
+    <div class="when"><span class="status <%= g.status %>"><%= fmt.statusText(g) %></span> <span class="small muted">· <%= fmt.fmtDate(g.date, 'long') %> <%= fmt.fmtTime(g.time) %> · <%= g.venue || '' %></span></div>
   </div>
 </div>
 <div class="grid g-2" style="align-items:start">
   <div class="stack">
     <% if (g.status !== 'cancelled') { %>
     <div class="card"><div class="card-h"><h2>Quick final score</h2></div><div class="card-b">
+      <% if (lock) { %>
+      <p class="small muted" style="margin:0"><%= lock %></p>
+      <% } else if (detail.goals.length) { %>
+      <p class="small muted" style="margin:0">This game has a scoresheet: its score comes from the goals recorded. To change the score, open the <a href="/admin/games/<%= g.id %>/live">full scoresheet</a> and edit the goals.</p>
+      <% } else if (g.date > today) { %>
+      <p class="small muted" style="margin:0">The final score can be entered once the game has been played (<%= fmt.fmtDate(g.date, 'medium') %>). If it was played on another day, change its date first.</p>
+      <% } else { %>
       <p class="small muted" style="margin-top:0">No scoresheet? Enter just the final score — standings update right away. Use the live console to record goals, penalties and shots for full stats.</p>
       <form method="post" action="/admin/games/<%= g.id %>" class="form-grid">
         <input type="hidden" name="action" value="result">
         <label class="field"><span><%= A.abbr %> (visitor)</span><input type="number" name="away_score" min="0" value="<%= g.away_score || 0 %>"></label>
         <label class="field"><span><%= H.abbr %> (home)</span><input type="number" name="home_score" min="0" value="<%= g.home_score || 0 %>"></label>
         <label class="field"><span>Decided in</span><select name="final_type"><option value="REG">Regulation</option><option value="OT" <%= g.final_type === 'OT' ? 'selected' : '' %>>Overtime</option><option value="SO" <%= g.final_type === 'SO' ? 'selected' : '' %>>Shootout</option></select></label>
-        <div class="field" style="justify-content:flex-end"><button class="btn btn-ok" <%= detail.goals.length ? 'data-confirm="This game already has a scoresheet. Overwrite the score with this result?"' : '' %>>Save final</button></div>
+        <div class="field" style="justify-content:flex-end"><button class="btn btn-ok" <%- g.status === 'final' ? 'data-confirm="This game already has a final score. Replace it?"' : '' %>>Save final</button></div>
       </form>
+      <% } %>
     </div></div>
     <% } %>
     <% if (isAdmin) { %>
     <div class="card"><div class="card-h"><h2>Game status</h2></div><div class="card-b">
       <form method="post" action="/admin/games/<%= g.id %>" class="form-actions" style="margin:0">
-        <% if (g.status !== 'scheduled') { %><button class="btn" name="action" value="scheduled">Mark scheduled</button><% } %>
-        <% if (g.status !== 'postponed') { %><button class="btn" name="action" value="postponed">Postpone</button><% } %>
+        <% const _clears = ['final', 'live'].includes(g.status) ? ` data-confirm="This clears the game's ${g.status === 'final' ? 'final ' : ''}score. Continue?"` : ''; %>
+        <% if (g.status !== 'scheduled') { %><button class="btn" name="action" value="scheduled"<%- _clears %>>Mark scheduled</button><% } %>
+        <% if (g.status !== 'postponed') { %><button class="btn" name="action" value="postponed"<%- _clears %>>Postpone</button><% } %>
         <% if (g.status !== 'cancelled') { %><button class="btn" name="action" value="cancelled" data-confirm="Cancel this game?">Cancel game</button><% } %>
         <button class="btn btn-danger" name="action" value="delete" data-confirm="Permanently delete this game and its scoresheet?">Delete</button>
       </form>
@@ -61,8 +70,10 @@
   <% if (isAdmin) { %>
   <div class="card"><div class="card-h"><h2>Game details</h2></div><div class="card-b">
     <form method="post" action="/admin/games/<%= g.id %>" class="form-grid">
-      <label class="field"><span>Visitor</span><select name="away_team_id"><% for (const x of navTeams) { %><option value="<%= x.id %>" <%= x.id === g.away_team_id ? 'selected' : '' %>><%= x.city %> <%= x.name %></option><% } %></select></label>
-      <label class="field"><span>Home</span><select name="home_team_id"><% for (const x of navTeams) { %><option value="<%= x.id %>" <%= x.id === g.home_team_id ? 'selected' : '' %>><%= x.city %> <%= x.name %></option><% } %></select></label>
+      <% for (const [nm, lbl, cur] of [['away_team_id', 'Visitor', g.away_team_id], ['home_team_id', 'Home', g.home_team_id]]) { %>
+      <label class="field"><span><%= lbl %></span><% if (teamsFixed) { %><input type="hidden" name="<%= nm %>" value="<%= cur %>"><% } %><select <%- teamsFixed ? 'disabled' : 'name="' + nm + '"' %>><% for (const x of teamChoices(g.away_team_id, g.home_team_id)) { %><option value="<%= x.id %>" <%= x.id === cur ? 'selected' : '' %>><%= x.city %> <%= x.name %><%= x.active ? '' : ' (inactive)' %></option><% } %></select></label>
+      <% } %>
+      <% if (teamsFixed) { %><p class="small muted full" style="margin:-4px 0 0"><%= teamsFixed %></p><% } %>
       <label class="field"><span>Date</span><input type="date" name="date" value="<%= g.date %>" required></label>
       <label class="field"><span>Time</span><input type="time" name="time" value="<%= g.time || '' %>"></label>
       <label class="field"><span>Type</span><select name="game_type"><% for (const [v, l] of [['regular', 'Regular season'], ['playoff', 'Playoff'], ['exhibition', 'Exhibition']]) { %><option value="<%= v %>" <%= g.game_type === v ? 'selected' : '' %>><%= l %></option><% } %></select></label>

@@ -30,7 +30,7 @@
   <div class="tbl-wrap"><table class="tbl admin-tbl">
     <thead><tr><th>Season</th><th>Team</th><th>#</th><th>Status</th></tr></thead>
     <tbody>
-    <% for (const h of history) { const tm = navTeams.find(x => x.id === h.team_id) || {}; %>
+    <% for (const h of history) { const tm = teamById(h.team_id) || {}; %>
       <tr><td><%= h.season_name %></td><td><a href="/admin/teams/<%= h.team_id %>/roster?season=<%= h.season_id %>"><%= tm.abbr || '' %></a></td><td><%= h.number || '' %></td><td class="small"><%= h.status %></td></tr>
     <% } %>
     <% if (!history.length) { %><tr><td colspan="4" class="empty">Not on any roster.</td></tr><% } %>

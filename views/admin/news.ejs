@@ -1,3 +1,4 @@
+<% const _now = fmt.nowLocal(s.timezone); %>
 <%- include('_head', { topActions: '<a class="btn btn-primary" href="/admin/news/new">+ Write a story</a>' }) %>
 <div class="card"><div class="tbl-wrap"><table class="tbl admin-tbl">
   <thead><tr><th>Headline</th><th>Team</th><th>Published</th><th>Status</th><th></th></tr></thead>
@@ -7,8 +8,9 @@
       <td><b><%= n.title %></b><% if (n.featured) { %> <span class="badge badge-accent">Featured</span><% } %><div class="small muted"><%= n.summary || '' %></div></td>
       <td class="small"><%= n.team_id ? n.city + ' ' + n.team_name : 'League' %></td>
       <td class="small nowrap"><%= fmt.fmtDate(String(n.published_at).slice(0, 10), 'medium') %></td>
-      <td><span class="status <%= n.published ? 'final' : 'scheduled' %>"><%= n.published ? 'Published' : 'Draft' %></span></td>
-      <td class="nowrap" style="text-align:right"><% if (n.published) { %><a class="btn btn-sm" href="/news/<%= n.slug %>" target="_blank">View ↗</a> <% } %><a class="btn btn-sm btn-dark" href="/admin/news/<%= n.id %>">Edit</a></td>
+      <% const _st = !n.published ? 'Draft' : String(n.published_at) > _now ? 'Scheduled' : 'Published'; %>
+      <td><span class="status <%= _st === 'Published' ? 'final' : 'scheduled' %>"><%= _st %></span></td>
+      <td class="nowrap" style="text-align:right"><a class="btn btn-sm" href="/news/<%= n.slug %>" target="_blank"><%= _st === 'Published' ? 'View' : 'Preview' %> ↗</a> <a class="btn btn-sm btn-dark" href="/admin/news/<%= n.id %>">Edit</a></td>
     </tr>
   <% } %>
   <% if (!items.length) { %><tr><td colspan="5" class="empty">No stories yet.</td></tr><% } %>

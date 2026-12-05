@@ -1,0 +1,41 @@
+<%- include('_head', { topActions: `<a class="btn" href="/admin/teams/${t.id}/roster?season=${rseason.id}">Back to the roster</a>` }) %>
+<% const c = p.counts, will = c.new + c.add + c.update; %>
+<div class="card" style="margin-bottom:18px"><div class="card-b">
+  <p style="margin-top:0"><b><%= t.city %> <%= t.name %></b>, <%= rseason.name %>. Nothing has been saved yet: check what the import will do, then confirm.</p>
+  <ul class="import-sum">
+    <% if (c.new) { %><li><b><%= c.new %></b> new player<%= c.new === 1 ? '' : 's' %> added to the league and this roster</li><% } %>
+    <% if (c.add) { %><li><b><%= c.add %></b> player<%= c.add === 1 ? '' : 's' %> already in the system added to this roster</li><% } %>
+    <% if (c.update) { %><li><b><%= c.update %></b> player<%= c.update === 1 ? '' : 's' %> on the roster updated</li><% } %>
+    <% if (c.same) { %><li><b><%= c.same %></b> already up to date</li><% } %>
+    <% if (c.skip) { %><li class="bad"><b><%= c.skip %></b> line<%= c.skip === 1 ? '' : 's' %> skipped (see below)</li><% } %>
+  </ul>
+  <% if (p.ignored.length) { %><p class="small muted">Columns not used: <%= p.ignored.join(', ') %>.</p><% } %>
+  <form method="post" action="/admin/teams/<%= t.id %>/roster/import?season=<%= rseason.id %>" class="form-actions" style="margin:0">
+    <input type="hidden" name="confirm" value="1">
+    <textarea name="csv" hidden><%= text %></textarea>
+    <% if (will) { %><button class="btn btn-primary">Import <%= will %> player<%= will === 1 ? '' : 's' %></button><% } %>
+    <a class="btn" href="/admin/teams/<%= t.id %>/roster?season=<%= rseason.id %>#import">Cancel</a>
+  </form>
+</div></div>
+<div class="card"><div class="tbl-wrap"><table class="tbl admin-tbl">
+  <thead><tr><th>Line</th><th>Player</th><th>What happens</th></tr></thead>
+  <tbody>
+  <% for (const r of p.rows) { %>
+    <tr class="<%= r.kind === 'skip' ? 'row-bad' : r.kind === 'same' ? 'row-off' : '' %>">
+      <td class="small muted"><%= r.line %></td>
+      <td class="b"><%= r.who || '—' %></td>
+      <td class="small">
+        <% if (r.kind === 'skip') { %>Skipped: <%= r.why %>
+        <% } else if (r.kind === 'same') { %>No change
+        <% } else if (r.kind === 'new') { %>New player<%= r.f.number ? ', #' + r.f.number : '' %><% if (r.maybe) { %> <span class="warn-t">· someone with this name is already in the system (<%= r.maybe %>). If it's the same person, add them with "Already in the system?" instead.</span><% } %>
+        <% } else { %><%= r.kind === 'add' ? 'Added to this roster' : 'Updated' %><%
+             const ch = Object.entries({ ...r.playerChanges, ...r.rosterChanges }).map(([k, v]) => (k === 'first_name' || k === 'last_name' ? 'name' : (LABELS[k] || k)) + ' → ' + (k === 'number' ? '#' : '') + v);
+             if (ch.length) { %>: <%= [...new Set(ch)].join(', ') %><% } %>
+        <% } %>
+        <% if (r.notes && r.notes.length) { %><div class="warn-t">Not read: <%= r.notes.join('; ') %>.</div><% } %>
+      </td>
+    </tr>
+  <% } %>
+  </tbody>
+</table></div></div>
+<%- include('_foot') %>

@@ -91,7 +91,7 @@
             <% if (owner && (isAdmin || owner === u.team_id || list.public)) { %><span class="small muted">On <%= teamOf(owner).abbr %> list</span>
             <% } else { %>
             <form method="post" action="/admin/lists/<%= list.id %>/entries" class="inline-form" style="display:inline-flex;gap:6px">
-              <input type="hidden" name="player_id" value="<%= p.id %>">
+              <input type="hidden" name="player_id" value="<%= p.id %>"><input type="hidden" name="q" value="<%= q %>">
               <% if (isAdmin) { %><select class="select" name="team_id" required aria-label="Team"><option value="">Team…</option><% for (const t of teams) { %><option value="<%= t.id %>" <%= teamId === t.id ? 'selected' : '' %>><%= t.abbr %></option><% } %></select><% } %>
               <button class="btn btn-sm btn-primary">Add</button>
             </form>

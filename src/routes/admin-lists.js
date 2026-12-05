@@ -77,7 +77,10 @@ function listUrl(list, teamId, user) {
 router.post('/lists/:id/entries', notScorekeeper, (req, res) => {
   const list = lists.getList(req.params.id);
   const teamId = req.user.role === 'admin' ? Number(req.body.team_id) : req.user.team_id;
-  const url = listUrl(list, teamId, req.user);
+  let url = listUrl(list, teamId, req.user);
+  // back to the same search results, to add the next player
+  const q = String(req.body.q || '').trim().slice(0, 60);
+  if (q) url += `${url.includes('?') ? '&' : '?'}q=${encodeURIComponent(q)}`;
   attempt(res, url, () => {
     if (!teamId) throw Object.assign(new Error('Choose the team this player goes on'), { status: 400 });
     const force = req.user.role === 'admin' && !!req.body.force;

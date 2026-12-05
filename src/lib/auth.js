@@ -90,9 +90,17 @@ const isAdmin = u => !!u && u.role === 'admin';
 const canManageTeam = (u, teamId) => !!u && (u.role === 'admin' || (u.role === 'team' && !!u.team_id && u.team_id === Number(teamId)));
 const canScore = (u, game) => !!u && (u.role === 'admin' || u.role === 'scorekeeper'
   || (u.role === 'team' && !!u.team_id && game && (u.team_id === game.home_team_id || u.team_id === game.away_team_id)));
-// A team manager can score their own team's games, but once a game is final only the league
-// office and scorekeepers change it.
-const canChangeResult = (u, game) => canScore(u, game) && (u.role !== 'team' || game.status !== 'final');
+// Why a user who can see a game's scoresheet may not change it (null when they may): a team
+// manager can score their own team's games until they are final, and only the league office
+// changes a past season's games.
+function resultLock(u, game) {
+  if (!u || u.role === 'admin') return null;
+  const cur = require('./settings').currentSeason();
+  if (!cur || game.season_id !== cur.id) return 'This game is from a past season. Only the league office can change it.';
+  if (u.role === 'team' && game.status === 'final') return 'This game is final. Ask the league office or a scorekeeper to change it.';
+  return null;
+}
+const canChangeResult = (u, game) => canScore(u, game) && !resultLock(u, game);
 
 function requireLogin(req, res, next) {
   if (req.user) return next();
@@ -154,5 +162,5 @@ function clearFailedLogins(req) { fails.delete('email:' + loginEmail(req)); }
 
 module.exports = {
   hashPassword, verifyPassword, checkPassword, parseCookies, createSession, destroySession, endSessions, loadUser,
-  isAdmin, canManageTeam, canScore, canChangeResult, requireLogin, requireRole, sameOrigin, loginThrottle, recordFailedLogin, clearFailedLogins,
+  isAdmin, canManageTeam, canScore, canChangeResult, resultLock, requireLogin, requireRole, sameOrigin, loginThrottle, recordFailedLogin, clearFailedLogins,
 };

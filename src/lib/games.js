@@ -382,7 +382,15 @@ function reopen(gameId) {
 function setStatus(gameId, status) {
   const g = getGame(gameId);
   if (!['scheduled', 'postponed', 'cancelled'].includes(status)) throw badReq('Bad status');
-  run('UPDATE games SET status = ?, clock_running = 0 WHERE id = ?', status, g.id);
+  if (status === 'cancelled') run('UPDATE games SET status = ?, clock_running = 0 WHERE id = ?', status, g.id);
+  else {
+    // back to unplayed: a scoresheet has to be cleared first; a score typed in by hand goes
+    if (get('SELECT 1 FROM game_events WHERE game_id = ? LIMIT 1', g.id)) {
+      throw badReq(`This game has a scoresheet. Delete its goals and penalties in the scoresheet before marking it ${status}.`);
+    }
+    run(`UPDATE games SET status = ?, home_score = 0, away_score = 0, final_type = NULL, so_winner_team_id = NULL,
+      period = 0, intermission = 0, clock_running = 0, clock_remaining = NULL, clock_set_at = NULL WHERE id = ?`, status, g.id);
+  }
   touch(g.id);
   live.publish(g.id);
 }
@@ -396,6 +404,7 @@ function quickResult(gameId, { home_score, away_score, final_type }) {
     throw badReq('This game has a scoresheet: the score comes from its goals. Open the scoresheet to change them.');
   }
   if (ft !== 'REG' && Math.abs(hs - as) !== 1) throw badReq(`A game decided in ${ft === 'OT' ? 'overtime' : 'a shootout'} is won by one goal`);
+  if (hs === as && g.game_type === 'playoff') throw badReq('A playoff game needs a winner');
   run(`UPDATE games SET status = 'final', home_score = ?, away_score = ?, final_type = ?, so_winner_team_id = ?, clock_running = 0 WHERE id = ?`,
     hs, as, ft, ft === 'SO' ? (hs > as ? g.home_team_id : g.away_team_id) : null, g.id);
   touch(g.id);

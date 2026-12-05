@@ -1,4 +1,5 @@
-<%- include('_head', { topActions: n.id && n.published ? `<a class="btn" href="/news/${n.slug}" target="_blank">View story ↗</a>` : '' }) %>
+<% const _live = n.id && n.published && String(n.published_at).replace('T', ' ') <= fmt.nowLocal(s.timezone); %>
+<%- include('_head', { topActions: n.id ? `<a class="btn" href="/news/${n.slug}" target="_blank">${_live ? 'View story ↗' : 'Preview ↗'}</a>` : '' }) %>
 <form method="post" action="<%= n.id ? '/admin/news/' + n.id : '/admin/news' %>" enctype="multipart/form-data">
 <div class="layout">
   <div class="card"><div class="card-b">
@@ -11,15 +12,23 @@
   </div></div>
   <aside class="stack">
     <div class="card"><div class="card-h"><h3>Publishing</h3></div><div class="card-b stack">
-      <label class="check"><input type="checkbox" name="published" value="1" <%= n.published ? 'checked' : '' %>> Published (visible on the site)</label>
+      <p class="small" style="margin:0"><% if (!n.id) { %>New story, not saved yet.<% } else if (!n.published) { %><span class="tt-st pending">Draft</span> Only people who can edit it see it.<% } else if (!_live) { %><span class="tt-st pending">Scheduled</span> It appears on the site at the publish time.<% } else { %><span class="tt-st accepted">Published</span> It is on the site.<% } %></p>
       <% if (isAdmin) { %><label class="check"><input type="checkbox" name="featured" value="1" <%= n.featured ? 'checked' : '' %>> Feature on the home page</label><% } %>
-      <label class="field"><span>Publish date</span><input type="datetime-local" name="published_at" value="<%= n.published_at || '' %>"></label>
+      <label class="field"><span>Publish date and time</span><input type="datetime-local" name="published_at" value="<%= n.published_at || '' %>"><small>League time (<%= s.timezone %>). A time in the future schedules the story.</small></label>
       <label class="field"><span>Author</span><input type="text" name="author" value="<%= n.author || '' %>"></label>
       <% if (isAdmin) { %>
-      <label class="field"><span>Team</span><select name="team_id"><option value="">League-wide story</option><% for (const x of navTeams) { %><option value="<%= x.id %>" <%= n.team_id === x.id ? 'selected' : '' %>><%= x.city %> <%= x.name %></option><% } %></select><small>Team stories also appear on that team's website.</small></label>
+      <label class="field"><span>Team</span><select name="team_id"><option value="">League-wide story</option><% for (const x of teamChoices(n.team_id)) { %><option value="<%= x.id %>" <%= n.team_id === x.id ? 'selected' : '' %>><%= x.city %> <%= x.name %></option><% } %></select><small>Team stories also appear on that team's website.</small></label>
       <% } %>
-      <div class="form-actions" style="margin:0"><button class="btn btn-primary"><%= n.id ? 'Save' : 'Publish' %></button>
-      <% if (n.id) { %><button class="btn btn-danger" name="action" value="delete" data-confirm="Delete this story?">Delete</button><% } %></div>
+      <div class="form-actions" style="margin:0">
+        <% if (n.id && n.published) { %>
+        <button class="btn btn-primary" name="publish" value="1">Save</button>
+        <button class="btn" name="publish" value="0">Unpublish</button>
+        <% } else { %>
+        <button class="btn btn-primary" name="publish" value="1">Publish</button>
+        <button class="btn" name="publish" value="0"><%= n.id ? 'Save draft' : 'Save as draft' %></button>
+        <% } %>
+        <% if (n.id) { %><button class="btn btn-danger" name="action" value="delete" data-confirm="Delete this story?" formnovalidate>Delete</button><% } %>
+      </div>
     </div></div>
     <div class="card"><div class="card-h"><h3>Image</h3></div><div class="card-b stack">
       <% if (n.image_url) { %><img src="<%= n.image_url %>" alt="" style="width:100%;border-radius:10px"><% } %>

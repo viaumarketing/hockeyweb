@@ -2,6 +2,7 @@
 <main id="main" class="page"><div class="container">
   <div class="layout">
     <article class="article">
+      <% if (n.preview) { %><div class="preview-bar" role="status"><b>Preview.</b> <%= n.preview %></div><% } %>
       <%- include('../partials/art', { artTeam: team, artCls: '', artImg: n.image_url }) %>
       <div class="article-body">
         <span class="tag"><%= team ? team.city + ' ' + team.name : 'League News' %></span>

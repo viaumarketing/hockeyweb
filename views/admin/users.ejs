@@ -12,7 +12,7 @@
       <td class="b"><%= x.email %><% if (x.id === u.id) { %> <span class="badge">You</span><% } %></td>
       <td><input class="input" form="<%= fid %>" name="name" value="<%= x.name || '' %>"></td>
       <td><select class="select" form="<%= fid %>" name="role"><% for (const [v, l] of [['admin', 'League admin'], ['team', 'Team manager'], ['scorekeeper', 'Scorekeeper']]) { %><option value="<%= v %>" <%= x.role === v ? 'selected' : '' %>><%= l %></option><% } %></select></td>
-      <td><select class="select" form="<%= fid %>" name="team_id"><option value="">—</option><% for (const t of navTeams) { %><option value="<%= t.id %>" <%= x.team_id === t.id ? 'selected' : '' %>><%= t.abbr %></option><% } %></select></td>
+      <td><select class="select" form="<%= fid %>" name="team_id"><option value="">—</option><% for (const t of teamChoices(x.team_id)) { %><option value="<%= t.id %>" <%= x.team_id === t.id ? 'selected' : '' %>><%= t.abbr %></option><% } %></select></td>
       <td><input class="input" form="<%= fid %>" type="password" name="password" placeholder="unchanged" autocomplete="new-password" style="width:140px"></td>
       <td class="nowrap" style="text-align:right"><form id="<%= fid %>" class="inline-form" method="post" action="/admin/users"><input type="hidden" name="id" value="<%= x.id %>"><button class="btn btn-sm">Save</button><% if (x.id !== u.id) { %> <button class="btn btn-sm btn-danger" name="action" value="delete" data-confirm="Delete <%= x.email %>?">✕</button><% } %></form></td>
     </tr>

@@ -12,6 +12,15 @@ const db = new DatabaseSync(DB_PATH);
 db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
 db.exec(fs.readFileSync(path.join(__dirname, 'schema.sql'), 'utf8'));
 
+// Name search that ignores case and accents: fold('Gagné') is 'gagne', and words('Marc-Antoine Gagné') is
+// ' marc antoine gagne ', so LIKE '% gag%' finds a word that starts with what was typed.
+const fold = s => (s == null ? null : String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase());
+const words = s => (s == null ? null : ` ${fold(s).replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `);
+db.function('fold', { deterministic: true }, fold);
+db.function('words', { deterministic: true }, words);
+// LIKE patterns for what someone typed: one per word, each matching the start of a word
+const startsLike = q => String(q || '').split(/\s+/).map(w => words(w).trim()).filter(Boolean).slice(0, 4).map(w => `% ${w.replace(/[%_\\]/g, '')}%`);
+
 // Columns added after the first release: add them to databases created before.
 function addColumn(table, col, def) {
   if (!db.prepare(`PRAGMA table_info(${table})`).all().some(c => c.name === col)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`);
@@ -84,4 +93,4 @@ function norm(v) {
   return v;
 }
 
-module.exports = { db, all, get, run, tx, insert, update, getVersion, bump, DATA_DIR, UPLOAD_DIR, DB_PATH };
+module.exports = { db, all, get, run, tx, insert, update, getVersion, bump, fold, words, startsLike, DATA_DIR, UPLOAD_DIR, DB_PATH };

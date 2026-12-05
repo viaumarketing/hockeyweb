@@ -3,23 +3,23 @@
 <form method="get" class="page-tools" style="margin-bottom:14px;flex-wrap:wrap">
   <select class="select" name="season" data-autosubmit aria-label="Season"><% for (const x of seasons) { %><option value="<%= x.id %>" <%= sseason && x.id === sseason.id ? 'selected' : '' %>><%= x.name %></option><% } %></select>
   <select class="select" name="team" data-autosubmit aria-label="Team"><option value="">All teams</option><% for (const x of navTeams) { %><option value="<%= x.id %>" <%= teamId === x.id ? 'selected' : '' %>><%= x.city %> <%= x.name %></option><% } %></select>
-  <select class="select" name="status" data-autosubmit aria-label="Status"><option value="">Any status</option><% for (const x of ['scheduled', 'live', 'final', 'postponed', 'cancelled']) { %><option value="<%= x %>" <%= status === x ? 'selected' : '' %>><%= x[0].toUpperCase() + x.slice(1) %></option><% } %></select>
+  <select class="select" name="status" data-autosubmit aria-label="Status"><option value="">Any status</option><option value="needs-result" <%= status === 'needs-result' ? 'selected' : '' %>>Needs a result</option><% for (const x of ['scheduled', 'live', 'final', 'postponed', 'cancelled']) { %><option value="<%= x %>" <%= status === x ? 'selected' : '' %>><%= x[0].toUpperCase() + x.slice(1) %></option><% } %></select>
   <select class="select" name="month" data-autosubmit aria-label="Month"><option value="">All months</option><% for (const m of months) { %><option value="<%= m %>" <%= month === m ? 'selected' : '' %>><%= fmt.MONTHS[Number(m.slice(5)) - 1] %> <%= m.slice(0, 4) %></option><% } %></select>
   <span class="small muted"><%= list.length %> game<%= list.length === 1 ? '' : 's' %></span>
 </form>
 <div class="card" style="margin-bottom:18px"><div class="tbl-wrap"><table class="tbl admin-tbl">
-  <thead><tr><th>Date</th><th>Time</th><th>Type</th><th>Visitor</th><th>Home</th><th>Score</th><th>Status</th><th></th></tr></thead>
+  <thead><tr><th>Date</th><th>Time</th><th class="hide-sm">Type</th><th>Visitor</th><th>Home</th><th>Score</th><th>Status</th><th class="row-actions"></th></tr></thead>
   <tbody>
-  <% for (const g of list) { const past = g.date < today; %>
-    <tr class="<%= g.status === 'live' ? 'row-live' : '' %>">
+  <% let _marked = false; for (const g of list) { const past = g.date < today, first = !_marked && g.date >= today; if (first) _marked = true; %>
+    <tr id="g<%= g.id %>" class="<%= g.status === 'live' ? 'row-live' : g.date === today ? 'row-today' : '' %>"<%- first ? ' data-today' : '' %>>
       <td class="nowrap"><%= fmt.fmtDate(g.date, 'short') %></td>
       <td class="nowrap small"><%= fmt.fmtTime(g.time) %></td>
-      <td class="small"><%= g.game_type === 'regular' ? 'REG' : g.game_type === 'playoff' ? (g.series_label || 'Playoff') : 'EXH' %><%= g.game_number ? ' #' + g.game_number : '' %></td>
+      <td class="small hide-sm"><%= g.game_type === 'regular' ? 'REG' : g.game_type === 'playoff' ? (g.series_label || 'Playoff') : 'EXH' %><%= g.game_number ? ' #' + g.game_number : '' %></td>
       <td><span class="team-cell"><img src="<%= teamLogo(g.away) %>" alt=""><%= g.away.abbr %></span></td>
       <td><span class="team-cell"><img src="<%= teamLogo(g.home) %>" alt=""><%= g.home.abbr %></span></td>
       <td class="b nowrap"><%= ['scheduled', 'postponed', 'cancelled'].includes(g.status) ? '—' : g.away_score + '–' + g.home_score %><%= g.final_type && g.final_type !== 'REG' && g.status === 'final' ? ' ' + g.final_type : '' %></td>
       <td><span class="status <%= g.status %>"><%= g.status === 'live' ? fmt.statusText(g) : g.status %></span><% if (past && g.status === 'scheduled') { %> <span class="small" style="color:var(--accent)">needs result</span><% } %></td>
-      <td class="nowrap" style="text-align:right">
+      <td class="nowrap row-actions">
         <% if (canScore(g) && g.status !== 'cancelled') { %><a class="btn btn-sm <%= g.status === 'live' ? 'btn-primary' : '' %>" href="/admin/games/<%= g.id %>/live"><%= g.status === 'live' ? '● Live' : g.status === 'final' ? 'Scoresheet' : '▶ Score' %></a><% } %>
         <a class="btn btn-sm btn-dark" href="/admin/games/<%= g.id %>">Edit</a>
       </td>

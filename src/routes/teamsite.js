@@ -73,8 +73,9 @@ router.get('/news', (req, res) => {
 });
 
 router.get('/news/:slug', (req, res, next) => {
-  const n = get('SELECT * FROM news WHERE slug = ? AND published = 1', req.params.slug);
+  const n = helpers.storyFor(req, req.params.slug);
   if (!n) return next();
+  if (n.preview) res.set('Cache-Control', 'no-store');
   const team = n.team_id ? st.teamsMap().map.get(n.team_id) : null;
   res.render('public/article', { title: n.title, n, team, more: helpers.newsList({ teamId: req.siteTeam.id, limit: 5 }).filter(x => x.id !== n.id).slice(0, 4) });
 });

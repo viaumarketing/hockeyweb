@@ -140,7 +140,16 @@ app.use((err, req, res, next) => {
   if (req.path.startsWith('/api/') || req.path.startsWith('/admin/api/') || (req.headers.accept || '').includes('application/json')) {
     return res.status(code).json({ error: code >= 500 ? 'Server error' : err.message });
   }
-  res.status(code).render('public/error', { title: code === 403 ? 'Not allowed' : 'Something went wrong', code, message: code >= 500 ? 'An unexpected error occurred.' : err.message });
+  const message = code >= 500 ? 'An unexpected error occurred. Try again, and if it keeps happening, tell the league office what you were doing.' : err.message;
+  // in the league office, the error keeps the office's menu and a way back
+  if (req.user && req.path.startsWith('/admin')) {
+    const u = req.user;
+    let backUrl = null;
+    try { const r = new URL(req.get('Referer') || '', `${req.protocol}://${req.get('host')}`); if (r.host === req.get('host') && r.pathname.startsWith('/admin') && r.pathname !== req.path) backUrl = r.pathname + r.search; } catch { /* none */ }
+    Object.assign(res.locals, { u, isAdmin: u.role === 'admin', myTeam: u.team_id ? stats.teamsMap().map.get(u.team_id) || null : null, tradeBadge: 0, liveDraft: null, disc: { review: 0, current: 0 }, playoffBadge: null, topActions: '' });
+    return res.status(code).render('admin/error', { title: code === 403 ? 'Not allowed' : code === 404 ? 'Not found' : 'Something went wrong', code, message, back: backUrl });
+  }
+  res.status(code).render('public/error', { title: code === 403 ? 'Not allowed' : 'Something went wrong', code, message });
 });
 
 if (process.env.DEMO_SIMULATOR) require('./src/lib/simulator').start();
