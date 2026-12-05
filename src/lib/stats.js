@@ -2,19 +2,29 @@
 // Stats engine: everything (standings, scoring, goalie numbers, team special teams)
 // is derived from games + game events, so editing a game instantly re-flows everywhere.
 
-const { all, get, getVersion } = require('../db');
+const { all, get, getVersion, seasonVersion, resultsVersion } = require('../db');
 const { getSettings } = require('./settings');
 const { periodLengthSec, clockRemaining, mmss, periodLabel } = require('./format');
 const penLib = require('./penalties');
 
 const memoStore = new Map();
-function memo(key, fn) {
-  const v = getVersion();
+// A result kept until the data it comes from changes. v is that data's version: by default any
+// change; seasonVersion(id) for a season's games; resultsVersion(id) for its final results (see
+// inSeason in db.js). When there are too many, the ones used longest ago go.
+const MEMO_MAX = 500;
+function memo(key, fn, v = getVersion()) {
   const hit = memoStore.get(key);
-  if (hit && hit.v === v) return hit.data;
-  if (memoStore.size > 400) memoStore.clear();
+  if (hit && hit.v === v) {
+    memoStore.delete(key);
+    memoStore.set(key, hit);
+    return hit.data;
+  }
   const data = fn();
+  memoStore.delete(key);
   memoStore.set(key, { v, data });
+  if (memoStore.size > MEMO_MAX) {
+    for (const k of memoStore.keys()) { memoStore.delete(k); if (memoStore.size <= MEMO_MAX * 0.8) break; }
+  }
   return data;
 }
 
@@ -36,7 +46,7 @@ function rosterIndex(seasonId) {
     const m = new Map();
     for (const r of all('SELECT * FROM roster WHERE season_id = ?', seasonId)) m.set(`${r.team_id}:${r.player_id}`, r);
     return m;
-  });
+  }, seasonVersion(seasonId));
 }
 
 function groupBy(rows, key) {
@@ -233,7 +243,7 @@ function seasonData(seasonId, gameType = 'regular') {
     const analyses = new Map();
     for (const g of games) analyses.set(g.id, analyzeGame(g, evBy.get(g.id) || [], shBy.get(g.id) || [], s));
     return { games, evBy, shBy, luBy, psBy, oiBy, analyses };
-  });
+  }, resultsVersion(seasonId));
 }
 
 function seasonTeamIds(seasonId) {
@@ -244,7 +254,7 @@ function seasonTeamIds(seasonId) {
     const cur = get('SELECT is_current FROM seasons WHERE id = ?', seasonId);
     if (cur && cur.is_current) for (const t of teamsMap().rows) if (t.active) ids.add(t.id);
     return ids;
-  });
+  }, seasonVersion(seasonId));
 }
 
 // ---------------------------------------------------------------------------
@@ -387,7 +397,7 @@ function standings(seasonId) {
       rows: ranked, byDivision, byConference, hasTies, h2h: H, tiebreakers: keys.map(k => TB.get(k)), primary: keys[0],
       hasConferences: byConference.length > 1 && byConference.some(c => c.name !== 'League'),
     };
-  });
+  }, resultsVersion(seasonId));
 }
 
 // ---------------------------------------------------------------------------
@@ -407,7 +417,7 @@ function apGameCounts(seasonId) {
       JOIN games g ON g.id = l.game_id AND g.season_id = r.season_id AND g.status IN ('final', 'live')
       WHERE r.season_id = ? AND r.status = 'AP' GROUP BY r.team_id, r.player_id`, seasonId)) m.set(`${r.team_id}:${r.player_id}`, r.n);
     return m;
-  });
+  }, seasonVersion(seasonId));
 }
 
 function skaterStats(seasonId, gameType = 'regular') {
@@ -474,7 +484,7 @@ function skaterStats(seasonId, gameType = 'regular') {
     }
     rows.sort((a, b) => b.pts - a.pts || b.g - a.g || a.gp - b.gp || a.player.last_name.localeCompare(b.player.last_name));
     return rows;
-  });
+  }, resultsVersion(seasonId));
 }
 
 function goalieStats(seasonId, gameType = 'regular') {
@@ -513,7 +523,7 @@ function goalieStats(seasonId, gameType = 'regular') {
     }
     rows.sort((a, b) => b.w - a.w || (a.gaa ?? 99) - (b.gaa ?? 99));
     return rows;
-  });
+  }, resultsVersion(seasonId));
 }
 
 function teamStats(seasonId, gameType = 'regular') {
@@ -554,7 +564,7 @@ function teamStats(seasonId, gameType = 'regular') {
     }));
     rows.sort((a, b) => b.gfpg - a.gfpg);
     return rows;
-  });
+  }, resultsVersion(seasonId));
 }
 
 function leaders(seasonId, n = 5, gameType = 'regular') {
@@ -578,7 +588,7 @@ function leaders(seasonId, n = 5, gameType = 'regular') {
       shutouts: top(gs.filter(r => r.so > 0), (a, b) => b.so - a.so || b.w - a.w),
       minGp,
     };
-  });
+  }, resultsVersion(seasonId));
 }
 
 // ---------------------------------------------------------------------------
@@ -696,7 +706,7 @@ function memoGoalCounts(g) {
       if (r.gid === g.id) out.set(r.id, c);
     }
     return out;
-  });
+  }, seasonVersion(g.season_id));
 }
 
 // ---------------------------------------------------------------------------
@@ -801,7 +811,7 @@ function playoffSeries(seasonId) {
       if (sr.first < rd.first) rd.first = sr.first;
     }
     return [...rounds.values()].sort((a, b) => a.first.localeCompare(b.first));
-  });
+  }, seasonVersion(seasonId));
 }
 
 function teamRoster(seasonId, teamId) {

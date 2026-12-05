@@ -6,7 +6,7 @@ const path = require('path');
 const crypto = require('crypto');
 const multer = require('multer');
 
-const { all, get, run, tx, insert, update, startsLike, UPLOAD_DIR } = require('../db');
+const { all, get, run, tx, insert, update, startsLike, inSeason, UPLOAD_DIR } = require('../db');
 const { getSettings, setSettings, DEFAULTS } = require('../lib/settings');
 const { requireLogin, requireRole, canManageTeam, canScore, canChangeResult, resultLock, hashPassword, checkPassword, endSessions } = require('../lib/auth');
 const st = require('../lib/stats');
@@ -958,23 +958,29 @@ const ok = (req, res) => res.json({ state: consoleState(req.game.id) });
 // after the server saved a change, the console sends it again: answer the repeat without
 // saving it twice (a goal must not count double). The change and its id are saved together,
 // so this holds across a restart too.
+// Scoring changes only this game's season: the stats cached for other seasons stay, and this
+// season's standings and stats too until the game is final (see inSeason).
 let requestsSaved = 0;
+const notFinal = id => () => (get('SELECT status FROM games WHERE id = ?', id) || {}).status !== 'final';
 const wrap = fn => (req, res, next) => {
   try {
-    const gid = req.game.id;
-    const rid = String(req.get('X-Request-Id') || '').slice(0, 64);
-    const reply = (id, extra) => res.json(Object.assign(id ? { id, state: consoleState(gid) } : { state: consoleState(gid) }, extra));
-    if (rid) {
-      const done = get('SELECT event_id FROM console_requests WHERE game_id = ? AND request_id = ?', gid, rid);
-      if (done) return reply(done.event_id, { repeat: true });
-    }
-    const id = tx(() => {
-      const r = fn(req, res);
-      if (rid) run('INSERT INTO console_requests (game_id, request_id, event_id, created_at) VALUES (?, ?, ?, ?)', gid, rid, typeof r === 'number' ? r : null, Date.now());
-      return r;
-    });
-    if (rid && ++requestsSaved % 500 === 0) run('DELETE FROM console_requests WHERE created_at < ?', Date.now() - 14 * 86400e3);
-    reply(typeof id === 'number' ? id : null);
+    const wasFinal = req.game.status === 'final';
+    inSeason(req.game.season_id, () => {
+      const gid = req.game.id;
+      const rid = String(req.get('X-Request-Id') || '').slice(0, 64);
+      const reply = (id, extra) => res.json(Object.assign(id ? { id, state: consoleState(gid) } : { state: consoleState(gid) }, extra));
+      if (rid) {
+        const done = get('SELECT event_id FROM console_requests WHERE game_id = ? AND request_id = ?', gid, rid);
+        if (done) return reply(done.event_id, { repeat: true });
+      }
+      const id = tx(() => {
+        const r = fn(req, res);
+        if (rid) run('INSERT INTO console_requests (game_id, request_id, event_id, created_at) VALUES (?, ?, ?, ?)', gid, rid, typeof r === 'number' ? r : null, Date.now());
+        return r;
+      });
+      if (rid && ++requestsSaved % 500 === 0) run('DELETE FROM console_requests WHERE created_at < ?', Date.now() - 14 * 86400e3);
+      reply(typeof id === 'number' ? id : null);
+    }, () => !wasFinal && notFinal(req.game.id)());
   } catch (e) { next(e); }
 };
 

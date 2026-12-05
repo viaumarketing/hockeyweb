@@ -1,6 +1,6 @@
 'use strict';
 const express = require('express');
-const { all, get, words, searchWords } = require('../db');
+const { all, get, words, searchWords, getVersion } = require('../db');
 const st = require('../lib/stats');
 const suspensions = require('../lib/suspensions');
 const fmt = require('../lib/format');
@@ -392,10 +392,29 @@ function gameSuspensions(g) {
   return { suspended: list, penSusp: suspensions.byEvent(g.id, { publicOnly: true }) };
 }
 
-router.get('/games/:id', (req, res, next) => {
+// The box score a game page loads again after each goal or shot while the game is live. Everyone
+// watching asks for it at the same moment, so it is built once per change and shared; after a few
+// seconds it is built again anyway, as its clock has moved on.
+const boxes = new Map();
+function gameBox(req, res, next) {
+  const key = `${req.params.id}|${res.locals.L}|${res.locals.LG}`;
+  const v = getVersion(), hit = boxes.get(key);
+  if (hit && hit.v === v && Date.now() - hit.at < 10000) return res.type('html').send(hit.html);
   const data = gamePageData(req.params.id);
   if (!data) return next();
-  if (req.query.fragment) return res.render('public/_gamebox', data);
+  res.render('public/_gamebox', data, (err, html) => {
+    if (err) return next(err);
+    if (boxes.size >= 200) boxes.clear();
+    boxes.set(key, { v, at: Date.now(), html });
+    res.type('html').send(html);
+  });
+}
+helpers.gameBox = gameBox;
+
+router.get('/games/:id', (req, res, next) => {
+  if (req.query.fragment) return gameBox(req, res, next);
+  const data = gamePageData(req.params.id);
+  if (!data) return next();
   res.render('public/game', data);
 });
 

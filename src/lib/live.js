@@ -7,6 +7,22 @@ const { teamLogoUrl } = require('./logo');
 const { statusText, periodLabel, clockRemaining, fmtTime, fmtDate } = require('./format');
 
 const clients = new Set();
+// Each open page holds a connection. Past this many, more visitors get the page without live
+// updates (their browser asks again every 30 seconds); signed-in people (scorekeepers, the
+// draft room) always get through. Many fans share one address at a rink, so there is no limit
+// per address.
+const MAX_CLIENTS = Math.max(1, Number.parseInt(process.env.LIVE_MAX_CLIENTS, 10) || 5000);
+// a browser this far behind (a phone that lost its signal) is let go; it reconnects and catches up
+const MAX_BEHIND = 256 * 1024;
+
+function drop(c) {
+  clients.delete(c);
+  try { c.res.destroy(); } catch { /* already closed */ }
+}
+function send(c, data) {
+  if (c.res.writableLength > MAX_BEHIND) return drop(c);
+  try { c.res.write(data); } catch { drop(c); }
+}
 
 function teamBrief(t, score, shots) {
   if (!t) return null;
@@ -61,6 +77,7 @@ function subscribe(req, res, gameIds, topics) {
     Connection: 'keep-alive',
     'X-Accel-Buffering': 'no',
   });
+  if (clients.size >= MAX_CLIENTS && !req.user) return res.end('retry: 30000\n\n');
   res.write('retry: 3000\n\n');
   const client = { res, filter: gameIds && gameIds.size ? gameIds : null, topics: topics && topics.size ? topics : null };
   clients.add(client);
@@ -74,7 +91,7 @@ function publish(gameId, extra) {
   const data = `event: game\ndata: ${JSON.stringify(st)}\n\n`;
   for (const c of clients) {
     if (c.filter ? !c.filter.has(Number(gameId)) : c.topics) continue;
-    try { c.res.write(data); } catch { clients.delete(c); }
+    send(c, data);
   }
 }
 
@@ -83,17 +100,15 @@ function publishTopic(topic, name, payload) {
   const data = `event: ${name}\ndata: ${JSON.stringify(payload)}\n\n`;
   for (const c of clients) {
     if (!c.topics || !c.topics.has(topic)) continue;
-    try { c.res.write(data); } catch { clients.delete(c); }
+    send(c, data);
   }
 }
 
 const ping = setInterval(() => {
-  for (const c of clients) {
-    try { c.res.write(`: ping ${Date.now()}\n\n`); } catch { clients.delete(c); }
-  }
+  for (const c of clients) send(c, `: ping ${Date.now()}\n\n`);
 }, 25000);
 ping.unref();
 
 function clientCount() { return clients.size; }
 
-module.exports = { gameState, subscribe, publish, publishTopic, clientCount, getSettings };
+module.exports = { gameState, subscribe, publish, publishTopic, clientCount, getSettings, MAX_CLIENTS };

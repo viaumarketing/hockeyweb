@@ -6,7 +6,7 @@
 // so the live website, team sites, widgets and API all update exactly as in a real game.
 // DEMO_SPEED=10 makes games run ten times faster.
 
-const { all } = require('../db');
+const { all, get, inSeason } = require('../db');
 const games = require('./games');
 const fmt = require('./format');
 const { getSettings, currentSeason } = require('./settings');
@@ -151,6 +151,8 @@ function advance(g, s) {
   }
 }
 
+const notFinal = id => () => (get('SELECT status FROM games WHERE id = ?', id) || {}).status !== 'final';
+
 function step() {
   const s = getSettings();
   const season = currentSeason();
@@ -161,12 +163,12 @@ function step() {
     const [h, m] = g.time.split(':').map(Number);
     const start = h * 60 + m;
     if (nowMin >= start && nowMin - start < 150) {
-      games.startGame(g.id);
-      games.clock(g.id, 'start');
+      inSeason(g.season_id, () => { games.startGame(g.id); games.clock(g.id, 'start'); }, notFinal(g.id));
     }
   }
+  // like a scorekeeper's console: cached stats stay, other seasons' always, this season's until a game is final
   for (const g of all("SELECT * FROM games WHERE status = 'live'")) {
-    try { advance(g, s); } catch (e) { console.error('[simulator]', g.id, e.message); }
+    try { inSeason(g.season_id, () => advance(g, s), notFinal(g.id)); } catch (e) { console.error('[simulator]', g.id, e.message); }
   }
 }
 

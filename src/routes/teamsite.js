@@ -94,9 +94,9 @@ router.get('/about', (req, res) => {
 });
 
 router.get('/games/:id', (req, res, next) => {
+  if (req.query.fragment) return helpers.gameBox(req, res, next);
   const data = helpers.gamePageData(req.params.id);
   if (!data) return next();
-  if (req.query.fragment) return res.render('public/_gamebox', data);
   res.render('public/game', { ...data, canonical: res.locals.leaguePage(`/games/${data.g.id}`) });
 });
 

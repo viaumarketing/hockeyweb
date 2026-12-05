@@ -45,10 +45,41 @@ for (const [t, cols] of [['teams', ['website', 'facebook', 'instagram', 'twitter
   }
 }
 
-// Data version: bumped on every write so computed stats can be cached safely.
-let version = 1;
+// Data version: bumped on every write so computed stats can be cached safely. Live scoring changes
+// one season's games only: writes made inside inSeason(id, fn) leave the stats cached for other
+// seasons as they are, and that season's standings and stats too while the game is still being
+// played (they count final games only). Any other write counts as a change to everything.
+let version = 1, shared = 1, scope = null;
+const seasonVersions = new Map(), resultVersions = new Map();
 const getVersion = () => version;
-const bump = () => { version++; };
+function bump() {
+  version++;
+  if (scope === null) shared = version;
+  else seasonVersions.set(scope, version);
+}
+const seasonId = id => { const n = Number(id); return Number.isInteger(n) && n > 0 ? n : null; };
+// the version a season's games, or its final results, last changed at
+const versionIn = (m, id) => { const sid = seasonId(id); return sid ? Math.max(shared, m.get(sid) || 0) : version; };
+const seasonVersion = id => versionIn(seasonVersions, id);
+const resultsVersion = id => versionIn(resultVersions, id);
+// fn runs at once (no awaiting) and writes only to season id's games: their scores, events, shots,
+// lineups and player stats, or the other games of a playoff series. Asked afterwards, unchanged()
+// says whether the season's final results are as they were (a shot or the clock in a game still
+// being played); without it, or when fn fails, they count as changed.
+function inSeason(id, fn, unchanged) {
+  const prev = scope, sid = seasonId(id), v0 = version;
+  // not a season, or inside another season's changes: a change to everything
+  scope = sid && (prev === null || prev === sid) ? sid : null;
+  let done = false;
+  try {
+    const r = fn();
+    done = true;
+    return r;
+  } finally {
+    if (scope !== null && version !== v0 && !(done && unchanged && unchanged())) resultVersions.set(scope, version);
+    scope = prev;
+  }
+}
 
 const stmts = new Map();
 function stmt(sql) {
@@ -106,4 +137,4 @@ function norm(v) {
   return v;
 }
 
-module.exports = { db, all, get, run, tx, insert, update, getVersion, bump, fold, words, searchWords, startsLike, DATA_DIR, UPLOAD_DIR, DB_PATH };
+module.exports = { db, all, get, run, tx, insert, update, getVersion, seasonVersion, resultsVersion, inSeason, bump, fold, words, searchWords, startsLike, DATA_DIR, UPLOAD_DIR, DB_PATH };

@@ -345,12 +345,21 @@ Any host that runs Node 22 works. With **Railway**:
 | `ADMIN_EMAIL` / `ADMIN_PASSWORD` | demo logins | First admin account |
 | `DEMO_SIMULATOR` / `DEMO_SPEED` | off / `1` | Auto-play today's games (demo only) |
 | `TRUST_PROXY_HOPS` | `1` | Proxies in front of the app (Railway has one); used to find visitors' addresses for the sign-in limit |
+| `LIVE_MAX_CLIENTS` | `5000` | Most open pages that get live updates at once. Past this, visitors get pages without live updates and their browser tries again every 30 seconds. Signed-in people (scorekeepers, the draft room) always get them |
 
 ### Backups
 
 Every night the site saves a copy of its database in `DATA_DIR/backups` and keeps the last 7. On **Settings & Branding → Backups**, the league office can download any of them, or a fresh copy made on the spot. Keep a downloaded copy somewhere other than the server as well. The copies hold the data (teams, players, games, stats, news and accounts). Logos and photos are files in `DATA_DIR/uploads`: copy that folder to keep them too.
 
 To restore a copy, stop the service, put the copy in place of `DATA_DIR/league.db`, delete `league.db-wal` and `league.db-shm` next to it if they are there, and start the service again.
+
+### Speed
+
+- Pages, styles and data are sent compressed: the 200 KB schedule page arrives as about 10 KB.
+- The fonts (Inter and Barlow Condensed, under the SIL Open Font License) are served by the site itself, so pages don't wait on another site, and visitors' browsers don't contact Google.
+- Standings and stats are worked out once and kept until the games they count change. A shot, goal or penalty in a game being played leaves them in place until the game is final. A change to one season's games leaves the other seasons' as they are.
+- Everyone watching a live game gets the same box score, built once after each change.
+- Each open page with live scores holds one connection to the server. A browser that stops reading, like a phone that lost its signal, is disconnected and reconnects when it can. `LIVE_MAX_CLIENTS` caps the number of connections.
 
 ### Security
 
@@ -370,7 +379,7 @@ npm run dev
 npm test
 ```
 
-`npm run dev` restarts the server when files change. `npm test` runs the stats engine, schedule generator, lists, trades, draft, routes, permissions and security tests.
+`npm run dev` restarts the server when its code changes, and reads page templates fresh on every request (`npm start` keeps them in memory). `npm test` runs the stats engine, schedule generator, lists, trades, draft, routes, permissions, security and speed tests.
 
 ```
 server.js              app setup, team-domain routing, error pages
@@ -385,5 +394,5 @@ src/lib/trades.js      trade proposals, approvals and execution
 src/lib/draft.js       draft order, picks, clock and board
 src/routes/            public site, team sites, admin, API, widgets
 views/                 EJS templates
-public/                CSS and browser JavaScript (site.js, scorekeeper.js, draft.js)
+public/                CSS, fonts and browser JavaScript (site.js, scorekeeper.js, draft.js)
 ```

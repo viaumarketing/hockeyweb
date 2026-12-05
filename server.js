@@ -1,6 +1,7 @@
 'use strict';
 const path = require('path');
 const express = require('express');
+const compression = require('compression');
 
 const { UPLOAD_DIR } = require('./src/db');
 const { getSettings, currentSeason, allSeasons } = require('./src/lib/settings');
@@ -31,7 +32,16 @@ const hops = Number.parseInt(process.env.TRUST_PROXY_HOPS, 10);
 app.set('trust proxy', Number.isInteger(hops) && hops >= 0 ? hops : 1);
 app.set('view engine', 'ejs');
 app.set('views', path.join(__dirname, 'views'));
+// templates are compiled once and kept in memory; `npm run dev` (node --watch) reads them fresh
+// every time, so an edited page shows on the next reload
+app.set('view cache', process.env.NODE_ENV !== 'development' && !process.env.WATCH_REPORT_DEPENDENCIES);
 app.disable('x-powered-by');
+
+// pages, styles and data go out compressed (about a fifth of the size). Live updates are
+// sent as they happen, so they never are: a compressor would hold them back.
+app.use(compression({
+  filter: (req, res) => !String(res.getHeader('Content-Type') || '').startsWith('text/event-stream') && compression.filter(req, res),
+}));
 
 app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');

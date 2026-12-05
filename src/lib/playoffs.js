@@ -15,7 +15,7 @@
 //
 // Once the playoffs start, the format is saved with them, so later changes don't affect them.
 
-const { all, get, run, insert, tx } = require('../db');
+const { all, get, run, insert, tx, seasonVersion } = require('../db');
 const { getSettings, setSettings } = require('./settings');
 const { addDays, todayISO } = require('./format');
 const st = require('./stats');
@@ -288,7 +288,7 @@ function bracket(seasonId) {
       format, started: row.created_at, rounds: list, champion, nextRound, nextInfo, plannedRounds,
       seeds: [...seeds.values()].sort((a, b) => (a.group_name || '').localeCompare(b.group_name || '') || a.seed - b.seed).map(s => ({ ...s, team: teams.get(s.team_id) })),
     };
-  });
+  }, seasonVersion(seasonId));
 }
 
 // ---------------------------------------------------------------------------
