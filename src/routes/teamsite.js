@@ -93,11 +93,13 @@ router.get('/about', (req, res) => {
   res.render('teamsite/page', { view: 'about', title: 'Team Info', heading: 'Team Info', sub: req.siteTeam.arena || '', staff: require('../lib/suspensions').decorateStaff(all('SELECT * FROM staff WHERE team_id = ? ORDER BY sort_order, id', req.siteTeam.id), { publicOnly: true }) });
 });
 
+router.get('/games/:id/video', (req, res, next) => helpers.videoPanel(req, res, next));
 router.get('/games/:id', (req, res, next) => {
   if (req.query.fragment) return helpers.gameBox(req, res, next);
   const data = helpers.gamePageData(req.params.id);
   if (!data) return next();
-  res.render('public/game', { ...data, canonical: res.locals.leaguePage(`/games/${data.g.id}`) });
+  if (req.user) res.set('Cache-Control', 'private, no-store');
+  res.render('public/game', { ...data, canonical: res.locals.leaguePage(`/games/${data.g.id}`), watch: helpers.gameVideo(req, data.g) });
 });
 
 router.get('/players/:id', (req, res, next) => {

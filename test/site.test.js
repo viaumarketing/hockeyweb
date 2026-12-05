@@ -147,7 +147,8 @@ test('game pages: watch, directions and print', async () => {
   const s = season();
   const t = db.get(`SELECT t.* FROM teams t WHERE t.arena_address IS NOT NULL AND EXISTS (SELECT 1 FROM games g WHERE g.home_team_id = t.id AND g.season_id = ? AND g.status = 'scheduled')
     AND EXISTS (SELECT 1 FROM games g WHERE g.home_team_id = t.id AND g.season_id = ? AND g.status = 'final') LIMIT 1`, s.id, s.id);
-  db.run('UPDATE teams SET stream_url = ? WHERE id = ?', 'https://www.youtube.com/@demo-stream', t.id);
+  // a rink without a camera on this site: the team's own stream is offered
+  db.run('UPDATE teams SET stream_url = ?, camera_id = NULL WHERE id = ?', 'https://www.youtube.com/@demo-stream', t.id);
   const next = db.get("SELECT * FROM games WHERE home_team_id = ? AND season_id = ? AND status = 'scheduled' AND (venue IS NULL OR venue = ?) ORDER BY date LIMIT 1", t.id, s.id, t.arena);
   const fin = db.get("SELECT * FROM games WHERE home_team_id = ? AND season_id = ? AND status = 'final' LIMIT 1", t.id, s.id);
 
@@ -157,7 +158,8 @@ test('game pages: watch, directions and print', async () => {
   assert.equal((await (await request(`/api/v1/games/${next.id}`)).json()).stream_url, 'https://www.youtube.com/@demo-stream');
 
   html = await page(`/games/${fin.id}`);
-  assert.ok(!html.includes('gch-watch'), "the team's stream isn't offered once the game is over");
+  assert.ok(!html.includes('href="https://www.youtube.com/@demo-stream"'), "the team's stream isn't offered once the game is over");
+  assert.ok(html.includes('href="#watch">▶ Watch the replay'), 'its replay on this site is');
   const off = db.all("SELECT * FROM games WHERE home_team_id = ? AND season_id = ? AND status = 'scheduled' AND id != ? ORDER BY date DESC LIMIT 2", t.id, s.id, next.id);
   db.run("UPDATE games SET status = 'postponed' WHERE id = ?", off[0].id);
   db.run("UPDATE games SET status = 'cancelled' WHERE id = ?", off[1].id);
@@ -167,6 +169,10 @@ test('game pages: watch, directions and print', async () => {
   assert.equal(html.match(/class="print-only"/g).length, 2, "both teams' names print over their stats");
   db.run('UPDATE games SET stream_url = ? WHERE id = ?', 'https://www.youtube.com/watch?v=final1', fin.id);
   assert.ok((await page(`/games/${fin.id}`)).includes('href="https://www.youtube.com/watch?v=final1"'), "a game's own video stays");
+  // with a camera at the rink, the game is streamed on its own page instead
+  db.run('UPDATE teams SET camera_id = ? WHERE id = ?', t.camera_id, t.id);
+  html = await page(`/games/${next.id}`);
+  assert.ok(!html.includes('gch-watch') && html.includes('<section class="watch is-upcoming"'), 'streamed on the game page itself');
 });
 
 test('links saved in the office must be web addresses', async () => {

@@ -1,0 +1,113 @@
+<%- include('_head') %>
+<%
+  const _demo = cams.filter(c => c.provider === 'demo').length, _none = cams.filter(c => c.provider === 'none').length;
+  const _when = ms => ms ? fmt.relTime(new Date(ms).toISOString()) : 'never';
+%>
+<div class="stat-tiles">
+  <div class="tile<%= cams.some(c => c.on) ? ' live' : '' %>"><b><%= cams.filter(c => c.on).length %></b><span>Cameras on air</span></div>
+  <div class="tile"><b><%= cams.length %></b><span>Cameras</span></div>
+  <div class="tile"><b><%= counts.ready %></b><span>Replays</span></div>
+  <div class="tile"><b><%= counts.unassigned %></b><span>Not linked to a game</span></div>
+</div>
+
+<div class="card" style="margin-bottom:18px"><div class="card-h"><h2>Video service</h2>
+  <% if (vs.playable) { %><span class="badge badge-final">✓ Cloudflare Stream connected</span>
+  <% } else if (vs.configured) { %><span class="badge badge-ppd">Cloudflare Stream: press Connect</span>
+  <% } else { %><span class="badge badge-ppd"><%= _demo ? 'Demo: sample video' : 'Not set up' %></span><% } %>
+</div><div class="card-b">
+  <% if (!vs.configured) { %>
+    <p>Each rink's camera sends its games to <b>Cloudflare Stream</b>, which plays them live on the game pages and keeps every game as a replay. <% if (_demo) { %>Until it's set up, the demo cameras play a <b>sample video</b> while their games are live, and finished games get a sample replay.<% } %></p>
+    <p><b>To stream your games:</b></p>
+    <ol class="steps">
+      <li>Sign in to your Cloudflare account (dash.cloudflare.com) and turn on <b>Stream</b>. It's a paid add-on: Cloudflare charges by the minutes of video kept and the minutes watched.</li>
+      <li>Create an API token: <b>My Profile → API Tokens → Create Token → Create Custom Token</b>, with the permission <b>Account · Stream · Edit</b>.</li>
+      <li>Copy your <b>Account ID</b>: it's on your account's home page in Cloudflare (or in the address bar, after dash.cloudflare.com/).</li>
+      <li>On Railway, open the site's <b>Variables</b> and add <code>CLOUDFLARE_ACCOUNT_ID</code> and <code>CLOUDFLARE_STREAM_TOKEN</code> (the token). The site restarts.</li>
+      <li>Come back to this page and press <b>Connect</b>. Each camera then gets the address and stream key its encoder sends to.</li>
+    </ol>
+  <% } else { %>
+    <% if (!vs.playable) { %><p>The site has the Cloudflare account and token. <b>Connect</b> to finish: the site checks the token, gets a key to sign video links with, and asks Cloudflare to tell it when replays are ready.<% if (vs.waiting) { %> The <%= vs.waiting %> camera<%= vs.waiting === 1 ? '' : 's' %> waiting will get <%= vs.waiting === 1 ? 'its' : 'their' %> stream key.<% } %></p><% } %>
+    <% if (vs.checked && vs.checked.ok === false) { %><div class="alert alert-err">Last try: <%= vs.checked.error %></div><% } %>
+    <dl class="acct-meta">
+      <dt>Account</dt><dd><%= vs.account %></dd>
+      <dt>Video links</dt><dd><%= vs.key ? '✓ Signed by the site, good for a few hours each' : 'Not yet: press Connect' %></dd>
+      <dt>Replay notices</dt><dd><% if (vs.hook) { %>✓ Sent to <span style="overflow-wrap:anywhere"><%= vs.hook.url %></span><% } else if (vs.checked && vs.checked.hookError) { %><span style="color:#b91c1c">Not set: <%= vs.checked.hookError %>.</span> The site checks for new replays every few minutes instead.<% } else { %>Not yet<% } %></dd>
+      <dt>Last connected</dt><dd><%= vs.checked && vs.checked.ok ? _when(vs.checked.at) : 'never' %></dd>
+    </dl>
+    <% if (vs.hook && vs.hook.url && !vs.hook.url.startsWith(origin)) { %><p class="small" style="color:#b91c1c">Replay notices go to <%= vs.hook.url %>, but this site is now at <%= origin %>: press Connect again.</p><% } %>
+    <% if (!/^https:/.test(origin)) { %><p class="small muted">Replay notices need the site's public https address: set the Site URL under Settings.</p><% } %>
+    <form method="post" action="/admin/video/connect" class="form-actions"><button class="btn btn-primary"><%= vs.playable ? 'Connect again' : 'Connect' %></button></form>
+  <% } %>
+</div></div>
+
+<div class="layout" style="grid-template-columns:minmax(0,1fr) 320px">
+  <div class="stack">
+    <div class="card"><div class="card-h"><h2>Cameras</h2><span class="small muted">One for each rink</span></div>
+      <div class="tbl-wrap"><table class="tbl admin-tbl cam-tbl">
+        <thead><tr><th>Camera</th><th>Home games of</th><th>Next game</th><th></th></tr></thead>
+        <tbody>
+        <% for (const c of cams) { %>
+          <tr>
+            <td><a href="/admin/video/cameras/<%= c.id %>"><b><%= c.name %></b></a><br>
+              <% if (c.on) { %><span class="badge badge-live"><span class="live-dot"></span> On air</span>
+              <% } else if (c.provider === 'demo') { %><span class="badge">Demo · sample video</span>
+              <% } else if (c.provider === 'none') { %><span class="badge badge-ppd">Not connected</span>
+              <% } else { %><span class="badge badge-final">Ready · off air</span><% } %>
+              <% if (c.error) { %><div class="small" style="color:#b91c1c">⚠ <%= c.error %></div><% } %></td>
+            <td class="small"><% if (c.teams.length) { %><%= c.teams.map(t => t.abbr).join(', ') %><% } else { %><span class="muted">No team yet</span><% } %></td>
+            <td class="small nowrap"><% if (c.next) { const _t = teamById(c.next.away_team_id), _h = teamById(c.next.home_team_id); %><%= fmt.fmtDate(c.next.date, 'medium') %> <%= fmt.fmtTime(c.next.time) %><br><span class="muted"><%= _t ? _t.abbr : '' %> at <%= _h ? _h.abbr : '' %></span><% } else { %><span class="muted">—</span><% } %></td>
+            <td><a class="btn btn-sm" href="/admin/video/cameras/<%= c.id %>">Set up</a></td>
+          </tr>
+        <% } %>
+        <% if (!cams.length) { %><tr><td colspan="4" class="muted" style="text-align:center;padding:24px">No cameras yet. Add one for each rink below.</td></tr><% } %>
+        </tbody>
+      </table></div>
+      <% if (noCamera.length) { %><div class="legend">No camera for: <b><%= noCamera.map(t => t.city + ' ' + t.name).join(', ') %></b>. Their home games aren't streamed until their rink's camera lists them.</div><% } %>
+    </div>
+
+    <details class="card" id="add" <%= cams.length ? '' : 'open' %>>
+      <summary class="card-h" style="cursor:pointer"><h3>Add a camera</h3></summary>
+      <div class="card-b">
+        <form method="post" action="/admin/video/cameras" class="stack-form">
+          <label class="field"><span>Name</span><input class="input" type="text" name="name" required maxlength="80" placeholder="e.g. Stonebridge Memorial Arena"><small>Usually the rink. Fans see it under the video.</small></label>
+          <fieldset class="field"><legend>Streams the home games of</legend>
+            <div class="team-picks">
+              <% for (const t of teamChoices()) { %><label class="team-pick"><input type="checkbox" name="team" value="<%= t.id %>"><img src="<%= teamLogo(t) %>" alt=""><span><%= t.city %> <%= t.name %><% if (t.camera_id) { %> <small class="muted">(moves from its camera)</small><% } %></span></label><% } %>
+            </div>
+          </fieldset>
+          <div><button class="btn btn-primary">Add camera</button></div>
+        </form>
+      </div>
+    </details>
+
+    <div class="card"><div class="card-h"><h2>Latest recordings</h2><a class="small" href="/admin/video/replays">All recordings →</a></div>
+      <% if (recent.length) { %>
+      <ul class="rec-list">
+        <% for (const v of recent) { %>
+        <li><span class="small muted nowrap"><% const _at = v.started_at ? fmt.localParts(v.started_at, s.timezone) : null; %><%= _at ? fmt.fmtDate(_at.date, 'medium') : '' %></span>
+          <span><% if (v.game) { %><a href="/games/<%= v.game.id %>#watch" target="_blank"><%= v.game.away.abbr %> at <%= v.game.home.abbr %></a><% } else { %><a href="/admin/video/replays?show=unassigned"><b>Not linked to a game</b></a><% } %> <span class="small muted">· <%= v.camera_name || 'camera removed' %></span></span>
+          <%- include('_video-status', { v }) %></li>
+        <% } %>
+      </ul>
+      <% } else { %><p class="card-b muted" style="margin:0">No recordings yet. Each broadcast is recorded and shows here once it ends.</p><% } %>
+      <% if (counts.unassigned || counts.failed) { %><div class="legend"><% if (counts.unassigned) { %><a href="/admin/video/replays?show=unassigned"><%= counts.unassigned %> not linked to a game</a><% } %><% if (counts.unassigned && counts.failed) { %> · <% } %><% if (counts.failed) { %><a href="/admin/video/replays?show=failed"><%= counts.failed %> failed</a><% } %></div><% } %>
+    </div>
+  </div>
+
+  <aside class="stack">
+    <div class="card"><div class="card-h"><h3>Who can watch</h3></div><div class="card-b">
+      <form method="post" action="/admin/video/access" class="stack-form">
+        <label class="check"><input type="radio" name="video_access" value="free" <%= vs.access === 'free' ? 'checked' : '' %>> <span><b>Everyone</b><br><span class="small muted">Live games and replays are free to watch.</span></span></label>
+        <label class="check"><input type="radio" name="video_access" value="account" <%= vs.access === 'account' ? 'checked' : '' %>> <span><b>Fans with a free account</b><br><span class="small muted">Visitors are asked to sign in or create an account first.</span></span></label>
+        <div><button class="btn">Save</button></div>
+      </form>
+      <p class="small muted" style="margin-bottom:0">League staff can always watch.</p>
+    </div></div>
+    <div class="card"><div class="card-h"><h3>How it works</h3></div><div class="card-b small">
+      <p>The encoder at the rink (OBS Studio, a phone app such as Larix Broadcaster, or a hardware encoder) sends to the camera's address with its stream key.</p>
+      <p>While it sends, the game page plays the video live. Start about 15 minutes before puck drop; the site checks every 30 seconds.</p>
+      <p style="margin-bottom:0">When the encoder stops, Cloudflare saves the broadcast and it becomes the game's replay, matched by camera and time. If it lands on the wrong game, move it under <a href="/admin/video/replays">Recordings</a>.</p>
+    </div></div>
+  </aside>
+</div>
+<%- include('_foot') %>

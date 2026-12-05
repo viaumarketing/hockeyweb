@@ -241,6 +241,53 @@ CREATE TABLE IF NOT EXISTS email_log (
 CREATE INDEX IF NOT EXISTS email_log_time ON email_log(created_at);
 
 -- ---------------------------------------------------------------------------
+-- Video: a camera at each rink sends its games to the video service (Cloudflare Stream), which
+-- plays them live on the game pages and keeps each broadcast as a replay
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS cameras (
+  id          INTEGER PRIMARY KEY,
+  name        TEXT NOT NULL,                     -- usually the rink: "Stonebridge Memorial Arena"
+  provider    TEXT NOT NULL DEFAULT 'none',      -- cloudflare | demo (plays a sample) | none (not connected yet)
+  input_id    TEXT,                              -- the video service's live input
+  old_inputs  TEXT,                              -- its live inputs before a new stream key (space-separated)
+  ingest      TEXT,                              -- JSON: where the camera sends its video (the stream key is secret)
+  state       TEXT NOT NULL DEFAULT 'off',       -- on: sending video now | off
+  state_at    INTEGER,
+  checked_at  INTEGER,
+  error       TEXT,                              -- the video service's last complaint
+  created_at  INTEGER NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS cameras_input ON cameras(provider, input_id);
+
+-- Each broadcast the video service recorded, and the game it shows
+CREATE TABLE IF NOT EXISTS videos (
+  id          INTEGER PRIMARY KEY,
+  provider    TEXT NOT NULL,
+  video_id    TEXT NOT NULL,                     -- the video service's id for the recording
+  camera_id   INTEGER REFERENCES cameras(id) ON DELETE SET NULL,
+  game_id     INTEGER REFERENCES games(id) ON DELETE SET NULL,
+  matched     TEXT,                              -- auto (by camera and time) | office (set by hand)
+  status      TEXT NOT NULL,                     -- recording | processing | ready | error
+  duration    INTEGER,                           -- seconds
+  started_at  INTEGER,                           -- when the broadcast began (ms)
+  ready_at    INTEGER,
+  hidden      INTEGER NOT NULL DEFAULT 0,
+  error       TEXT,
+  created_at  INTEGER NOT NULL,
+  UNIQUE (provider, video_id)
+);
+CREATE INDEX IF NOT EXISTS videos_game ON videos(game_id);
+CREATE INDEX IF NOT EXISTS videos_camera ON videos(camera_id, started_at);
+CREATE INDEX IF NOT EXISTS videos_started ON videos(started_at);
+
+-- Keys the site keeps for outside services (the video signing key, webhook secrets). Never shown on a page.
+CREATE TABLE IF NOT EXISTS secrets (
+  key         TEXT PRIMARY KEY,
+  value       TEXT NOT NULL,
+  updated_at  INTEGER NOT NULL
+);
+
+-- ---------------------------------------------------------------------------
 -- Individual stats
 -- ---------------------------------------------------------------------------
 -- Skaters on the ice for each goal (drives plus/minus)

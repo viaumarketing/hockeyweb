@@ -1,0 +1,43 @@
+<%- include('_head') %>
+<p class="small" style="margin-top:-6px"><a href="/admin/video">← Video</a></p>
+<nav class="tabs" aria-label="Show">
+  <% for (const [k, l] of [['all', 'All'], ['unassigned', 'Not linked to a game'], ['hidden', 'Hidden'], ['failed', 'Failed']]) { %>
+  <a role="tab" aria-selected="<%= show === k %>" href="/admin/video/replays<%= k === 'all' ? '' : '?show=' + k %>"><%= l %></a>
+  <% } %>
+</nav>
+<div class="card"><div class="tbl-wrap"><table class="tbl admin-tbl rec-tbl">
+  <thead><tr><th>Recorded</th><th>Game</th><th>Status</th><th></th></tr></thead>
+  <tbody>
+  <% for (const v of rows) { %>
+    <tr>
+      <td class="small nowrap"><% const _at = v.started_at ? fmt.localParts(v.started_at, s.timezone) : null; %><b><%= _at ? fmt.fmtDate(_at.date, 'medium') : '' %></b> <%= _at ? fmt.fmtTime(_at.time) : '' %><br><span class="muted"><%= v.camera_name || 'Camera removed' %></span></td>
+      <td>
+        <form method="post" action="/admin/video/replays/<%= v.id %>" class="rec-assign">
+          <input type="hidden" name="action" value="assign"><input type="hidden" name="show" value="<%= show %>">
+          <select name="game_id" aria-label="Game this recording shows">
+            <option value="">— Not linked to a game —</option>
+            <% let _has = false; for (const g of v.choices) { if (g.id === v.game_id) _has = true; %><option value="<%= g.id %>" <%= g.id === v.game_id ? 'selected' : '' %>><%= fmt.fmtDate(g.date, 'medium') %> <%= fmt.fmtTime(g.time) %> · <%= g.away.abbr %> at <%= g.home.abbr %></option><% } %>
+            <% if (v.game && !_has) { %><option value="<%= v.game.id %>" selected><%= fmt.fmtDate(v.game.date, 'medium') %> · <%= v.game.away.abbr %> at <%= v.game.home.abbr %></option><% } %>
+          </select>
+          <button class="btn btn-sm">Save</button>
+        </form>
+        <div class="small muted"><% if (v.game) { %><a href="/games/<%= v.game.id %>#watch" target="_blank">Game page ↗</a> · <% } %><%= v.matched === 'office' ? 'Set by the office' : v.matched === 'auto' ? 'Matched by camera and time' : 'No game was close in time' %></div>
+      </td>
+      <td><%- include('_video-status', { v }) %><% if (v.status === 'error' && v.error) { %><div class="small" style="color:#b91c1c;max-width:260px"><%= v.error %></div><% } %></td>
+      <td><div class="fan-actions">
+        <form method="post" action="/admin/video/replays/<%= v.id %>"><input type="hidden" name="show" value="<%= show %>"><input type="hidden" name="action" value="<%= v.hidden ? 'show' : 'hide' %>"><button class="btn btn-sm" title="<%= v.hidden ? 'Fans can see it again' : 'Fans no longer see it; it stays here' %>"><%= v.hidden ? 'Unhide' : 'Hide' %></button></form>
+        <% if (v.provider !== 'demo') { %><form method="post" action="/admin/video/replays/<%= v.id %>" onsubmit="return confirm('Delete this recording, here and at Cloudflare? It cannot be undone.')"><input type="hidden" name="show" value="<%= show %>"><input type="hidden" name="action" value="delete"><button class="btn btn-sm btn-danger">Delete</button></form><% } %>
+      </div></td>
+    </tr>
+  <% } %>
+  <% if (!rows.length) { %><tr><td colspan="4" class="muted" style="text-align:center;padding:28px"><%= show === 'all' ? 'No recordings yet. Each broadcast shows here once it ends.' : 'None.' %></td></tr><% } %>
+  </tbody>
+</table></div></div>
+<% const pages = Math.ceil(total / per); if (pages > 1) { const _q = show === 'all' ? '' : '&show=' + show; %>
+<div class="pager">
+  <% if (page > 1) { %><a class="btn" href="/admin/video/replays?page=<%= page - 1 %><%= _q %>">← Newer</a><% } %>
+  <span class="muted small" style="align-self:center">Page <%= page %> of <%= pages %></span>
+  <% if (page < pages) { %><a class="btn" href="/admin/video/replays?page=<%= page + 1 %><%= _q %>">Older →</a><% } %>
+</div>
+<% } %>
+<%- include('_foot') %>

@@ -8,6 +8,7 @@ const { teamLogoSvg, leagueLogoSvg } = require('../lib/logo');
 const { buildCalendar } = require('../lib/ics');
 const csv = require('../lib/csv');
 const { getSettings } = require('../lib/settings');
+const video = require('../lib/video');
 
 const router = express.Router();
 
@@ -360,7 +361,7 @@ function gamePageData(id) {
   const description = g.status === 'final' ? `${fmt.statusText(g)}: ${A} ${g.away_score}, ${H} ${g.home_score} on ${fmt.fmtDate(g.date, 'long')}. Box score, scoring summary, penalties and player stats.`
     : g.status === 'live' ? `Live: ${A} ${g.away_score}, ${H} ${g.home_score}. Follow every goal and penalty as it happens.`
     : `${A} at ${H}, ${fmt.fmtDate(g.date, 'long')}${g.time && g.status === 'scheduled' ? ' at ' + fmt.fmtTime(g.time) : ''}${g.venue ? ', ' + g.venue : ''}${g.status === 'scheduled' ? '' : ' (' + fmt.statusText(g).toLowerCase() + ')'}. Game preview, season series and players to watch.`;
-  const data = { title, description, d, g, ...gameSuspensions(g) };
+  const data = { title, description, d, g, ...gameSuspensions(g), video: video.summary(g) };
   if (g.status === 'scheduled' || g.status === 'postponed' || g.status === 'cancelled') {
     const h2h = st.headToHead(g.season_id, g.home_team_id, g.away_team_id);
     const recH = teamRecord(g.season_id, g.home_team_id), recA = teamRecord(g.season_id, g.away_team_id);
@@ -411,11 +412,41 @@ function gameBox(req, res, next) {
 }
 helpers.gameBox = gameBox;
 
+// The game's video, for this viewer: what the page shows above the box score, and what it loads
+// again when the camera starts or stops or a replay is ready (so never kept by a browser or cache)
+function gameVideo(req, g) {
+  return video.panel(g, req.user, { part: req.query.part });
+}
+helpers.gameVideo = gameVideo;
+function videoPanel(req, res, next) {
+  const g = get('SELECT * FROM games WHERE id = ?', Number(req.params.id));
+  if (!g) return next();
+  const tm = st.teamsMap().map;
+  res.set('Cache-Control', 'no-store');
+  res.render('public/_video', { g, vp: gameVideo(req, g), vH: tm.get(g.home_team_id), vA: tm.get(g.away_team_id) });
+}
+helpers.videoPanel = videoPanel;
+
+router.get('/games/:id/video', videoPanel);
 router.get('/games/:id', (req, res, next) => {
   if (req.query.fragment) return gameBox(req, res, next);
   const data = gamePageData(req.params.id);
   if (!data) return next();
-  res.render('public/game', data);
+  if (req.user) res.set('Cache-Control', 'private, no-store');
+  res.render('public/game', { ...data, watch: gameVideo(req, data.g) });
+});
+
+// ---------- watch: every game live on its page, and the replays ----------
+router.get('/watch', (req, res) => {
+  const teamId = Number(req.query.team) || null;
+  const team = teamId ? st.teamsMap().map.get(teamId) || null : null;
+  const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1);
+  const w = video.watchPage({ teamId: team ? team.id : null, page });
+  res.render('public/watch', {
+    title: team ? `Watch the ${team.city} ${team.name}` : 'Watch',
+    description: `Watch ${getSettings().league_name} games live, and the replays of every game.`,
+    w, team, access: video.access(), canWatch: video.canWatch(req.user),
+  });
 });
 
 // ---------- playoffs ----------

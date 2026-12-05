@@ -2,7 +2,7 @@
 
 HockeyWeb is a complete platform for running a hockey league:
 
-- **League website**: scores, schedule, standings, stats and leaders, team pages, player profiles, a game centre for every game (with a Watch button, directions and a printable game sheet), a playoff bracket, news, every roster move and trade, and an archive of past seasons.
+- **League website**: scores, schedule, standings, stats and leaders, team pages, player profiles, a game centre for every game (with its live video and replay, directions and a printable game sheet), a playoff bracket, news, every roster move and trade, and an archive of past seasons.
 - **Team websites**: every team gets its own site in its own colours. It runs on the same live data and can use the team's own domain.
 - **Live scoring**: a scorekeeper enters goals, penalties, shots and the clock from a tablet or phone. Every page updates within a second, with no refresh.
 - **Player stats**: goals, assists, points, plus/minus, shots, shooting percentage and time on ice, with captain (C), alternate (A) and affiliate (AP) badges everywhere a player appears.
@@ -14,9 +14,10 @@ HockeyWeb is a complete platform for running a hockey league:
 - **Schedule generator**: enter each team's home dates (the ice it has booked), set how many times teams meet (for example 2 home and 2 away against each division rival, 1 and 1 against the other division), and the generator picks an opponent for every home date. It can also build a schedule on league game nights.
 - **Admin panel**: manage seasons, divisions, teams, rosters (edit the whole roster at once, or import a spreadsheet with a preview), players, the schedule (with the generator and CSV import), results, news (drafts, scheduled stories and previews), sponsors, users and branding. Nightly backups can be downloaded.
 - **Fan accounts**: fans create a free account, follow their teams and see each one's latest result and next game. Fans and league staff sign in on the same page, and forgotten passwords are reset by email.
+- **Game video**: a camera at each rink streams its games live on the game page, and every game is kept as a replay. The Watch page lists what's on now, what's coming and every replay. Watching is free, for everyone or for fans with an account.
 - **Sharing**: embeddable widgets, a public JSON API and calendar (ICS) feeds.
 
-Everything is in one Node.js app with a single SQLite file. No external database is needed. Email is optional and goes through [Resend](https://resend.com) (see [Email](#email)).
+Everything is in one Node.js app with a single SQLite file. No external database is needed. Email is optional and goes through [Resend](https://resend.com) (see [Email](#email)); video goes through [Cloudflare Stream](https://developers.cloudflare.com/stream/) (see [Game video](#game-video)).
 
 ---
 
@@ -116,7 +117,7 @@ Fans see the game update live on the scoreboard, the game centre, team websites 
 ## The league website
 
 - **Phones first.** Live games come first on the home page and the scoreboard strip starts at today. Schedules open at today's games. On a phone, the stats table keeps goals, assists and points next to the name, and the menu opens under the header with its close button in reach.
-- **Game pages.** Before and during a game, a **Watch** button links to the stream: the game's own link (Admin → the game → *Stream or video link*) or the home team's (*Live stream URL* on the team's profile). After the game, a game's own link stays as its video. Previews have a **Directions** link to the rink. A final game sheet has a **Print** button: it prints both teams' stats on a few pages, without the menu and colours.
+- **Game pages.** When the rink has a camera, the game plays live on its page and its replay plays there afterwards (see [Game video](#game-video)). For a game this site doesn't stream, a **Watch** button links to the game's own stream (Admin → the game → *Stream or video link*) or the home team's (*Live stream URL* on the team's profile). After the game, a game's own link stays as its video. Previews have a **Directions** link to the rink. A final game sheet has a **Print** button: it prints both teams' stats on a few pages, without the menu and colours.
 - **Transactions** (`/transactions`) lists the season's roster moves (players added, called up as AP, released or moved to another team) and approved trades. Moves are recorded when the league office or a team changes a roster in the current season; a player added and taken off the same day was a mistake, and nothing is listed. Spreadsheet imports and past seasons aren't listed. The league office can take any move off the page with its ✕.
 - **Season archive** (`/seasons`): every season with its champion, regular-season leader and links to its standings, schedule, stats and playoffs.
 - **Search** ignores accents and capitals and matches the start of names: `levesque` finds Lévesque.
@@ -154,6 +155,26 @@ The site sends email through [Resend](https://resend.com). To set it up:
 4. In **League office → Email**, send yourself a test email.
 
 Until then nothing is sent. Each email waits in the outbox on **League office → Email**, where the league office can read it and pass a link on by hand. Links in emails start with the **Site URL** from Settings, or the address Railway gives the site. They never use an address taken from a visitor's request. The Email page lists the last 100 emails and whether each one went out. The list is kept for 90 days, and an email's text isn't kept once it's sent.
+
+## Game video
+
+Every game can be streamed on its own page and kept as a replay. A camera at each rink sends its video to Cloudflare Stream, which plays it to fans and saves each broadcast.
+
+- **On the game page.** While the rink's camera is sending video, from up to two hours before puck drop, the game page plays it live. When the camera stops, Cloudflare saves the broadcast, and soon after it plays on the same page as the replay. If the camera dropped out and came back, the replay has parts. Before the game, the page says the game will be streamed there. Pages left open switch to the live video, or to the replay, by themselves.
+- **The Watch page** (`/watch`, in the menu once there is video) lists the games on now, the games of the next two weeks and every replay, for all teams or one.
+- **Who can watch** (League office → Cameras & Video): everyone, or fans with a free account. League staff can always watch.
+- **Cameras.** Each rink gets a camera (League office → Cameras & Video → *Add a camera*), and it streams the home games of the teams that play there. A game at another rink can use that rink's camera instead (the game's page in the office → *Camera*). A camera's page has the address and stream key for the encoder at the rink (OBS Studio, a phone app such as Larix Broadcaster, or a hardware encoder), a check of whether it's sending video now, and a button for a new stream key. Team managers find their rink's camera under **Rink Camera** in their menu: they see its stream key and can check it.
+- **Recordings** (League office → Recordings): every broadcast, the game it shows and whether it's ready. A recording goes to the camera's game that was on when it began, or the next one to start within three hours (the warm-up), or one that had just ended. The office can move a recording to another game, hide it, or delete it here and at Cloudflare.
+- **Demo.** The demo league has a demo camera at each rink. While one of its games is live, the game page plays a sample video, and each finished game gets a sample replay. On a demo camera's page, **Connect** turns it into a real one once Cloudflare Stream is set up.
+
+### Setting up Cloudflare Stream
+
+1. In your Cloudflare account (dash.cloudflare.com), turn on **Stream**. It's a paid add-on, billed by the minutes of video stored and the minutes watched.
+2. Create an API token (**My Profile → API Tokens → Create Token → Create Custom Token**) with the permission **Account · Stream · Edit**.
+3. On Railway, add the variables `CLOUDFLARE_ACCOUNT_ID` (it's on your account's home page in Cloudflare) and `CLOUDFLARE_STREAM_TOKEN` (the token).
+4. In **League office → Cameras & Video**, press **Connect**. The site checks the token, makes a key to sign video links with, and asks Cloudflare to say when a replay is ready. Cameras added before then get their stream keys.
+
+Cloudflare sends its notices to the site's public https address: the **Site URL** in Settings, or the address Railway gives the site. Without them, the site still finds new replays by asking Cloudflare. While a game is near, the site asks every 30 seconds whether its camera is sending video.
 
 ## League office
 
@@ -373,6 +394,7 @@ Any host that runs Node 22 works. With **Railway**:
 | `LIVE_MAX_CLIENTS` | `5000` | Most open pages that get live updates at once. Past this, visitors get pages without live updates and their browser tries again every 30 seconds. Signed-in league staff (scorekeepers, the draft room) always get them; fans count like other visitors |
 | `RESEND_API_KEY` | none | Sends email through Resend. Without it, emails wait in the office's outbox (see [Email](#email)) |
 | `MAIL_FROM` | none | The address emails come from, at a domain verified in Resend |
+| `CLOUDFLARE_ACCOUNT_ID` / `CLOUDFLARE_STREAM_TOKEN` | none | Game video through Cloudflare Stream (see [Game video](#game-video)). Without them, the demo cameras play a sample video and other cameras wait |
 
 ### Backups
 
@@ -397,6 +419,7 @@ To restore a copy, stop the service, put the copy in place of `DATA_DIR/league.d
 - Team managers can change their own team's games until they are final; after that, only the league office and scorekeepers can. Games from a past season can be changed only by the league office.
 - Uploaded images are checked by their content, not their name, and served so that they can't run scripts.
 - Players' birthdates show only the year on the public site and in the API.
+- Video plays only through links the site signs, which expire after 8 hours, so a copied link stops working and the league decides who can watch. A camera's stream key is shown only to the league office and the managers of the teams that play at that rink. Notices from Cloudflare are accepted only with a valid, recent signature.
 
 ## Development
 
@@ -408,7 +431,7 @@ npm run dev
 npm test
 ```
 
-`npm run dev` restarts the server when its code changes, and reads page templates fresh on every request (`npm start` keeps them in memory). `npm test` runs the stats engine, schedule generator, lists, trades, draft, routes, permissions, security, speed and fan account tests.
+`npm run dev` restarts the server when its code changes, and reads page templates fresh on every request (`npm start` keeps them in memory). `npm test` runs the stats engine, schedule generator, lists, trades, draft, routes, permissions, security, speed, fan account and video tests. The video tests talk to a stand-in for Cloudflare Stream on the same machine (`CLOUDFLARE_API_BASE` points the site at it).
 
 ```
 server.js              app setup, team-domain routing, error pages
@@ -423,7 +446,9 @@ src/lib/trades.js      trade proposals, approvals and execution
 src/lib/draft.js       draft order, picks, clock and board
 src/lib/accounts.js    fan accounts: sign-up, emailed links, followed teams
 src/lib/mail.js        email through Resend, or the office's outbox
+src/lib/video.js       game video: cameras, live video, replays, signed links (Cloudflare Stream or the demo)
+src/lib/secrets.js     keys the site keeps for itself, such as the one that signs video links
 src/routes/            public site, team sites, admin, API, widgets
 views/                 EJS templates
-public/                CSS, fonts and browser JavaScript (site.js, scorekeeper.js, draft.js)
+public/                CSS, fonts, browser JavaScript (site.js, scorekeeper.js, draft.js) and the demo video
 ```

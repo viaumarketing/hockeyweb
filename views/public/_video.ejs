@@ -1,0 +1,59 @@
+<%
+  // The game's video, between the score panel and the box score. The page loads it again (from
+  // data-video-url) when the camera starts or stops or a replay is ready, and only swaps it when
+  // data-video-key changes, so a playing video isn't interrupted.
+  const V = vp || { state: 'none', key: 'none' };
+  const _ch = fmt.safeColor(vH && vH.primary_color), _ca = fmt.safeColor(vA && vA.primary_color);
+  const _here = (L || '') + '/games/' + g.id;
+  const _login = '/login?next=' + encodeURIComponent(_here + '#watch'), _signup = '/signup?next=' + encodeURIComponent(_here + '#watch');
+  const _drop = (g.time ? fmt.fmtTime(g.time) : '');
+  const _title = vA && vH ? `${vA.city} ${vA.name} at ${vH.city} ${vH.name}` : 'Game video';
+%>
+<section class="watch is-<%= V.state %>" id="watch" aria-label="Game video" data-video="<%= g.id %>" data-video-url="<%= L %>/games/<%= g.id %>/video" data-video-key="<%= V.key %>" data-video-status="<%= g.status %>"<%= V.state === 'none' ? ' hidden' : '' %>>
+<% if (V.state === 'upcoming' || V.state === 'saving') { %>
+  <div class="container"><div class="watch-strip">
+    <span class="watch-ic" aria-hidden="true"><%= V.state === 'saving' ? '🎬' : '📺' %></span>
+    <span class="watch-strip-t">
+      <% if (V.state === 'saving') { %><b>The replay is being saved</b><span>It will play here shortly after the final horn.</span>
+      <% } else { %><b>Streamed live on this page</b><span><%= fmt.fmtDate(g.date, 'long') %><%= _drop ? ' · puck drop ' + _drop : '' %><%= V.allowed ? '' : ' · free with an account' %></span><% } %>
+    </span>
+    <% if (V.state === 'upcoming' && !V.allowed) { %><a class="btn btn-sm btn-primary" href="<%= _login %>">Sign in</a><% } %>
+  </div></div>
+<% } else if (V.state !== 'none') { %>
+  <div class="container">
+    <div class="watch-player">
+      <% if (V.player && V.player.kind === 'iframe') { %>
+        <iframe src="<%= V.player.src %>" title="<%= V.player.live ? 'Live video' : 'Replay' %>: <%= _title %>" allow="accelerometer; gyroscope; autoplay; encrypted-media; picture-in-picture;" allowfullscreen></iframe>
+      <% } else if (V.player) { %>
+        <video src="<%= asset(V.player.src) %>" poster="<%= asset(V.player.poster) %>" controls playsinline preload="metadata"<%= V.player.live ? ' autoplay muted loop' : '' %> aria-label="<%= V.player.live ? 'Live video' : 'Replay' %>: <%= _title %>"></video>
+      <% } else { %>
+        <div class="watch-cover" style="--ch:<%= _ch %>;--ca:<%= _ca %>">
+          <div class="watch-logos" aria-hidden="true"><img src="<%= teamLogo(vA) %>" alt=""><span>@</span><img src="<%= teamLogo(vH) %>" alt=""></div>
+          <% if (!V.allowed) { %>
+            <b><%= V.state === 'replay' ? 'Sign in to watch the replay' : 'Sign in to watch live' %></b>
+            <span>Watching is free with an account.</span>
+            <span class="watch-cta"><a class="btn btn-primary" href="<%= _login %>">Sign in</a><a class="btn btn-ghost" href="<%= _signup %>">Create a free account</a></span>
+          <% } else if (V.state === 'waiting') { %>
+            <b>Waiting for the video</b>
+            <span>The camera at <%= V.camera ? V.camera.name : 'the rink' %> isn't sending video right now. It will play here as soon as it starts: no need to reload.</span>
+          <% } else { %>
+            <b>The video can't be played right now</b>
+            <span>Try again in a few minutes.</span>
+          <% } %>
+        </div>
+      <% } %>
+      <% if (V.player && V.player.live) { %><span class="watch-live" aria-hidden="true"><span class="live-dot"></span> Live</span><% } %>
+    </div>
+    <div class="watch-bar">
+      <span class="watch-what"><%= V.state === 'replay' ? 'Replay' : V.state === 'pregame' ? 'Pre-game' + (_drop ? ' · puck drop ' + _drop : '') : V.state === 'waiting' ? 'Live · waiting for video' : 'Live' %></span>
+      <% if (V.parts && V.parts.length > 1) { %>
+      <nav class="watch-parts" aria-label="Parts of the replay">
+        <% for (const p of V.parts) { %><a href="<%= _here %>?part=<%= p.id %>#watch"<% if (p.active) { %> aria-current="true"<% } %>>Part <%= p.n %><%= p.duration ? ' · ' + fmt.runtime(p.duration) : '' %></a><% } %>
+      </nav>
+      <% } else if (V.parts && V.parts[0] && V.parts[0].duration) { %><span class="watch-len"><%= fmt.runtime(V.parts[0].duration) %></span><% } %>
+      <% if (V.sample) { %><span class="watch-tag" title="A demo camera: a real one shows the game">Sample video</span><% } %>
+      <% if (V.camera) { %><span class="watch-cam">📷 <%= V.camera.name %></span><% } %>
+    </div>
+  </div>
+<% } %>
+</section>

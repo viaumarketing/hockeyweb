@@ -96,6 +96,17 @@ function publish(gameId, extra) {
   }
 }
 
+// A game's video changed (its camera started or stopped, a replay is ready): open pages of the
+// game load their video player again. Nothing about the score changed, so it isn't a game update.
+function publishVideo(gameId) {
+  const id = Number(gameId);
+  const data = `event: video\ndata: ${JSON.stringify({ id })}\n\n`;
+  for (const c of clients) {
+    if (c.filter ? !c.filter.has(id) : c.topics) continue;
+    send(c, data);
+  }
+}
+
 // Generic channel (e.g. the live draft): sends `event: <name>` to clients that asked for the topic.
 function publishTopic(topic, name, payload) {
   const data = `event: ${name}\ndata: ${JSON.stringify(payload)}\n\n`;
@@ -112,4 +123,4 @@ ping.unref();
 
 function clientCount() { return clients.size; }
 
-module.exports = { gameState, subscribe, publish, publishTopic, clientCount, getSettings, MAX_CLIENTS };
+module.exports = { gameState, subscribe, publish, publishVideo, publishTopic, clientCount, getSettings, MAX_CLIENTS };

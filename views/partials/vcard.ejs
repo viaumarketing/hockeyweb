@@ -1,0 +1,20 @@
+<%
+  // A game on the Watch page: live now, coming up, or a replay. Links to its game page's video.
+  const _g = x.g, _fin = _g.status === 'final', _live = _g.status === 'live';
+  const _ch = fmt.safeColor(_g.home && _g.home.primary_color), _ca = fmt.safeColor(_g.away && _g.away.primary_color);
+%>
+<a class="vcard" href="<%= L %>/games/<%= _g.id %>#watch" data-game="<%= _g.id %>">
+  <span class="vthumb" style="--ch:<%= _ch %>;--ca:<%= _ca %>">
+    <% if (x.thumb) { %><img class="vimg" src="<%= x.thumb %>" alt="" loading="lazy"><% } %>
+    <span class="vlogos" aria-hidden="true"><img src="<%= teamLogo(_g.away) %>" alt=""><span>@</span><img src="<%= teamLogo(_g.home) %>" alt=""></span>
+    <% if (kind === 'live') { %><span class="vbadge live"><span class="live-dot"></span> <%= x.v && x.v.state === 'pregame' ? 'Pre-game' : 'Live' %></span>
+    <% } else if (kind === 'upcoming') { %><span class="vbadge"><%= fmt.fmtTime(_g.time) %></span>
+    <% } else if (x.duration) { %><span class="vbadge"><%= fmt.runtime(x.duration) %><%= x.parts > 1 ? ' · ' + x.parts + ' parts' : '' %></span>
+    <% } else if (x.sample) { %><span class="vbadge">Sample</span><% } %>
+    <span class="vplay" aria-hidden="true">▶</span>
+  </span>
+  <span class="vmeta">
+    <span class="vteams"><b><%= _g.away.abbr %></b><% if (_fin || _live) { %> <span data-f="away"><%= _g.away_score %></span><% } %> <span class="muted">@</span> <b><%= _g.home.abbr %></b><% if (_fin || _live) { %> <span data-f="home"><%= _g.home_score %></span><% } %></span>
+    <span class="small muted"><%= fmt.fmtDate(_g.date, 'medium') %> · <span data-f="status"><%= fmt.statusText(_g) %></span></span>
+  </span>
+</a>

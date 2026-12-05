@@ -148,6 +148,7 @@ router.use(require('./admin-rules'));
 router.use(require('./admin-playoffs'));
 router.use(require('./admin-homedates'));
 router.use(require('./admin-fans'));
+router.use(require('./admin-video'));
 
 // ---------------------------------------------------------------------------
 // Dashboard
@@ -670,6 +671,8 @@ function gameFields(b) {
     home_team_id: home, away_team_id: away, venue: nul(b.venue) || (homeTeam && homeTeam.arena) || null,
     game_type: ['regular', 'playoff', 'exhibition'].includes(b.game_type) ? b.game_type : 'regular',
     game_number: nul(b.game_number), series_label: nul(b.series_label), notes: nul(b.notes), stream_url: webUrl(b.stream_url),
+    // another camera than the home team's rink's (a neutral rink); empty: the home team's
+    camera_id: Number(b.camera_id) && get('SELECT 1 FROM cameras WHERE id = ?', Number(b.camera_id)) ? Number(b.camera_id) : null,
   };
 }
 
@@ -857,7 +860,9 @@ router.get('/games/:id', (req, res) => {
   const teamsFixed = g.series_id ? 'The teams come from the playoff series.'
     : get('SELECT 1 FROM game_events WHERE game_id = ? UNION SELECT 1 FROM game_lineups WHERE game_id = ? UNION SELECT 1 FROM game_shots WHERE game_id = ? LIMIT 1', g.id, g.id, g.id)
       ? "The teams can't change once the game has a scoresheet." : null;
-  res.render('admin/game-form', { title: `Game #${g.game_number || g.id}`, g, detail, teamsFixed, lock: resultLock(req.user, g), suspended: susp.forGame(g.id), penaltySusp: susp.byEvent(g.id), gameNote: susp.gameNote });
+  const cams = req.user.role === 'admin' ? all('SELECT id, name, provider FROM cameras ORDER BY name') : [];
+  const homeCam = cams.find(c => c.id === (st.teamsMap().map.get(g.home_team_id) || {}).camera_id) || null;
+  res.render('admin/game-form', { title: `Game #${g.game_number || g.id}`, g, detail, teamsFixed, lock: resultLock(req.user, g), suspended: susp.forGame(g.id), penaltySusp: susp.byEvent(g.id), gameNote: susp.gameNote, cams, homeCam });
 });
 router.post('/games/:id', (req, res) => {
   const g = games.getGame(req.params.id);
@@ -888,6 +893,7 @@ router.post('/games/:id', (req, res) => {
     }
     update('games', g.id, f);
     live.publish(g.id);
+    if ((f.camera_id || null) !== (g.camera_id || null)) live.publishVideo(g.id);   // its video now comes from another camera
     back(res, url, `Game saved${f.date !== g.date || f.time !== g.time || f.home_team_id !== g.home_team_id || f.away_team_id !== g.away_team_id ? clashes(f, g.id) : ''}`);
   } catch (e) { back(res, url, e.message, true); }
 });

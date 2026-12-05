@@ -17,7 +17,7 @@
         <tr>
           <td><b style="overflow-wrap:anywhere"><%= x.email %></b><% if (x.name) { %><div class="small muted"><%= x.name %></div><% } %><% if (!x.email_verified) { %><span class="badge badge-ppd" title="They haven't opened the confirmation link yet">Not confirmed</span><% } %></td>
           <td class="small"><%= x.teams || '—' %></td>
-          <td class="nowrap small"><%= x.created_at ? fmt.fmtDate(String(x.created_at).slice(0, 10), 'medium') : '' %><div class="muted">Last sign-in: <%= x.last_login_at ? fmt.fmtDate(new Date(x.last_login_at).toISOString().slice(0, 10), 'medium') : 'never' %></div></td>
+          <td class="nowrap small"><%= x.created_at ? fmt.fmtDate(String(x.created_at).slice(0, 10), 'medium') : '' %><div class="muted">Last sign-in: <%= x.last_login_at ? fmt.fmtDate(fmt.localParts(x.last_login_at, s.timezone).date, 'medium') : 'never' %></div></td>
           <td><div class="fan-actions">
             <form method="post" action="/admin/fans/<%= x.id %>/reset"><input type="hidden" name="q" value="<%= q %>"><button class="btn btn-sm" title="Email them a link to choose a new password">Password link</button></form>
             <% if (!x.email_verified) { %><form method="post" action="/admin/fans/<%= x.id %>/verify"><input type="hidden" name="q" value="<%= q %>"><button class="btn btn-sm" title="Count their email address as confirmed">Mark confirmed</button></form><% } %>

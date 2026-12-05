@@ -153,3 +153,23 @@
     });
   }
 })();
+
+// Copy a camera's address or stream key; show a stream key that's hidden
+document.addEventListener('click', function (e) {
+  var b = e.target.closest && e.target.closest('[data-copy], [data-reveal]');
+  if (!b) return;
+  var box = b.parentNode;
+  if (b.hasAttribute('data-reveal')) {
+    var sec = box.querySelector('[data-secret]');
+    if (!sec) return;
+    sec.classList.toggle('shown');
+    b.textContent = sec.classList.contains('shown') ? 'Hide' : 'Show';
+    return;
+  }
+  var src = box.querySelector('[data-copy-src]');
+  if (!src || !navigator.clipboard) return;
+  navigator.clipboard.writeText(src.textContent.trim()).then(function () {
+    b.textContent = 'Copied';
+    setTimeout(function () { b.textContent = 'Copy'; }, 1500);
+  }, function () { b.textContent = 'Select and copy it'; });
+});

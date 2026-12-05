@@ -38,6 +38,8 @@ addColumn('games', 'stream_url', 'TEXT');   // this game's own stream or video, 
 // a fan confirms their address from the email the site sends; accounts the office made count as confirmed
 if (addColumn('users', 'email_verified', 'INTEGER NOT NULL DEFAULT 0')) db.exec("UPDATE users SET email_verified = 1 WHERE role != 'fan'");
 addColumn('users', 'last_login_at', 'INTEGER');
+addColumn('teams', 'camera_id', 'INTEGER REFERENCES cameras(id) ON DELETE SET NULL');   // the camera at the team's rink: it streams their home games
+addColumn('games', 'camera_id', 'INTEGER REFERENCES cameras(id) ON DELETE SET NULL');   // another camera for this game (a neutral rink)
 db.exec('CREATE INDEX IF NOT EXISTS games_series ON games(series_id)');
 
 // Links typed in the office show on the public sites, so they must be web addresses: "www.x.ca"

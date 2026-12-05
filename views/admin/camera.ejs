@@ -1,0 +1,102 @@
+<%- include('_head') %>
+<% const _when = ms => ms ? fmt.relTime(new Date(ms).toISOString()) : 'never'; %>
+<p class="small" style="margin-top:-6px"><% if (isAdmin) { %><a href="/admin/video">← Video</a><% } %></p>
+<div class="layout" style="grid-template-columns:minmax(0,1fr) 320px">
+  <div class="stack">
+    <div class="card"><div class="card-h"><h2>Camera</h2>
+      <% if (on) { %><span class="badge badge-live"><span class="live-dot"></span> On air</span>
+      <% } else if (c.provider === 'demo') { %><span class="badge">Demo · sample video</span>
+      <% } else if (c.provider === 'none') { %><span class="badge badge-ppd">Not connected</span>
+      <% } else { %><span class="badge badge-final">Ready · off air</span><% } %>
+    </div><div class="card-b">
+      <% if (c.error) { %><div class="alert alert-err">Cloudflare: <%= c.error %></div><% } %>
+      <% if (c.provider === 'demo') { %>
+        <p>This is a demo camera. While one of its games is live, the game page plays a <b>sample video</b>, and each finished game gets a sample replay.</p>
+        <% if (isAdmin && vs.configured) { %><form method="post" action="/admin/video/cameras/<%= c.id %>"><input type="hidden" name="action" value="connect"><button class="btn btn-primary">Connect to Cloudflare Stream</button></form><% } else if (isAdmin) { %><p class="small muted" style="margin-bottom:0">To broadcast for real, set up Cloudflare Stream on the <a href="/admin/video">Video</a> page, then connect this camera.</p><% } %>
+      <% } else if (c.provider === 'none') { %>
+        <p>This camera gets its address and stream key once Cloudflare Stream is connected.</p>
+        <% if (isAdmin && vs.configured) { %><form method="post" action="/admin/video/cameras/<%= c.id %>"><input type="hidden" name="action" value="connect"><button class="btn btn-primary">Connect to Cloudflare Stream</button></form><% } else if (isAdmin) { %><p class="small muted" style="margin-bottom:0">See the steps on the <a href="/admin/video">Video</a> page.</p><% } %>
+      <% } else { %>
+        <p style="margin-top:0">Give these to whoever runs the camera at the rink. <b>Keep the stream key private:</b> anyone with it can broadcast to this game page.</p>
+        <% if (ingest && ingest.rtmps) { %>
+        <h3 class="small-h">RTMPS (OBS Studio, Larix Broadcaster, most encoders)</h3>
+        <dl class="ingest">
+          <dt>Server</dt><dd><code data-copy-src><%= ingest.rtmps.url %></code> <button type="button" class="btn btn-sm" data-copy>Copy</button></dd>
+          <dt>Stream key</dt><dd><code class="secret" data-copy-src data-secret><%= ingest.rtmps.key %></code> <button type="button" class="btn btn-sm" data-reveal>Show</button> <button type="button" class="btn btn-sm" data-copy>Copy</button></dd>
+        </dl>
+        <% } %>
+        <% if (ingest && ingest.srt) { %>
+        <details class="small" style="margin-top:12px"><summary><b>SRT</b> (for encoders that prefer it)</summary>
+          <dl class="ingest">
+            <dt>Address</dt><dd><code data-copy-src><%= ingest.srt.url %></code> <button type="button" class="btn btn-sm" data-copy>Copy</button></dd>
+            <dt>Stream ID</dt><dd><code class="secret" data-copy-src data-secret><%= ingest.srt.id %></code> <button type="button" class="btn btn-sm" data-reveal>Show</button></dd>
+            <dt>Passphrase</dt><dd><code class="secret" data-copy-src data-secret><%= ingest.srt.pass %></code> <button type="button" class="btn btn-sm" data-reveal>Show</button></dd>
+          </dl>
+        </details>
+        <% } %>
+        <h3 class="small-h">Encoder settings</h3>
+        <ul class="small" style="margin:0;padding-left:18px">
+          <li>1920×1080 or 1280×720, 30 or 60 frames a second</li>
+          <li>H.264 video at 4,000–6,000 kbps (2,500–4,000 for 720p), a keyframe every 2 seconds</li>
+          <li>AAC audio, 128 kbps, 48 kHz</li>
+          <li>Start about 15 minutes before puck drop and stop after the game. Leaving it on through intermissions keeps the replay in one piece.</li>
+        </ul>
+        <dl class="acct-meta" style="margin-top:14px">
+          <dt>Last checked</dt><dd><%= _when(c.checked_at) %> <span class="small muted">(every 30 seconds while one of its games is near)</span></dd>
+          <dt><%= on ? 'On air since' : 'Off air since' %></dt><dd><%= _when(c.state_at) %></dd>
+        </dl>
+        <div class="form-actions">
+          <form class="inline-form" method="post" action="/admin/video/cameras/<%= c.id %>"><input type="hidden" name="action" value="check"><button class="btn">Check now</button></form>
+          <% if (isAdmin) { %><form class="inline-form" method="post" action="/admin/video/cameras/<%= c.id %>" onsubmit="return confirm('Make a new stream key? The old one stops working, so the encoder at the rink needs the new one.')"><input type="hidden" name="action" value="key"><button class="btn">New stream key</button></form><% } %>
+        </div>
+      <% } %>
+    </div></div>
+
+    <div class="card"><div class="card-h"><h2>Next games</h2><span class="small muted">Streamed from this camera</span></div>
+      <% if (games.length) { %><ul class="mini-games"><% for (const g of games) { %><%- include('../partials/mini-game', { g, L: '' }) %><% } %></ul>
+      <% } else { %><p class="card-b muted" style="margin:0">No games coming up<%= teams.length ? '' : ': choose the teams that play at this rink' %>.</p><% } %>
+    </div>
+
+    <div class="card"><div class="card-h"><h2>Recordings</h2><% if (isAdmin) { %><a class="small" href="/admin/video/replays">All recordings →</a><% } %></div>
+      <% if (recordings.length) { %>
+      <ul class="rec-list">
+        <% for (const v of recordings) { %>
+        <li><span class="small muted nowrap"><% const _at = v.started_at ? fmt.localParts(v.started_at, s.timezone) : null; %><%= _at ? fmt.fmtDate(_at.date, 'medium') : '' %></span>
+          <span><% if (v.game) { %><a href="/games/<%= v.game.id %>#watch" target="_blank"><%= v.game.away.abbr %> at <%= v.game.home.abbr %></a><% } else { %><b>Not linked to a game</b><% } %></span>
+          <%- include('_video-status', { v }) %></li>
+        <% } %>
+      </ul>
+      <% } else { %><p class="card-b muted" style="margin:0">None yet.</p><% } %>
+    </div>
+  </div>
+
+  <aside class="stack">
+    <div class="card"><div class="card-h"><h3><%= isAdmin ? 'Name and teams' : 'Teams' %></h3></div><div class="card-b">
+      <% if (isAdmin) { %>
+      <form method="post" action="/admin/video/cameras/<%= c.id %>" class="stack-form">
+        <input type="hidden" name="action" value="save">
+        <label class="field"><span>Name</span><input class="input" type="text" name="name" value="<%= c.name %>" required maxlength="80"></label>
+        <fieldset class="field"><legend>Streams the home games of</legend>
+          <div class="team-picks one-col">
+            <% for (const t of allTeams) { %><label class="team-pick"><input type="checkbox" name="team" value="<%= t.id %>" <%= t.camera_id === c.id ? 'checked' : '' %>><img src="<%= teamLogo(t) %>" alt=""><span><%= t.city %> <%= t.name %><% if (t.camera_id && t.camera_id !== c.id) { %> <small class="muted">(has another camera)</small><% } %></span></label><% } %>
+          </div>
+        </fieldset>
+        <p class="small muted" style="margin:0">A game somewhere else (a neutral rink) can use any camera: choose it on the game's page.</p>
+        <div><button class="btn btn-primary">Save</button></div>
+      </form>
+      <% } else { %>
+        <% if (teams.length) { %><p style="margin:0">Home games of <b><%= teams.map(t => t.city + ' ' + t.name).join(', ') %></b>.</p><% } %>
+      <% } %>
+    </div></div>
+    <% if (isAdmin) { %>
+    <details class="card danger">
+      <summary>Remove this camera</summary>
+      <div class="card-b">
+        <p class="small">Its games are no longer streamed<%= c.provider === 'cloudflare' ? ' and its stream key stops working at Cloudflare' : '' %>. Replays already saved stay on their game pages.</p>
+        <form method="post" action="/admin/video/cameras/<%= c.id %>" onsubmit="return confirm('Remove this camera?')"><input type="hidden" name="action" value="delete"><button class="btn btn-danger">Remove camera</button></form>
+      </div>
+    </details>
+    <% } %>
+  </aside>
+</div>
+<%- include('_foot') %>

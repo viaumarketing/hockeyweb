@@ -37,7 +37,7 @@
     <button class="nav-toggle" aria-label="Menu" aria-expanded="false" data-nav-toggle>☰</button>
     <nav class="mainnav" aria-label="Main" data-nav>
       <ul>
-        <% const _nav = [['/scores', 'Scores'], ['/schedule', 'Schedule'], ['/standings', 'Standings'], ['/stats', 'Stats']]; %>
+        <% const _nav = [['/scores', 'Scores'], ...(locals.videoNav ? [['/watch', 'Watch']] : []), ['/schedule', 'Schedule'], ['/standings', 'Standings'], ['/stats', 'Stats']]; %>
         <% for (const [href, label] of _nav) { %><li><a href="<%= href %>" class="<%= path.startsWith(href) ? 'active' : '' %>"><%= label %></a></li><% } %>
         <li class="has-menu" data-menu>
           <button aria-expanded="false" aria-haspopup="true" class="<%= path.startsWith('/teams') ? 'active' : '' %>">Teams ▾</button>

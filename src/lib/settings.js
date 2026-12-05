@@ -31,6 +31,7 @@ const DEFAULTS = {
   base_domain: '',
   ap_game_limit: '0',
   review_pim: '20',
+  video_access: 'free',                     // who can watch game video: free (everyone) | account (signed in)
 };
 
 const NUMERIC = ['period_minutes', 'ot_minutes', 'playoff_ot_minutes'];

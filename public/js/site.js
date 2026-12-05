@@ -231,12 +231,50 @@
         .then(function (r) { return r.ok ? r.text() : null; })
         .then(function (html) {
           if (!html) return;
-          page.innerHTML = html;
+          // the score panel and the box score are swapped one by one; the video between them stays
+          var t = document.createElement('div');
+          t.innerHTML = html;
+          var parts = t.querySelectorAll('[data-part]');
+          if (!parts.length) page.innerHTML = html;
+          [].forEach.call(parts, function (np) {
+            var cur = page.querySelector('[data-part="' + np.getAttribute('data-part') + '"]');
+            if (cur) cur.parentNode.replaceChild(np, cur);
+          });
           initTabs(page);
           initSort(page);
           Object.keys(state).forEach(function (id) { render(state[id]); });
         });
     }, 350);
+  }
+
+  // ---------- the game's video ----------
+  // Loaded again when the camera starts or stops, the game starts or ends, or a replay is ready;
+  // swapped only when it changed, so a video that's playing goes on.
+  var vbox = document.querySelector('[data-video]'), vBusy = false;
+  function reloadVideo() {
+    if (!vbox || vBusy || !window.fetch) return;
+    vBusy = true;
+    fetch(vbox.getAttribute('data-video-url') + location.search, { headers: { 'X-Requested-With': 'fetch' }, credentials: 'same-origin' })
+      .then(function (r) { return r.ok ? r.text() : null; })
+      .then(function (html) {
+        vBusy = false;
+        if (!html) return;
+        var t = document.createElement('div');
+        t.innerHTML = html;
+        var nv = t.querySelector('[data-video]');
+        if (!nv) return;
+        if (nv.getAttribute('data-video-key') === vbox.getAttribute('data-video-key')) { vbox.setAttribute('data-video-status', nv.getAttribute('data-video-status')); return; }
+        vbox.parentNode.replaceChild(nv, vbox);
+        vbox = nv;
+      }, function () { vBusy = false; });
+  }
+  if (vbox) {
+    // without live updates (or if one is missed), look again now and then while waiting for video
+    setInterval(function () {
+      var k = vbox.getAttribute('data-video-key') || '', s = vbox.getAttribute('data-video-status');
+      if (document.hidden || /^(live|replay)/.test(k) || (k.indexOf('none') === 0 && /final|cancelled|postponed/.test(s))) return;
+      reloadVideo();
+    }, 90000);
   }
 
   var ids = {};
@@ -255,6 +293,11 @@
       render(st, true);
       if (st.event && st.event.kind === 'goal') toast(st);
       if (page && String(st.id) === page.dataset.gamePage) refreshFragment();
+      if (vbox && String(st.id) === vbox.getAttribute('data-video') && st.status !== vbox.getAttribute('data-video-status')) reloadVideo();
+    });
+    es.addEventListener('video', function (e) {
+      var d = JSON.parse(e.data);
+      if (vbox && String(d.id) === vbox.getAttribute('data-video')) reloadVideo();
     });
   }
 })();

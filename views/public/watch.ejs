@@ -1,0 +1,38 @@
+<%- include('../partials/head') %>
+<section class="page-head"><div class="container">
+  <div class="eyebrow"><%= s.league_short %> Video</div>
+  <h1><%= team ? 'Watch the ' + team.name : 'Watch' %></h1>
+  <div class="sub">Every game live on its game page, and the replay afterwards.</div>
+</div></section>
+<main id="main" class="page"><div class="container">
+  <% if (!canWatch) { %><div class="notice" style="margin-bottom:22px">Watching is free with an account. <a href="/login?next=<%= encodeURIComponent('/watch') %>"><b>Sign in</b></a> or <a href="/signup?next=<%= encodeURIComponent('/watch') %>"><b>create a free account</b></a>.</div><% } %>
+
+  <% if (w.liveNow.length) { %>
+  <div class="section-title"><h2><span class="live-dot" style="margin-right:2px"></span> On now</h2></div>
+  <div class="vgrid"><% for (const x of w.liveNow) { %><%- include('../partials/vcard', { x, kind: 'live' }) %><% } %></div>
+  <% } %>
+
+  <div class="section-title"><h2>Coming up</h2><a class="small" href="/schedule">Schedule →</a></div>
+  <% if (w.upcoming.length) { %>
+  <div class="vgrid"><% for (const x of w.upcoming) { %><%- include('../partials/vcard', { x, kind: 'upcoming' }) %><% } %></div>
+  <% } else { %><div class="card empty">No games streamed in the next two weeks<%= team ? ' for the ' + team.name : '' %>.</div><% } %>
+
+  <div class="section-title"><h2>Replays</h2>
+    <form method="get" action="/watch" class="vfilter">
+      <label class="sr-only" for="vteam">Team</label>
+      <select id="vteam" name="team" onchange="this.form.submit()"><option value="">All teams</option><% for (const t of navTeams) { %><option value="<%= t.id %>" <%= team && team.id === t.id ? 'selected' : '' %>><%= t.city %> <%= t.name %></option><% } %></select>
+      <noscript><button class="btn btn-sm">Show</button></noscript>
+    </form>
+  </div>
+  <% if (w.replays.length) { %>
+  <div class="vgrid"><% for (const x of w.replays) { %><%- include('../partials/vcard', { x, kind: 'replay' }) %><% } %></div>
+  <% if (w.pages > 1) { const _t = team ? '&team=' + team.id : ''; %>
+  <div class="pager">
+    <% if (w.page > 1) { %><a class="btn" href="/watch?page=<%= w.page - 1 %><%= _t %>">← Newer</a><% } %>
+    <span class="muted small" style="align-self:center">Page <%= w.page %> of <%= w.pages %></span>
+    <% if (w.page < w.pages) { %><a class="btn" href="/watch?page=<%= w.page + 1 %><%= _t %>">Older →</a><% } %>
+  </div>
+  <% } %>
+  <% } else { %><div class="card empty">No replays yet<%= team ? ' for the ' + team.name : '' %>. Each game is saved here after the final horn.</div><% } %>
+</div></main>
+<%- include('../partials/foot') %>

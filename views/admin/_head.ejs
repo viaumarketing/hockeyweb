@@ -26,6 +26,7 @@
       <% } else if (u.role === 'team' && myTeam) { %>
         <li><a class="<%= _p === '/admin/teams/' + myTeam.id ? 'on' : '' %>" href="/admin/teams/<%= myTeam.id %>"><span class="ic">🛡</span>Team Profile &amp; Website</a></li>
         <li><a class="<%= _p.startsWith('/admin/teams/' + myTeam.id + '/roster') ? 'on' : '' %>" href="/admin/teams/<%= myTeam.id %>/roster"><span class="ic">👥</span>Roster</a></li>
+        <% if (myTeam.camera_id) { %><li><a class="<%= _p.startsWith('/admin/video/cameras') ? 'on' : '' %>" href="/admin/video/cameras/<%= myTeam.camera_id %>"><span class="ic">🎥</span>Rink Camera</a></li><% } %>
       <% } %>
       <% if (u.role !== 'scorekeeper') { %>
         <li><a class="<%= _p.startsWith('/admin/players') ? 'on' : '' %>" href="/admin/players"><span class="ic">🏒</span>Players</a></li>
@@ -44,6 +45,9 @@
         <li><a class="<%= _p.startsWith('/admin/rules/penalties') ? 'on' : '' %>" href="/admin/rules/penalties"><span class="ic">🟨</span>Penalty Types</a></li>
         <li><a class="<%= _p.startsWith('/admin/settings') ? 'on' : '' %>" href="/admin/settings"><span class="ic">⚙️</span>Settings &amp; Branding</a></li>
         <li><a class="<%= _p.startsWith('/admin/users') ? 'on' : '' %>" href="/admin/users"><span class="ic">🔑</span>Users &amp; Access</a></li>
+        <li class="hd">Video</li>
+        <li><a class="<%= _p === '/admin/video' || _p.startsWith('/admin/video/cameras') ? 'on' : '' %>" href="/admin/video"><span class="ic">🎥</span>Cameras &amp; Video</a></li>
+        <li><a class="<%= _p.startsWith('/admin/video/replays') ? 'on' : '' %>" href="/admin/video/replays"><span class="ic">🎬</span>Recordings</a></li>
         <li class="hd">Fans</li>
         <li><a class="<%= _p.startsWith('/admin/fans') ? 'on' : '' %>" href="/admin/fans"><span class="ic">👥</span>Fan Accounts</a></li>
         <li><a class="<%= _p.startsWith('/admin/email') ? 'on' : '' %>" href="/admin/email"><span class="ic">✉️</span>Email</a></li>

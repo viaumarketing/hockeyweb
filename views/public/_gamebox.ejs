@@ -5,11 +5,14 @@
   const ch = fmt.safeColor(H.primary_color), ca = fmt.safeColor(A.primary_color);
   // Watch: for a game still to be played or under way (a game's own link, else the home team's
   // stream). Once it's over, a game's own link is its video, under Game Info.
-  const watchUrl = g.status === 'scheduled' || live ? g.stream_url || H.stream_url || '' : '';
+  // The site's own video (a camera at the rink) is on this page: the button goes to it.
+  const own = locals.video && ['live', 'pregame', 'waiting', 'replay'].includes(video.state) ? video : null;
+  const ownLater = !own && locals.video && video.state === 'upcoming';   // streamed here: no outside link
+  const watchUrl = own ? '#watch' : !ownLater && (g.status === 'scheduled' || live) ? g.stream_url || H.stream_url || '' : '';
   const place = g.venue || H.arena || '', addr = H.arena_address && (!g.venue || g.venue === H.arena) ? H.arena_address : '';
   const mapUrl = place || addr ? 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent([place, addr].filter(Boolean).join(', ')) : '';
 %>
-<section class="gc-hero" style="--ch:<%= ch %>;--ca:<%= ca %>" data-game="<%= g.id %>">
+<section class="gc-hero" style="--ch:<%= ch %>;--ca:<%= ca %>" data-game="<%= g.id %>" data-part="hero">
   <div class="container">
     <a class="gch-team<%= hw ? ' lose' : '' %>" href="<%= LG %>/teams/<%= A.slug %>">
       <img src="<%= teamLogo(A) %>" alt="">
@@ -29,7 +32,8 @@
       <div class="gch-meta"><%= g.venue || '' %></div>
       <% if (g.game_type !== 'regular') { %><div class="gch-meta"><span class="badge badge-dark"><%= g.series_label || g.game_type %><%= g.game_number ? ' · ' + g.game_number : '' %></span></div><% } %>
       <% if (started) { %><div class="gch-sog">SOG <span data-f="asog"><%= d.shotTotals[A.id] %></span> – <span data-f="hsog"><%= d.shotTotals[H.id] %></span></div><% } %>
-      <% if (watchUrl) { %><div><a class="btn btn-sm btn-ghost gch-watch" href="<%= watchUrl %>" target="_blank" rel="noopener">▶ Watch<%= live ? ' live' : ' online' %></a></div><% } %>
+      <% if (own) { %><div><a class="btn btn-sm btn-ghost gch-watch" href="#watch">▶ <%= own.label %></a></div>
+      <% } else if (watchUrl) { %><div><a class="btn btn-sm btn-ghost gch-watch" href="<%= watchUrl %>" target="_blank" rel="noopener">▶ Watch<%= live ? ' live' : ' online' %></a></div><% } %>
     </div>
     <a class="gch-team home<%= aw ? ' lose' : '' %>" href="<%= LG %>/teams/<%= H.slug %>">
       <img src="<%= teamLogo(H) %>" alt="">
@@ -39,7 +43,8 @@
   </div>
 </section>
 
-<main id="main" class="page"><div class="container">
+<% if (locals.watch) { %><%- include('_video', { vp: watch, vH: H, vA: A }) %><% } %>
+<main id="main" class="page" data-part="main"><div class="container">
 <% if (locals.preview) { %>
   <% if (g.status === 'postponed' || g.status === 'cancelled') { %><div class="notice" style="margin-bottom:20px">This game has been <b><%= g.status %></b>.<% if (g.notes) { %> <%= g.notes %><% } %></div><% } %>
   <div class="layout">

@@ -218,6 +218,23 @@ function desigName(r) {
   return out.join(' · ');
 }
 // time on ice: seconds -> "18:32"; null-safe
+// a moment (ms) as the league's clock and calendar show it: { date: 'YYYY-MM-DD', time: 'HH:MM' }
+function localParts(ms, tz) {
+  try {
+    const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: tz || 'America/Toronto', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+      .formatToParts(new Date(ms)).map(x => [x.type, x.value]));
+    return { date: `${p.year}-${p.month}-${p.day}`, time: `${p.hour}:${p.minute}` };
+  } catch {
+    const d = new Date(ms).toISOString();
+    return { date: d.slice(0, 10), time: d.slice(11, 16) };
+  }
+}
+// how long a video runs: "2 h 31 min", "48 min"
+function runtime(sec) {
+  const m = Math.round((Number(sec) || 0) / 60);
+  if (m < 1) return 'under a minute';
+  return m >= 60 ? `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')} min` : `${m} min`;
+}
 function toi(sec) { return sec == null ? '-' : mmss(Math.round(sec)); }
 function plusMinus(n) { return n > 0 ? `+${n}` : String(n || 0); }
 
@@ -225,5 +242,5 @@ module.exports = {
   desig, desigName, toi, plusMinus,
   parseISO, toISO, addDays, dayOfWeek, todayISO, nowLocal, nowMinutes, fmtDate, fmtTime, mmss, parseMMSS,
   periodLabel, periodLengthSec, clockRemaining, statusText, pct, num, age, slugify, teamName, ordinal,
-  posName, isGoalie, initials, safeColor, contrastText, relTime, safeUrl, zonedEpoch, POSITIONS, DAYS, MONTHS,
+  posName, isGoalie, initials, safeColor, contrastText, relTime, safeUrl, zonedEpoch, POSITIONS, DAYS, MONTHS, runtime, localParts,
 };

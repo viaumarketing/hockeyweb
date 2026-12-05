@@ -10,6 +10,7 @@ const md = require('./src/lib/markdown');
 const { teamLogoUrl, leagueLogoUrl } = require('./src/lib/logo');
 const { loadUser, sameOrigin, parseCookies, isStaff } = require('./src/lib/auth');
 const stats = require('./src/lib/stats');
+const video = require('./src/lib/video');
 const { get } = require('./src/db');
 const seed = require('./src/seed');
 
@@ -77,6 +78,8 @@ app.use('/uploads', (req, res, next) => {
 }, express.static(UPLOAD_DIR, { maxAge: '7d' }));
 app.get('/favicon.ico', (req, res) => res.redirect(leagueLogoUrl(getSettings())));
 app.get('/healthz', (req, res) => res.json({ ok: true }));
+// the video service's notices (a replay is ready): signed, so read as sent, before anything else
+app.post('/hooks/video', express.raw({ type: () => true, limit: '256kb' }), video.webhook);
 
 // Team websites on their own domain or subdomain (e.g. stallions.example.com).
 function teamByHost(host) {
@@ -96,7 +99,7 @@ app.use((req, res, next) => {
   const host = (req.hostname || '').toLowerCase();
   if (!host || /^(localhost|127\.|\[::1\])/.test(host)) return next();
   const team = teamByHost(host);
-  if (team && !/^\/(static|uploads|api|logo|embed|admin|login|logout|signup|forgot|reset|account|sites|healthz)(\/|$)/.test(req.path)) {
+  if (team && !/^\/(static|uploads|api|logo|embed|admin|login|logout|signup|forgot|reset|account|sites|healthz|hooks)(\/|$)/.test(req.path)) {
     req.teamHost = team;
     req.url = `/sites/${team.slug}${req.url === '/' ? '' : req.url}`;
   }
@@ -124,7 +127,7 @@ app.use((req, res, next) => {
     teamLogo: teamLogoUrl, leagueLogo: leagueLogoUrl(s),
     today: fmt.todayISO(s.timezone), path: req.path, query: req.query,
     navTeams: stats.teamsMap().rows.filter(t => t.active),
-    L: '', LG: '', ticker: () => [], isStaffUser: isStaff(req.user),
+    L: '', LG: '', ticker: () => [], isStaffUser: isStaff(req.user), videoNav: video.enabled(),
     title: '', msg: '', err: '',
   });
   // a message left by the last change (see back() in the admin routes), shown once
@@ -169,11 +172,15 @@ app.use((err, req, res, next) => {
   res.status(code).render('public/error', { title: code === 403 ? 'Not allowed' : 'Something went wrong', code, message });
 });
 
-if (process.env.DEMO_SIMULATOR) require('./src/lib/simulator').start();
+if (process.env.DEMO_SIMULATOR) {
+  video.ensureDemo();   // a demo league from before cameras existed gets its demo cameras
+  require('./src/lib/simulator').start();
+}
 
 const PORT = Number(process.env.PORT) || 3000;
 if (require.main === module) {
   require('./src/lib/backup').start();   // a copy of the data every night, the last 7 kept
+  video.start();                          // cameras on and off air, recordings becoming replays
   app.listen(PORT, () => console.log(`${getSettings().league_name} running on http://localhost:${PORT}`));
 }
 

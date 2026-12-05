@@ -81,7 +81,8 @@
       <label class="field"><span>Series label</span><input type="text" name="series_label" value="<%= g.series_label || '' %>"></label>
       <label class="field"><span>Venue</span><input type="text" name="venue" value="<%= g.venue || '' %>"></label>
       <% const _hs = (detail && detail.home && detail.home.stream_url) || ''; %>
-      <label class="field"><span>Stream or video link</span><input type="url" name="stream_url" value="<%= g.stream_url || '' %>" placeholder="<%= _hs || 'https://' %>"><small><%= _hs ? 'Empty: the home team\'s stream link is used until the game ends.' : 'Shown as a Watch button on the game page. This game only.' %></small></label>
+      <label class="field"><span>Stream or video link</span><input type="url" name="stream_url" value="<%= g.stream_url || '' %>" placeholder="<%= _hs || 'https://' %>"><small><%= _hs ? 'Empty: the home team\'s stream link, until the game ends. Only used when this site doesn\'t stream the game itself.' : 'A Watch button on the game page when this site doesn\'t stream the game itself. This game only.' %></small></label>
+      <% if (cams.length) { %><label class="field"><span>Camera</span><select name="camera_id"><option value=""><%= homeCam ? 'The home rink\'s: ' + homeCam.name : 'The home rink\'s (it has none)' %></option><% for (const c of cams) { %><option value="<%= c.id %>" <%= c.id === g.camera_id ? 'selected' : '' %>><%= c.name %></option><% } %></select><small>The camera that streams this game. Choose another for a game at a neutral rink.</small></label><% } %>
       <label class="field full"><span>Public notes</span><textarea name="notes" rows="3" placeholder="e.g. Teddy Bear Toss night!"><%= g.notes || '' %></textarea></label>
       <div class="full"><button class="btn btn-primary">Save details</button></div>
     </form>
