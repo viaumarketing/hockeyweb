@@ -1,0 +1,42 @@
+<%- include('../partials/head') %>
+<% const who = w => w.player ? `${w.player.first_name} ${w.player.last_name}` : w.name || fmt.teamName(w.team); %>
+<section class="page-head"><div class="container">
+  <div class="eyebrow"><%= season ? season.name : '' %> Season</div>
+  <h1>Awards</h1>
+  <div class="sub">The league's award winners<%= season ? ` for ${season.name}` : '' %>. Awards decided by the stats fill themselves in; the league names the others.</div>
+  <form class="page-tools" method="get" action="/awards">
+    <select class="select" name="season" onchange="this.form.submit()" aria-label="Season"><% for (const x of seasons) { %><option value="<%= x.id %>" <%= season && x.id === season.id ? 'selected' : '' %>><%= x.name %></option><% } %></select>
+    <div class="chips"><a class="chip" href="/records">Records</a></div>
+  <noscript><button class="btn btn-ghost btn-sm">Show</button></noscript></form>
+</div></section>
+<main id="main" class="page"><div class="container">
+  <% if (!list.length) { %><div class="card empty">No awards for this season.</div><% } %>
+  <div class="aw-grid">
+  <% for (const a of list) { const t = a.type, w0 = a.winners[0], tm = w0 && w0.team; %>
+    <article class="card aw-card" id="award-<%= t.id %>" aria-labelledby="aw-<%= t.id %>">
+      <div class="aw-top" style="--c1:<%= fmt.safeColor(tm && tm.primary_color) %>">
+        <h2 id="aw-<%= t.id %>"><%= t.name %></h2>
+        <% if (t.how) { %><p><%= t.how %></p><% } %>
+      </div>
+      <div class="aw-body">
+        <% if (!a.winners.length) { %>
+          <p class="aw-tba"><%= t.auto === 'champion' ? 'Decided in the playoffs.' : t.auto ? 'No games played yet.' : 'To be announced.' %></p>
+        <% } %>
+        <% for (const w of a.winners) { %>
+        <div class="aw-win">
+          <% if (w.player) { %><%- include('../partials/avatar', { avTeam: w.team, avNum: w.number, avPhoto: w.player.photo_url, avSize: '' }) %><% } else if (w.team) { %><img class="aw-logo" src="<%= teamLogo(w.team) %>" alt=""><% } else { %><span class="avatar" aria-hidden="true">🏆</span><% } %>
+          <div>
+            <% if (w.player) { %><a class="aw-nm" href="/players/<%= w.player.id %>"><%= who(w) %></a><% } else if (w.team && !w.name) { %><a class="aw-nm" href="/teams/<%= w.team.slug %>"><%= who(w) %></a><% } else { %><span class="aw-nm"><%= who(w) %></span><% } %>
+            <% if (w.team && (w.player || w.name)) { %><div class="aw-tm"><%= fmt.teamName(w.team) %></div><% } %>
+            <% if (w.note) { %><div class="aw-note"><%= w.note %></div><% } %>
+          </div>
+        </div>
+        <% } %>
+        <% if (a.winners.length && a.from === 'stats' && !a.decided) { %><p class="aw-lead"><span class="badge badge-live">Leading now</span> <%= t.auto === 'playoff_points' ? 'The winner is decided when the playoffs are over.' : 'The winner is decided when the regular season is over.' %></p><% } %>
+      </div>
+      <a class="aw-hist" href="/awards/<%= t.id %>">All the winners →</a>
+    </article>
+  <% } %>
+  </div>
+</div></main>
+<%- include('../partials/foot') %>

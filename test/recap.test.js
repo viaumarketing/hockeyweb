@@ -217,6 +217,32 @@ test('players and teams with the same names are told apart; a score without its 
   assert.match(nil.tail, /\*\*Third period\*\*\n\nNo scoring\.\n\n\*\*Shootout\*\*/, 'a scoreless game decided in a shootout lists its periods');
 });
 
+test('career milestones get a sentence each, three players at most; the story has the big nights already', () => {
+  const { clarke, morrow, ortiz, petit, weber, duval } = P;
+  const m = (side, player, stat, n, kind = 'career') => ({ side, player, kind, stat, n, label: '', period: 1, time: '5:00' });
+  const w = recap.write(facts({
+    goals: [goal('home', 1, '5:00', clarke, morrow), goal('home', 2, '6:00', clarke, null, null, { gwg: true }), goal('home', 3, '7:00', clarke), goal('away', 3, '9:00', petit)],
+    goalies: [goalie('home', duval, 30, 1, 'W'), goalie('away', weber, 25, 3, 'L')],
+    milestones: [
+      m('home', clarke, 'goals', 25), m('home', clarke, 'points', 50), m('home', morrow, 'points', 1), m('home', clarke, 'goals', 3, 'night'),
+      m('away', petit, 'goals', 1), m('home', duval, 'wins', 1), m('home', ortiz, 'gp', 100),
+    ],
+  }));
+  const para = w.story.split('\n\n').find(x => /career/.test(x));
+  assert.match(para, /^Clarke reached 25 career goals and 50 career points\. (Ben )?Morrow earned a first career point\. (Leo )?Petit scored a first career goal\.$/);
+  assert.doesNotMatch(w.story, /Duval earned|Ortiz/, 'three players at most');
+  assert.ok(w.story.indexOf(para) < w.story.indexOf('The win moved'), 'before where it leaves the teams');
+  assert.doesNotMatch(w.story, PRONOUNS);
+  const po = recap.write(facts({
+    type: 'playoff', records: null, series: { bestOf: 7, need: 4, round: '', home: 2, away: 1 },
+    goals: [goal('home', 1, '5:00', clarke, morrow)], goalies: [goalie('home', duval, 20, 0, 'W', true)],
+    milestones: [m('home', clarke, 'goals', 10), m('home', morrow, 'assists', 50), m('home', duval, 'gp', 50), m('home', duval, 'shutouts', 1)],
+  }));
+  assert.match(po.story, /Clarke reached 10 career playoff goals\. (Ben )?Morrow reached 50 career playoff assists\. Duval played a 50th career playoff game and posted a first playoff shutout\./);
+  assert.match(recap.write(facts({ goals: [goal('home', 1, '5:00', clarke)], milestones: [m('home', clarke, 'shutouts', 5)] })).story, /Clarke reached five career shutouts\./, 'small numbers in words');
+  assert.doesNotMatch(recap.write(facts({ goals: [goal('home', 1, '5:00', clarke)] })).story, /career/);
+});
+
 let g1;   // the game the next tests follow
 test('a game that goes final gets a recap: a draft the league office publishes', async () => {
   setSettings({ recaps: 'draft', recap_writer: 'template' });

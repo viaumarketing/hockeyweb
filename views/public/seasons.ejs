@@ -16,7 +16,7 @@
           <% if (x.leader && x.games) { %><div><dt><%= x.id === currentSeasonId ? 'First place' : 'Regular season' %></dt><dd><a class="pl-cell" href="/teams/<%= x.leader.team.slug %>"><img src="<%= teamLogo(x.leader.team) %>" alt=""><%= fmt.teamName(x.leader.team) %></a> <span class="muted small"><%= x.leader.pts %> pts</span></dd></div><% } %>
           <div><dt>Games played</dt><dd><%= x.games %></dd></div>
         </dl>
-        <p class="season-links"><a href="/standings<%= q %>">Standings</a> · <a href="/schedule<%= q %>">Schedule &amp; results</a> · <a href="/stats<%= q %>">Statistics</a> · <a href="/playoffs<%= q %>">Playoffs</a></p>
+        <p class="season-links"><a href="/standings<%= q %>">Standings</a> · <a href="/schedule<%= q %>">Schedule &amp; results</a> · <a href="/stats<%= q %>">Statistics</a> · <a href="/playoffs<%= q %>">Playoffs</a> · <a href="/awards<%= q %>">Awards</a></p>
       </div>
     </section>
   <% } %>

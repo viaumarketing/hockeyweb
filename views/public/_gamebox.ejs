@@ -139,7 +139,8 @@
             <img src="<%= teamLogo(x.team) %>" alt="<%= x.team.abbr %>">
             <span class="who"><% if (x.scorer) { %><a href="<%= L %>/players/<%= x.scorer.id %>"><%= x.scorer.name %></a> <span class="muted">(<%= x.counts.g || '' %>)</span><% } else { %>Unknown<% } %>
               <% if (x.strength && x.strength !== 'EV') { %><span class="strength <%= x.strength %>"><%= x.strength %></span><% } %><% if (x.gwg) { %><span class="strength GWG">GWG</span><% } %>
-              <small><%= x.a1 ? 'Assists: ' + x.a1.name + ' (' + (x.counts.a1 || '') + ')' + (x.a2 ? ', ' + x.a2.name + ' (' + (x.counts.a2 || '') + ')' : '') : 'Unassisted' %></small></span>
+              <small><%= x.a1 ? 'Assists: ' + x.a1.name + ' (' + (x.counts.a1 || '') + ')' + (x.a2 ? ', ' + x.a2.name + ' (' + (x.counts.a2 || '') + ')' : '') : 'Unassisted' %></small>
+              <% for (const m of (locals.msByGoal && msByGoal.get(x.id)) || []) { %><span class="ms-tag ms-<%= m.kind %>"><%= m.kind === 'night' ? '🔥' : '★' %> <%= m.label %><%= x.scorer && m.player.id === x.scorer.id ? '' : ` · ${m.player.first.charAt(0)}. ${m.player.last}` %></span><% } %></span>
             <span class="sc"><%= A.abbr %> <%= x.awayScore %> – <%= x.homeScore %> <%= H.abbr %></span>
           </li>
           <% } %>
@@ -183,6 +184,12 @@
 
     <aside class="stack">
       <%- include('../partials/game-suspensions', { H, A, fin }) %>
+      <% if (locals.milestones && milestones.length) { %>
+      <div class="card">
+        <div class="card-h"><h3>Milestones</h3></div>
+        <div class="card-b"><%- include('../partials/milestone-list', { msList: milestones, msGame: false }) %></div>
+      </div>
+      <% } %>
       <% if (d.stars.some(Boolean)) { %>
       <div class="card">
         <div class="card-h"><h3>Three Stars</h3></div>

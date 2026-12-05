@@ -54,6 +54,19 @@
     <% if (p.bio) { %><div class="card-b prose"><%- md.render(p.bio) %></div><% } %>
   </div>
 
+  <% if (locals.honours && (honours.length || milestones.length)) { %>
+  <div class="card">
+    <div class="card-h"><h2>Awards &amp; Milestones</h2><a class="more" href="<%= LG %>/records">Records →</a></div>
+    <div class="card-b aw-player">
+      <% if (honours.length) { %>
+      <ul class="ms-list">
+        <% for (const h of honours) { %><li><span class="ms-ic" aria-hidden="true">🏆</span><span class="ms-t"><b><a href="<%= LG %>/awards?season=<%= h.season.id %>#award-<%= h.type.id %>"><%= h.type.name %></a></b><span><%= h.season.name %><%= h.note ? ` · ${h.note}` : '' %></span></span></li><% } %>
+      </ul>
+      <% } %>
+      <% if (milestones.length) { %><%- include('../partials/milestone-list', { msList: milestones, msGame: true, msWho: false }) %><% } %>
+    </div>
+  </div>
+  <% } %>
   <% if (moves.length || rights.length) { %>
   <div class="card">
     <div class="card-h"><h2>Draft, Trades &amp; Rights</h2></div>

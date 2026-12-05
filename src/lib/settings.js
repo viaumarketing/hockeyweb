@@ -41,6 +41,8 @@ const DEFAULTS = {
   alerts_gameday_hour: '9',                 // the hour, league time, game-day emails go out
   recaps: 'draft',                          // a news story about each final game: draft (the office publishes it) | publish | off, see recap.js
   recap_writer: 'template',                 // who writes it: template (the site's own sentences) | claude (needs ANTHROPIC_API_KEY)
+  history_complete: '0',                    // 1: the site has every game the league has played, so career totals are whole careers (records.js, milestones.js)
+  awards_ready: '0',                        // 1: the starter awards were added once (awards.js); a league that deletes them doesn't get them back
 };
 
 const NUMERIC = ['period_minutes', 'ot_minutes', 'playoff_ot_minutes'];

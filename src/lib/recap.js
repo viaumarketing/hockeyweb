@@ -14,6 +14,7 @@ const fmt = require('./format');
 const st = require('./stats');
 const { getSettings } = require('./settings');
 const live = require('./live');
+const milestones = require('./milestones');
 
 const MODES = ['draft', 'publish', 'off'];
 function config(s = getSettings()) {
@@ -76,6 +77,10 @@ function facts(gameId, madeAt = Date.now()) {
   }));
   const goalies = d.goalies.filter(r => r.player).map(r => ({ side: side(r.team_id), player: who(r.player), sa: r.sa, ga: r.ga, sv: r.sv, decision: r.decision || null, so: !!r.so }));
   const stars = d.stars.map((x, i) => (x ? { rank: i + 1, player: who(x), side: x.team ? side(x.team.id) : null, g: x.line ? x.line.g : 0, a: x.line ? x.line.a : 0 } : null)).filter(Boolean);
+  // what players reached in the game: a career total (a first goal, a 100th point) or a big night
+  const ms = milestones.collapse(milestones.forGame(g)).map(m => ({
+    side: side(m.team_id), player: who(m.player), kind: m.kind, stat: m.stat, n: m.n, label: m.label, period: m.period || null, time: m.period ? fmt.mmss(m.elapsed) : null,
+  }));
   const next = teamId => {
     const x = get(`SELECT * FROM games WHERE season_id = ? AND (home_team_id = ? OR away_team_id = ?) AND id != ? AND status != 'cancelled'
       AND (date > ? OR (date = ? AND COALESCE(time, '99:99') > COALESCE(?, '99:99'))) ORDER BY date, time, id LIMIT 1`, g.season_id, teamId, teamId, g.id, g.date, g.date, g.time);
@@ -92,7 +97,7 @@ function facts(gameId, madeAt = Date.now()) {
     shots: { home: d.shotTotals[g.home_team_id] || 0, away: d.shotTotals[g.away_team_id] || 0 },
     pp: { home: d.ppOpp[g.home_team_id] || 0, away: d.ppOpp[g.away_team_id] || 0 },
     periodLen: fmt.periodLengthSec(1, g.game_type, s),
-    goals, goalies, stars,
+    goals, goalies, stars, milestones: ms,
     records: g.game_type === 'regular' ? { home: recordThrough(g, g.home_team_id), away: recordThrough(g, g.away_team_id) } : null,
     points: { otl: s.points_otl, sol: s.points_sol },
     series: g.game_type === 'playoff' ? seriesThrough(g) : null,
@@ -114,6 +119,7 @@ const and = a => (a.length <= 2 ? a.join(' and ') : `${a.slice(0, -1).join(', ')
 const plural = (n, one, many) => `${num(n)} ${n === 1 ? one : many}`;
 const MONTHS = ['Jan.', 'Feb.', 'March', 'April', 'May', 'June', 'July', 'Aug.', 'Sept.', 'Oct.', 'Nov.', 'Dec.'];
 const STRENGTH = { PP: 'power-play', SH: 'short-handed', PS: 'penalty-shot', EN: 'empty-net' };
+const MS_NOUN = { goals: 'goal', assists: 'assist', points: 'point', gp: 'game', wins: 'win', shutouts: 'shutout' };
 const VERBS = { close: ['edged', 'held off', 'slipped past'], win: ['beat', 'defeated', 'downed'], rout: ['routed', 'rolled past', 'cruised past'] };
 
 // how a team is named: "the Halifax Hawks" first, "the Hawks" after. A name like "Hawks" takes
@@ -146,7 +152,7 @@ function write(f) {
   // a player is named in full the first time, by last name after (in full again if a teammate or
   // an opponent has the same last name)
   const lasts = new Map();
-  for (const p of [...goals.flatMap(x => [x.scorer, x.a1, x.a2]), ...f.goalies.map(x => x.player), ...f.stars.map(x => x.player)]) {
+  for (const p of [...goals.flatMap(x => [x.scorer, x.a1, x.a2]), ...f.goalies.map(x => x.player), ...f.stars.map(x => x.player), ...(f.milestones || []).map(x => x.player)]) {
     if (p) lasts.set(p.last, (lasts.get(p.last) || new Set()).add(p.id));
   }
   const seen = new Set();
@@ -318,6 +324,19 @@ function write(f) {
     gp.push(`On the power play, ${pp(ws)} and ${pp(ls)}.`);
   }
   if (gp.length) P.push(gp.join(' '));
+
+  // career milestones (the story has told the big nights): a sentence for each player, three at most
+  const reached = new Map();
+  for (const m of f.milestones || []) {
+    if (m.kind !== 'career' || !m.player) continue;
+    if (!reached.has(m.player.id)) reached.set(m.player.id, { p: m.player, first: [], at: [] });
+    const r = reached.get(m.player.id), po = f.type === 'playoff' ? 'playoff ' : '';
+    if (m.n === 1) r.first.push(`${{ goals: 'scored', shutouts: 'posted' }[m.stat] || 'earned'} a first ${po || 'career '}${MS_NOUN[m.stat]}`);
+    else if (m.stat === 'gp') r.first.push(`played a ${fmt.ordinal(m.n)} career ${po}game`);
+    else r.at.push(`${num(m.n)} career ${po}${MS_NOUN[m.stat]}s`);
+  }
+  const ms = [...reached.values()].slice(0, 3).map(r => `${nm(r.p)} ${and([...r.first, ...(r.at.length ? [`reached ${and(r.at)}`] : [])])}.`);
+  if (ms.length) P.push(ms.join(' '));
 
   // where it leaves them
   if (series && !tie) {

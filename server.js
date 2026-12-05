@@ -189,6 +189,7 @@ if (process.env.DEMO_SIMULATOR) {
   video.ensureDemo();   // a demo league from before cameras existed gets its demo cameras
   seed.ensureOfficials();   // and from before officials, its referees, linesmen and signed game sheets
   try { seed.ensureRecaps(); } catch (e) { console.error('[demo] recaps:', e); }   // and its game recaps
+  try { seed.ensureAwards(); } catch (e) { console.error('[demo] awards:', e); }   // and last season's award winners
   require('./src/lib/simulator').start();
 }
 

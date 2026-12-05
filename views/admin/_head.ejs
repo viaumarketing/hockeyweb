@@ -42,6 +42,7 @@
       <% if (isAdmin) { %>
         <li class="hd">League</li>
         <li><a class="<%= _p.startsWith('/admin/league') ? 'on' : '' %>" href="/admin/league"><span class="ic">🗂</span>Seasons &amp; Divisions</a></li>
+        <li><a class="<%= _p.startsWith('/admin/awards') ? 'on' : '' %>" href="/admin/awards"><span class="ic">🏅</span>Awards &amp; Records</a></li>
         <li><a class="<%= _p.startsWith('/admin/rules/standings') ? 'on' : '' %>" href="/admin/rules/standings"><span class="ic">📊</span>Standings &amp; Tiebreakers</a></li>
         <li><a class="<%= _p.startsWith('/admin/rules/penalties') ? 'on' : '' %>" href="/admin/rules/penalties"><span class="ic">🟨</span>Penalty Types</a></li>
         <li><a class="<%= _p.startsWith('/admin/settings') ? 'on' : '' %>" href="/admin/settings"><span class="ic">⚙️</span>Settings &amp; Branding</a></li>

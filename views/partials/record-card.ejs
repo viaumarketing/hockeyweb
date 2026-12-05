@@ -1,0 +1,24 @@
+<%
+  const _v = r => c.show === 'gaa' ? fmt.num(r.v) : c.show === 'svp' ? fmt.pct(r.v) : c.show === 'pm' ? fmt.plusMinus(r.v) : r.v;
+  const _top = c.rows[0], _team = _top.team || (_top.teams && _top.teams[0]);
+  const _href = r => c.who === 'team' ? `${L}/teams/${r.team.slug}` : `${L}/players/${r.player.id}`;
+%>
+<section class="leader-card rec-card" aria-labelledby="<%= cid %>">
+  <div class="lc-top" style="--c1:<%= fmt.safeColor(_team && _team.primary_color) %>">
+    <% if (c.who === 'team') { %><img class="rec-logo" src="<%= teamLogo(_top.team) %>" alt=""><% } else { %><%- include('avatar', { avTeam: _team, avNum: _top.number, avPhoto: _top.player.photo_url, avSize: '' }) %><% } %>
+    <div>
+      <h3 class="cat" id="<%= cid %>"><%= c.label %></h3>
+      <a class="nm" href="<%= _href(_top) %>"><%= c.who === 'team' ? fmt.teamName(_top.team) : `${_top.player.first_name} ${_top.player.last_name}` %></a>
+      <div class="tm"><% if (_top.game) { %><a href="<%= L %>/games/<%= _top.game.id %>"><%= _top.sub %></a><% } else { %><%= _top.sub %><% } %></div>
+    </div>
+    <div class="val"><%= _v(_top) %></div>
+  </div>
+  <% if (c.rows.length > 1) { %>
+  <ol class="rec-list">
+    <% for (const r of c.rows.slice(1)) { const t = r.team || r.teams[0]; %>
+    <li><span class="rk"><%= r.rank %></span><img src="<%= teamLogo(t) %>" alt="<%= t.abbr %>"><span class="who"><a href="<%= _href(r) %>"><%= c.who === 'team' ? fmt.teamName(r.team) : `${r.player.first_name.charAt(0)}. ${r.player.last_name}` %></a><small><% if (r.game) { %><a href="<%= L %>/games/<%= r.game.id %>"><%= r.sub %></a><% } else { %><%= r.sub %><% } %></small></span><b><%= _v(r) %></b></li>
+    <% } %>
+  </ol>
+  <% } %>
+  <% if (c.more || c.note) { %><p class="rec-more"><%= c.more ? `And ${c.more} more with ${_v(c.rows[c.rows.length - 1])}.` : '' %><%= c.more && c.note ? ' ' : '' %><%= c.note ? c.note + '.' : '' %></p><% } %>
+</section>

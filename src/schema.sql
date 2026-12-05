@@ -731,3 +731,30 @@ CREATE TABLE IF NOT EXISTS recaps (
   updated_at  INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS recaps_news ON recaps(news_id);
+
+-- Season awards (awards.js). An award the stats decide (auto: the scoring champion, the league
+-- champion...) fills itself in; the league office names the winners of the others. A winner the
+-- office names for an award the stats decide takes the stats' place that season.
+CREATE TABLE IF NOT EXISTS award_types (
+  id           INTEGER PRIMARY KEY,
+  name         TEXT NOT NULL,
+  description  TEXT,
+  auto         TEXT,                             -- what the stats decide it by (awards.js AUTO); empty: the office names the winner
+  winner       TEXT NOT NULL DEFAULT 'player',   -- player | team | person (a coach, official or volunteer)
+  sort_order   INTEGER NOT NULL DEFAULT 0,
+  active       INTEGER NOT NULL DEFAULT 1,       -- 0: not given any more (past winners stay)
+  created_at   INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS awards (
+  id             INTEGER PRIMARY KEY,
+  season_id      INTEGER NOT NULL REFERENCES seasons(id) ON DELETE CASCADE,
+  award_type_id  INTEGER NOT NULL REFERENCES award_types(id) ON DELETE CASCADE,
+  player_id      INTEGER REFERENCES players(id) ON DELETE CASCADE,
+  team_id        INTEGER REFERENCES teams(id) ON DELETE SET NULL,
+  person_name    TEXT,                           -- someone who isn't a player (award_types.winner 'person')
+  note           TEXT,                           -- "42 goals, 81 points", or why
+  created_by     INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at     INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS awards_season ON awards(season_id);
+CREATE INDEX IF NOT EXISTS awards_player ON awards(player_id);

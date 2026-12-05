@@ -1,0 +1,9 @@
+<%# a list of milestones: msList. msGame: link the game each was in; msWho false: leave out whose (a player's own page); msCols: in columns %>
+<ul class="ms-list<%= locals.msCols ? ' cols' : '' %>">
+  <% for (const m of msList) { const _who = locals.msWho !== false; %>
+  <li class="ms-<%= m.kind %>">
+    <span class="ms-ic" aria-hidden="true"><%= m.kind === 'night' ? '🔥' : '★' %></span>
+    <span class="ms-t"><b><%= m.label %></b><span><% if (_who) { %><a href="<%= L %>/players/<%= m.player.id %>"><%= m.player.name %></a><% } %><%= m.team ? `${_who ? ' · ' : ''}${m.team.abbr}` : '' %><% if (locals.msGame) { %><%= _who || m.team ? ' · ' : '' %><a href="<%= L %>/games/<%= m.game.id %>"><%= fmt.fmtDate(m.game.date, 'day') %>, <%= m.game.date.slice(0, 4) %><%= m.type === 'playoff' ? ', playoffs' : '' %></a><% } else if (m.time) { %> · <%= m.time %><% } %></span></span>
+  </li>
+  <% } %>
+</ul>

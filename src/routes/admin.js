@@ -151,6 +151,7 @@ router.use(require('./admin-fans'));
 router.use(require('./admin-video'));
 router.use(require('./admin-passes'));
 router.use(require('./admin-officials'));
+router.use(require('./admin-awards'));
 
 // ---------------------------------------------------------------------------
 // Dashboard

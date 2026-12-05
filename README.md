@@ -13,6 +13,7 @@ HockeyWeb is a complete platform for running a hockey league:
 - **Suspensions**: suspend players, coaches and team staff for a number of games, until a date or indefinitely. A suspended person is marked on their profile, the roster and every game sheet they miss.
 - **Officials and game sheets**: the league's referees and linesmen, with a crew for every game. At the end of a game, a coach of each team and the referee sign the game sheet on the scorekeeper's tablet, and the referee's signature makes the result official. Referees' incident reports go straight to the league's discipline review.
 - **Game recaps and score images**: when a game goes final, the site writes a news story about it from the game sheet (the result, the scorers, the goalies, the three stars, the standings or the playoff series) for the league office to publish, or publishes it right away. Claude can write them instead, with an Anthropic account. Every game also gets a score picture to post on Instagram, Facebook and X, which is also what a shared link to the game shows.
+- **Records, milestones and awards**: an all-time records book (career leaders, the best seasons and games, team records); milestones spotted as they happen and shown on the game page (a first goal, a 100th point, a hat trick); and season award pages. The scoring champion and the other awards the stats decide fill themselves in, and the league names the rest (most valuable player, rookie of the year, coach of the year).
 - **Schedule generator**: enter each team's home dates (the ice it has booked), set how many times teams meet (for example 2 home and 2 away against each division rival, 1 and 1 against the other division), and the generator picks an opponent for every home date. It can also build a schedule on league game nights.
 - **Admin panel**: manage seasons, divisions, teams, rosters (edit the whole roster at once, or import a spreadsheet with a preview), players, the schedule (with the generator and CSV import), results, news (drafts, scheduled stories and previews), sponsors, users and branding. Nightly backups can be downloaded.
 - **Fan accounts**: fans create a free account, follow their teams and see each one's latest result and next game. Fans and league staff sign in on the same page, and forgotten passwords are reset by email.
@@ -454,7 +455,7 @@ The office can also add a report on a game's page (*+ Add a report*), for exampl
 
 ## Game recaps and score images
 
-**Recaps.** A few seconds after a game goes final, the site writes a news story about it from the game sheet: a headline, a summary for the news list and link previews, and the story (the result, who scored and when, the goalies, the shots and the power play, and the standings or the playoff series). Under the story come the three stars, each team's next game, the scoring period by period and a link to the box score. On the site the story is tagged **Game Recap**, the news page has a **Game recaps** tab, each team's news includes the recaps of its games, and the game page links to its recap.
+**Recaps.** A few seconds after a game goes final, the site writes a news story about it from the game sheet: a headline, a summary for the news list and link previews, and the story (the result, who scored and when, the goalies, the shots and the power play, the career milestones players reached, and the standings or the playoff series). Under the story come the three stars, each team's next game, the scoring period by period and a link to the box score. On the site the story is tagged **Game Recap**, the news page has a **Game recaps** tab, each team's news includes the recaps of its games, and the game page links to its recap.
 
 - **Draft or published** (League office → News → *Game recaps*): *Write a draft for me to publish*, *Publish it right away*, or *Don't write recaps*. The dashboard says when recaps are waiting, with a link to them. The game's page in the office (**Recap and score images**) shows its recap with *Publish*, *Write it again* and *Edit the story*.
 - **Kept right.** While a recap is as the site wrote it, the site writes it again when the game sheet changes: a goal fixed, the three stars picked, the attendance typed in. Once someone edits the story, it's theirs and the site leaves it alone; the game's page in the office says when the game sheet has changed since. *Write it again* replaces the story with a fresh one from the game sheet.
@@ -470,6 +471,32 @@ The office can also add a report on a game's page (*+ Add a report*), for exampl
 - **Limits.** Drawing a new picture takes a moment, so one internet address can have 40 new pictures drawn a minute, and everyone together 160 (`SHARE_IMAGES_PER_MINUTE` sets the first; the second is four times it). Pictures already drawn come from memory.
 
 The demo league has recaps of its last 10 games, published.
+
+## Records, milestones and awards
+
+**Records** (`/records`, in the More menu): the league's best careers, seasons and games, counted from the final games on the site. The regular season and the playoffs each have their own book; exhibition games never count.
+
+- **Career**: points, goals, assists, penalty minutes, goalie wins and shutouts (the top 10).
+- **One season** (in the playoffs, one playoff year): goals, assists, points, power-play and short-handed goals, plus/minus, penalty minutes, goalie wins and shutouts, and in the regular season the goals-against average and save percentage of goalies who played at least 40% of the season's games (the top 5). A season still being played is marked *so far*.
+- **One game**: goals, assists, points, saves, goals by a team and the biggest win.
+- **Teams**: the most points, wins and goals in a season, the fewest goals against (whole seasons only) and the longest winning streak; in the playoffs, championships and the most playoff wins in one year.
+- Ties share a place, listed in the order they happened: whoever got there first comes first.
+
+**Milestones.** The site spots them as they happen, the regular season and the playoffs apart.
+
+- **Career milestones**: a first goal, point, win and shutout, then every 25th goal, 50th assist, 50th point, 100th game, 25th win and 5th shutout. In the playoffs: every 10th goal, 25th assist and point, 50th game, 10th win and 5th shutout.
+- **Big nights**: a hat trick (or more goals) and a five-point game (or more points).
+- **Where they show**: during the game, the game page tags each goal with what it made, and lists the game's milestones beside the box score. A player's page lists their milestones and awards, the records page the latest ones, and a game's recap tells its career milestones.
+- **Careers that started before the site.** The records and career totals count the games on the site. If the league played seasons before its first season on the site, the site doesn't know where its veterans' careers started, so career milestones are only for players who joined after that first season (big nights are for everyone). If the site has every game the league has played, tick *This site has every game the league has played* (League office → **Awards & Records**): every player then gets career milestones, and the records page says the records go back to the league's first season.
+
+**Awards** (`/awards`, a season at a time; `/awards/<id>` has an award's winners season by season).
+
+- **The stats decide** the League Champion (the playoffs), the Regular-Season Champion (first place), the Scoring Champion (the most points; a tie goes to more goals), the Top Goal Scorer and the Top Goaltender (the lowest goals-against average among goalies who played at least 40% of the games). The office can add others the stats decide: the top scorer on defence, the best save percentage, the most wins and the playoff scoring leader. While that part of the season is being played, the page shows who is leading; the winner is decided when it is over. Players tied share the award.
+- **The league office names** the other winners (League office → **Awards & Records**): Most Valuable Player, Top Defence Player, Rookie of the Year, Playoff MVP, Sportsmanship Award and Coach of the Year to begin with. Choose the season, then the player (with their team), the team, or the person (a coach, an official, a volunteer), and a note shown with the winner. During the season, an award still to be named shows *To be announced*.
+- **Settling a tie, or another pick.** A winner the office names for an award the stats decide takes the stats' place that season. *Remove* gives it back to the stats.
+- **The award list.** Rename, reorder, describe or add awards. Untick *Given* for an award the league doesn't give any more: its past winners stay on the site. Deleting an award deletes its winners too.
+
+The demo league has every game it has played on the site, and last season's award winners named.
 
 ## Widgets, API and calendars
 
@@ -546,7 +573,7 @@ npm run dev
 npm test
 ```
 
-`npm run dev` restarts the server when its code changes, and reads page templates fresh on every request (`npm start` keeps them in memory). `npm test` runs the stats engine, clinched and eliminated, schedule generator, lists, trades, draft, routes, permissions, security, speed, fan account, video, video pass, alert, officials, recap and score image tests. The video tests talk to a stand-in for Cloudflare Stream on the same machine (`CLOUDFLARE_API_BASE` points the site at it), the pass tests to a stand-in for Stripe (`STRIPE_API_BASE`), and the alert tests to a stand-in push service (`PUSH_TEST_ENDPOINT`) that decrypts each alert the way a browser does, and a stand-in for Resend (`RESEND_API_URL`). The Claude tests talk to a stand-in for the Anthropic API (`ANTHROPIC_BASE_URL`).
+`npm run dev` restarts the server when its code changes, and reads page templates fresh on every request (`npm start` keeps them in memory). `npm test` runs the stats engine, clinched and eliminated, schedule generator, lists, trades, draft, routes, permissions, security, speed, fan account, video, video pass, alert, officials, recap, score image, records, milestone and award tests. The video tests talk to a stand-in for Cloudflare Stream on the same machine (`CLOUDFLARE_API_BASE` points the site at it), the pass tests to a stand-in for Stripe (`STRIPE_API_BASE`), and the alert tests to a stand-in push service (`PUSH_TEST_ENDPOINT`) that decrypts each alert the way a browser does, and a stand-in for Resend (`RESEND_API_URL`). The Claude tests talk to a stand-in for the Anthropic API (`ANTHROPIC_BASE_URL`).
 
 ```
 server.js              app setup, team-domain routing, error pages
@@ -566,6 +593,9 @@ src/lib/notify.js      alerts: who gets which, when they go out, staff alerts, t
 src/lib/officials.js   officials: crews, the signed game sheet, incident reports
 src/lib/recap.js       game recaps: the facts of a game, the site's own story, keeping it right
 src/lib/claude.js      recaps written by Claude (the Anthropic Messages API)
+src/lib/records.js     the records book: career, season, game and team records
+src/lib/milestones.js  milestones: career totals and big nights, found as games are played
+src/lib/awards.js      season awards: what the stats decide, the winners the office names
 src/lib/share.js       score images: what they show, drawing them, serving them
 src/lib/gfx/           drawing without packages: fonts (font.js), shapes and text (raster.js), PNG files (png.js)
 src/lib/push.js        sending one alert to one browser (web push: encrypted and signed)

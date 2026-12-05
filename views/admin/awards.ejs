@@ -1,0 +1,102 @@
+<%- include('_head', { topActions: '<a class="btn" href="/awards' + (aseason ? '?season=' + aseason.id : '') + '" target="_blank">Public awards page ↗</a> <a class="btn" href="/records" target="_blank">Records ↗</a>' }) %>
+<%
+  const teamName = t => t ? t.city + ' ' + t.name : '';
+  const sid = aseason ? aseason.id : '';
+  const who = w => w.player ? `${w.player.first_name} ${w.player.last_name}` : w.name || teamName(w.team);
+%>
+<form method="get" class="page-tools" style="margin:-4px 0 16px">
+  <label class="small muted">Season <select class="select" name="season" data-autosubmit><% for (const x of seasons) { %><option value="<%= x.id %>" <%= aseason && x.id === aseason.id ? 'selected' : '' %>><%= x.name %></option><% } %></select></label>
+</form>
+<p class="muted" style="margin-top:-6px;max-width:840px">Awards the stats decide fill themselves in: the leaders show while the season is played, and the winners once it is over. Name the winners of the other awards below. If you name a winner for an award the stats decide (to settle a tie, for example), your winner replaces the stats' pick for that season.</p>
+
+<% if (!aseason) { %>
+  <div class="card"><div class="empty">Create a season first under Seasons &amp; Divisions.</div></div>
+<% } else { %>
+<div class="section-title"><h2 style="font-size:20px"><%= aseason.name %> awards</h2></div>
+<div class="aw-admin">
+<% for (const r of rows) { const t = r.type; %>
+  <section class="card aw-row" id="award-<%= t.id %>">
+    <div class="card-h"><h3><%= t.name %><% if (!t.active) { %> <span class="badge">Not given any more</span><% } %></h3><span class="small muted"><%= t.auto ? 'Decided by the stats' : 'Named by the league office' %></span></div>
+    <div class="card-b">
+      <% if (t.how) { %><p class="small muted" style="margin:0 0 10px"><%= t.how %></p><% } %>
+      <% if (r.winners.length) { %>
+      <ul class="aw-winners">
+        <% for (const w of r.winners) { %>
+        <li>
+          <% if (w.team) { %><img src="<%= teamLogo(w.team) %>" alt="" width="24" height="24"><% } %>
+          <span><b><%= who(w) %></b><%= w.player && w.team ? ` · ${w.team.abbr}` : w.name && w.team ? ` · ${teamName(w.team)}` : '' %><% if (w.note) { %> <span class="muted small">· <%= w.note %></span><% } %>
+            <% if (r.from === 'stats') { %> <span class="badge <%= r.decided ? 'badge-accent' : '' %>"><%= r.decided ? 'Winner, from the stats' : 'Leading now' %></span><% } %></span>
+          <% if (w.named) { %><form method="post" action="/admin/awards/winners/<%= w.id %>/delete" class="inline-form"><input type="hidden" name="season_id" value="<%= sid %>"><button class="btn btn-sm btn-danger" data-confirm="Remove <%= who(w) %> as a winner of the <%= t.name %>?">Remove</button></form><% } %>
+        </li>
+        <% } %>
+      </ul>
+      <% } else { %>
+      <p class="small" style="margin:0 0 10px"><%= t.auto ? (t.auto === 'champion' ? 'Decided when the playoffs are over.' : 'Nobody yet: no games played.') : 'No winner named yet.' %></p>
+      <% } %>
+      <% if (t.active) { %>
+      <details class="aw-name"<%= !t.auto && !r.winners.length && !aseason.is_current ? ' open' : '' %>>
+        <summary><%= t.auto ? 'Name a different winner' : r.winners.length ? 'Name another winner (a tie)' : 'Name the winner' %></summary>
+        <form method="post" action="/admin/awards/winners" class="form-grid" style="margin-top:10px">
+          <input type="hidden" name="season_id" value="<%= sid %>"><input type="hidden" name="award_type_id" value="<%= t.id %>">
+          <% if (r.kind === 'player') { %>
+          <label class="field"><span>Player</span><select name="player" required><option value="">Choose…</option><% for (const g of byTeam) { %><optgroup label="<%= teamName(g.team) %>"><% for (const p of g.players) { %><option value="<%= p.id %>:<%= g.team.id %>"><%= p.number ? '#' + p.number + ' ' : '' %><%= p.first_name %> <%= p.last_name %><%= p.position === 'G' ? ' (G)' : p.position === 'D' ? ' (D)' : '' %></option><% } %></optgroup><% } %></select></label>
+          <% } else if (r.kind === 'team') { %>
+          <label class="field"><span>Team</span><select name="team_id" required><option value="">Choose…</option><% for (const x of teams) { %><option value="<%= x.id %>"><%= teamName(x) %></option><% } %></select></label>
+          <% } else { %>
+          <label class="field"><span>Name</span><input type="text" name="person_name" maxlength="120" required placeholder="Jordan Smith"></label>
+          <label class="field"><span>Team <small>(if any)</small></span><select name="team_id"><option value="">None</option><% for (const x of teams) { %><option value="<%= x.id %>"><%= teamName(x) %></option><% } %></select></label>
+          <% } %>
+          <label class="field full"><span>Note <small>(shown with the winner)</small></span><input type="text" name="note" maxlength="200" placeholder="<%= r.kind === 'player' ? '38 goals and 81 points in 44 games' : r.kind === 'team' ? '' : 'Head Coach' %>"></label>
+          <div class="full"><button class="btn btn-primary">Name the winner</button></div>
+        </form>
+      </details>
+      <% } %>
+    </div>
+  </section>
+<% } %>
+<% if (!rows.length) { %><div class="card"><div class="empty">No awards. Add one below.</div></div><% } %>
+</div>
+<% } %>
+
+<div class="section-title" id="award-list"><h2 style="font-size:20px">The awards</h2></div>
+<div class="card" style="margin-bottom:22px">
+  <div class="tbl-wrap"><table class="tbl admin-tbl">
+    <thead><tr><th>Order</th><th>Name</th><th>Description</th><th>Decided by</th><th>Given</th><th></th></tr></thead>
+    <tbody>
+    <% for (const t of types) { const fid = 'at' + t.id; %>
+      <tr class="<%= t.active ? '' : 'muted' %>">
+        <td><input class="input" form="<%= fid %>" type="number" name="sort_order" value="<%= t.sort_order %>" style="width:70px" aria-label="Order"></td>
+        <td><input class="input" form="<%= fid %>" name="name" value="<%= t.name %>" maxlength="80" required aria-label="Name"></td>
+        <td><input class="input" form="<%= fid %>" name="description" value="<%= t.description || '' %>" maxlength="300" placeholder="<%= t.auto ? AUTO[t.auto].how : '' %>" aria-label="Description"></td>
+        <td class="small"><%= t.auto ? 'Stats: ' + AUTO[t.auto].name : 'League office: ' + ({ player: 'a player', team: 'a team', person: 'a person' }[t.winner] || 'a player') %></td>
+        <td><input form="<%= fid %>" type="checkbox" name="active" value="1" <%= t.active ? 'checked' : '' %> aria-label="Given this season"></td>
+        <td class="nowrap" style="text-align:right"><form id="<%= fid %>" class="inline-form" method="post" action="/admin/awards/types/<%= t.id %>"><input type="hidden" name="season_id" value="<%= sid %>"><button class="btn btn-sm">Save</button> <button class="btn btn-sm btn-danger" name="action" value="delete" data-confirm="Delete the <%= t.name %> and every winner named for it? To stop giving it but keep its past winners, untick Given instead.">✕</button></form></td>
+      </tr>
+    <% } %>
+    </tbody>
+  </table></div>
+  <p class="small muted" style="margin:0;padding:0 18px 14px">Untick <b>Given</b> for an award the league doesn't give any more: its past winners stay on the site.</p>
+</div>
+<div class="card" id="add-award" style="margin-bottom:22px"><div class="card-h"><h2>Add an award</h2></div><div class="card-b">
+  <form method="post" action="/admin/awards/types" class="form-grid">
+    <input type="hidden" name="season_id" value="<%= sid %>">
+    <label class="field"><span>Name</span><input type="text" name="name" maxlength="80" placeholder="Most Improved Player"></label>
+    <label class="field"><span>Decided by</span><select name="by">
+      <optgroup label="The league office names"><% for (const [k, v] of Object.entries(WINNERS)) { %><option value="<%= k %>"><%= v %></option><% } %></optgroup>
+      <optgroup label="The stats decide"><% for (const [k, v] of Object.entries(AUTO)) { %><option value="auto:<%= k %>"><%= v.name %>: <%= v.how %></option><% } %></optgroup>
+    </select></label>
+    <label class="field full"><span>Description <small>(shown on the awards page)</small></span><input type="text" name="description" maxlength="300"></label>
+    <div class="full"><button class="btn btn-primary">Add the award</button> <span class="small muted">An award the stats decide takes its usual name if you leave the name empty.</span></div>
+  </form>
+</div></div>
+
+<div class="section-title" id="records"><h2 style="font-size:20px">Records and milestones</h2></div>
+<div class="card"><div class="card-b">
+  <form method="post" action="/admin/awards/records">
+    <input type="hidden" name="season_id" value="<%= sid %>">
+    <label class="check"><input type="checkbox" name="history_complete" value="1" <%= complete ? 'checked' : '' %>> This site has every game the league has played</label>
+    <p class="small muted" style="max-width:760px">The records book and players' career totals count the games on this site. Tick this if the league's first season on the site was its first season ever: every player then gets career milestones (a first goal, a 100th point). Leave it unticked if the league played seasons before that: career milestones then show only for players who joined after the site's first season, because the site doesn't have the start of everyone else's career. Big nights, like a hat trick, show for everyone.</p>
+    <button class="btn btn-primary">Save</button>
+  </form>
+</div></div>
+<%- include('_foot') %>

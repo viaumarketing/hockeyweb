@@ -1,0 +1,32 @@
+<%- include('../partials/head') %>
+<% const parts = [['career', 'Career'], ['season', type === 'playoff' ? 'One playoff year' : 'One season'], ['game', 'One game'], ['team', 'Teams']].filter(([k]) => b[k].length); %>
+<section class="page-head"><div class="container">
+  <div class="eyebrow"><%= type === 'playoff' ? 'Playoffs' : 'Regular season' %></div>
+  <h1>Records</h1>
+  <% if (b.since) { %><div class="sub">The best careers, seasons and games in league history, <%= b.complete ? `since the league's first season in ${b.since.name}` : `counted from ${b.since.name}, the first season on this site` %>.</div><% } %>
+  <div class="page-tools">
+    <div class="chips">
+      <a class="chip<%= type === 'regular' ? ' on' : '' %>" href="/records"<%- type === 'regular' ? ' aria-current="page"' : '' %>>Regular season</a>
+      <a class="chip<%= type === 'playoff' ? ' on' : '' %>" href="/records?type=playoff"<%- type === 'playoff' ? ' aria-current="page"' : '' %>>Playoffs</a>
+      <a class="chip" href="/awards">Season awards</a>
+    </div>
+  </div>
+</div></section>
+<main id="main" class="page"><div class="container stack">
+  <% if (!parts.length) { %><div class="card empty"><%= type === 'playoff' ? 'No playoff games yet. Records start with the first one.' : 'No games yet. Records start with the first final game.' %></div><% } else { %>
+  <nav class="rec-jump" aria-label="On this page"><% for (const [k, t] of parts) { %><a href="#<%= k %>"><%= t %></a><% } %><% if (latest.length) { %><a href="#milestones">Milestones</a><% } %></nav>
+  <% for (const [k, t] of parts) { %>
+  <section id="<%= k %>" class="rec-sec" aria-labelledby="h-<%= k %>">
+    <div class="section-title"><h2 id="h-<%= k %>"><%= t %></h2></div>
+    <div class="rec-grid"><% for (const c of b[k]) { %><%- include('../partials/record-card', { c, cid: `${k}-${c.key}` }) %><% } %></div>
+  </section>
+  <% } %>
+  <% } %>
+  <% if (latest.length) { %>
+  <section id="milestones" class="card" aria-labelledby="h-ms">
+    <div class="card-h"><h2 id="h-ms">Latest milestones</h2></div>
+    <div class="card-b"><%- include('../partials/milestone-list', { msList: latest, msGame: true, msCols: true }) %></div>
+  </section>
+  <% } %>
+</div></main>
+<%- include('../partials/foot') %>

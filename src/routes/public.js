@@ -13,6 +13,9 @@ const passes = require('../lib/passes');
 const clinch = require('../lib/clinch');
 const officials = require('../lib/officials');
 const share = require('../lib/share');
+const records = require('../lib/records');
+const milestones = require('../lib/milestones');
+const awards = require('../lib/awards');
 
 const router = express.Router();
 
@@ -355,7 +358,8 @@ function playerPageData(id, seasonId) {
   const who = [fmt.posName(p.position), team ? fmt.teamName(team) : null].filter(Boolean).join(', ');
   const nums = line ? (isG ? `${line.gp} GP, ${line.w} W, ${fmt.num(line.gaa)} GAA, ${fmt.pct(line.svp)} SV%` : `${line.gp} GP, ${line.g} G, ${line.a} A, ${line.pts} PTS`) : '';
   const description = `${p.first_name} ${p.last_name}${who ? ` (${who})` : ''}${nums && cur ? `: ${nums} in ${cur.season_name}` : ''}. Career stats, game log and profile.`;
-  return { title: `${p.first_name} ${p.last_name}`, description, p, cur, team, career, log, line, isG, moves, rights, susp, discipline };
+  return { title: `${p.first_name} ${p.last_name}`, description, p, cur, team, career, log, line, isG, moves, rights, susp, discipline,
+    honours: awards.forPlayer(p.id), milestones: milestones.forPlayer(p.id, 10) };
 }
 helpers.playerPageData = playerPageData;
 
@@ -378,8 +382,12 @@ function gamePageData(id) {
     : g.status === 'live' ? `Live: ${A} ${g.away_score}, ${H} ${g.home_score}. Follow every goal and penalty as it happens.`
     : `${A} at ${H}, ${fmt.fmtDate(g.date, 'long')}${g.time && g.status === 'scheduled' ? ' at ' + fmt.fmtTime(g.time) : ''}${g.venue ? ', ' + g.venue : ''}${g.status === 'scheduled' ? '' : ' (' + fmt.statusText(g).toLowerCase() + ')'}. Game preview, season series and players to watch.`;
   // the link preview: the game's score image (share.js); the recap story once it is on the site
+  // milestones: in the scoring summary at the goal they came on, and in a list of their own
+  const ms = milestones.forGame(g), msByGoal = new Map();
+  for (const m of ms) if (m.goal_id) msByGoal.set(m.goal_id, [...(msByGoal.get(m.goal_id) || []), m]);
   const data = { title, description, d, g, ...gameSuspensions(g), video: video.summary(g), ...gameOfficials(g, played),
-    ogImage: share.url(g.id), recapLink: g.status === 'final' ? require('../lib/recap').published(g.id) : null };
+    ogImage: share.url(g.id), recapLink: g.status === 'final' ? require('../lib/recap').published(g.id) : null,
+    milestones: milestones.collapse(ms), msByGoal };
   if (g.status === 'scheduled' || g.status === 'postponed' || g.status === 'cancelled') {
     const h2h = st.headToHead(g.season_id, g.home_team_id, g.away_team_id);
     const recH = teamRecord(g.season_id, g.home_team_id), recA = teamRecord(g.season_id, g.away_team_id);
@@ -492,33 +500,45 @@ router.get('/playoffs', (req, res) => {
   if (bracket) return res.render('public/playoffs', { title: 'Playoffs', bracket, describe: po.describe });
   // playoff games entered by hand (no bracket): grouped by their series name
   const rounds = st.playoffSeries(sid);
-  if (rounds.length) return res.render('public/playoffs', { title: 'Playoffs', rounds, champion: handChampion(rounds) });
+  if (rounds.length) return res.render('public/playoffs', { title: 'Playoffs', rounds, champion: po.handChampion(rounds) });
   // not started: the playoff picture from today's standings
   const plan = po.plan(sid);
   res.render('public/playoffs', { title: 'Playoffs', plan, first: plan.totalRounds ? po.firstRound(plan) : [], describe: po.describe, marks: clinch.marks(sid) });
 });
 
-// The champion of playoff games entered by hand: the winner of a lone last series.
-function handChampion(rounds) {
-  const last = rounds[rounds.length - 1];
-  if (!last || last.series.length !== 1) return null;
-  const sr = last.series[0];
-  const need = sr.label.match(/final/i) ? 4 : 3;
-  return [sr.teamA, sr.teamB].find(t => sr.wins[t.id] >= need) || null;
-}
-function championOf(seasonId) {
-  const b = require('../lib/playoffs').bracket(seasonId);
-  if (b) return b.champion || null;
-  const rounds = st.playoffSeries(seasonId);
-  return rounds.length ? handChampion(rounds) : null;
-}
+
+// ---------- the records book ----------
+router.get('/records', (req, res) => {
+  const type = req.query.type === 'playoff' ? 'playoff' : 'regular';
+  res.render('public/records', {
+    title: type === 'playoff' ? 'Playoff Records' : 'Records',
+    description: `${getSettings().league_name} records: career leaders, the best seasons and games, and team records${type === 'playoff' ? ' in the playoffs' : ''}.`,
+    type, b: records.book(type), latest: milestones.latest(10),
+  });
+});
+
+// ---------- season awards ----------
+router.get('/awards', (req, res) => {
+  const season = res.locals.season;
+  res.render('public/awards', {
+    title: season ? `${season.name} Awards` : 'Awards',
+    description: `${getSettings().league_name} award winners${season ? ` for ${season.name}` : ''}: the scoring champion, the top goaltender, the league champion and more.`,
+    list: season ? awards.forSeason(season.id) : [],
+  });
+});
+router.get('/awards/:id', (req, res, next) => {
+  const t = awards.getType(req.params.id);
+  if (!t) return next();
+  const how = t.description || (t.auto && awards.AUTO[t.auto] ? awards.AUTO[t.auto].how : '');
+  res.render('public/award', { title: t.name, description: `Every winner of the ${getSettings().league_name} ${t.name}.`, t: { ...t, how }, rows: awards.history(t.id) });
+});
 
 // ---------- season archive: every season, with plain links (search engines follow them) ----------
 router.get('/seasons', (req, res) => {
   const list = res.locals.seasons.map(x => ({
     ...x,
     games: get("SELECT COUNT(*) AS n FROM games WHERE season_id = ? AND status = 'final'", x.id).n,
-    champion: championOf(x.id),
+    champion: require('../lib/playoffs').champion(x.id),
     leader: (st.standings(x.id).rows[0] || null),
   }));
   res.render('public/seasons', { title: 'Season Archive', description: `Every ${getSettings().league_name} season: champions, standings, schedules, statistics and playoffs.`, list });
@@ -533,7 +553,7 @@ router.get('/sitemap.xml', (req, res) => {
   const base = res.locals.origin, sid = res.locals.currentSeasonId || 0;
   const urls = [];
   const add = (loc, lastmod) => urls.push(`<url><loc>${xmlEsc(base + loc)}</loc>${lastmod ? `<lastmod>${lastmod}</lastmod>` : ''}</url>`);
-  for (const p of ['/', '/scores', '/schedule', '/standings', '/stats', '/teams', '/playoffs', '/news', '/transactions', '/suspensions', '/draft', '/lists', '/seasons', '/about']) add(p);
+  for (const p of ['/', '/scores', '/schedule', '/standings', '/stats', '/teams', '/playoffs', '/news', '/transactions', '/suspensions', '/draft', '/lists', '/seasons', '/records', '/records?type=playoff', '/awards', '/about']) add(p);
   for (const t of st.teamsMap().rows.filter(x => x.active)) add(`/teams/${t.slug}`);
   for (const x of all("SELECT DISTINCT player_id FROM roster WHERE season_id = ? AND status NOT IN ('released', 'traded')", sid)) add(`/players/${x.player_id}`);
   for (const g of all("SELECT id FROM games WHERE season_id = ? AND auto_cancelled = 0 AND status != 'cancelled' ORDER BY date, time, id", sid)) add(`/games/${g.id}`);

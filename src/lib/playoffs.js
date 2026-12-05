@@ -433,7 +433,24 @@ function suggestedStart(seasonId, tz) {
   return d < today ? today : d;
 }
 
+// The champion of playoff games entered by hand (no bracket): the winner of a lone last series.
+function handChampion(rounds) {
+  const last = rounds[rounds.length - 1];
+  if (!last || last.series.length !== 1) return null;
+  const sr = last.series[0];
+  const need = sr.label.match(/final/i) ? 4 : 3;
+  return [sr.teamA, sr.teamB].find(t => sr.wins[t.id] >= need) || null;
+}
+// The season's champion (a team), or null while the playoffs are on or without any
+function champion(seasonId) {
+  const b = bracket(seasonId);
+  if (b) return b.champion || null;
+  const rounds = st.playoffSeries(seasonId);
+  return rounds.length ? handChampion(rounds) : null;
+}
+
 module.exports = {
   QUALIFY, SCOPES, HOME, BEST_OF, DEFAULT_FORMAT, normalize, getFormat, saveFormat, plan, firstRound, seedOrder, defaultRounds,
   describe, cutFor, bracket, start, nextRound, undoRound, syncGame, syncSeries, winnerOf, homeIsHigh, suggestedStart, ordinal,
+  handChampion, champion,
 };

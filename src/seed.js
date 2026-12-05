@@ -90,7 +90,7 @@ const OFFICIALS = ['M. Leduc', 'J. Brennan', 'S. Ouimet', 'K. Patterson', 'D. La
 // ---------------------------------------------------------------------------
 function wipe() {
   db.exec('PRAGMA foreign_keys = OFF');
-  for (const t of ['incident_reports', 'game_signoffs', 'game_officials', 'officials', 'roster_moves', 'push_subs', 'alerts_sent', 'passes', 'videos', 'cameras', 'user_tokens', 'user_follows', 'email_log', 'home_dates', 'playoff_series', 'playoff_teams', 'playoffs', 'penalty_reviews', 'suspension_moves', 'suspensions', 'trade_items', 'trade_teams', 'trades', 'draft_picks', 'draft_prospects', 'draft_order', 'drafts', 'list_entries', 'player_lists',
+  for (const t of ['awards', 'award_types', 'recaps', 'incident_reports', 'game_signoffs', 'game_officials', 'officials', 'roster_moves', 'push_subs', 'alerts_sent', 'passes', 'videos', 'cameras', 'user_tokens', 'user_follows', 'email_log', 'home_dates', 'playoff_series', 'playoff_teams', 'playoffs', 'penalty_reviews', 'suspension_moves', 'suspensions', 'trade_items', 'trade_teams', 'trades', 'draft_picks', 'draft_prospects', 'draft_order', 'drafts', 'list_entries', 'player_lists',
     'goal_onice', 'console_requests', 'game_player_stats', 'sessions', 'users', 'sponsors', 'news', 'game_lineups', 'game_shots', 'game_events', 'games', 'staff', 'roster', 'players', 'teams', 'divisions', 'seasons', 'settings']) {
     db.exec(`DELETE FROM ${t}`);
   }
@@ -519,7 +519,50 @@ function seedDemo() {
   seedHomeDates();
   require('./lib/video').ensureDemo();      // a camera at each rink, playing a sample video
   ensureRecaps();                           // recaps of the latest games, on the site
+  ensureAwards();                           // last season's award winners
   return out;
+}
+
+// The demo league's whole history is on the site (its records count from its first season, and
+// every player gets milestones), and the league office has named last season's award winners. A
+// demo from before awards existed gets them too.
+function ensureAwards() {
+  if (!get("SELECT 1 AS x FROM settings WHERE key = 'history_complete'")) setSettings({ history_complete: '1' });
+  const aw = require('./lib/awards'), records = require('./lib/records');
+  aw.ensure();
+  if (get('SELECT 1 AS x FROM awards LIMIT 1')) return 0;
+  const prev = get('SELECT * FROM seasons WHERE is_current = 0 ORDER BY start_date DESC, id DESC LIMIT 1');
+  const admin = get("SELECT id FROM users WHERE role = 'admin' ORDER BY id LIMIT 1");
+  if (!prev || !get("SELECT 1 AS x FROM games WHERE season_id = ? AND status = 'final' LIMIT 1", prev.id)) return 0;
+  const type = name => aw.types().find(t => t.name === name);
+  const sk = records.seasonPlayers(prev.id, 'regular').skaters;
+  const byPts = [...sk].sort((a, b) => b.pts - a.pts || b.g - a.g);
+  const first = require('./lib/stats').standings(prev.id).rows[0];
+  const picks = [], used = new Set();
+  const pick = (name, r, note) => { if (r) { picks.push([name, r, note(r)]); used.add(r.player.id); } };
+  const fresh = r => !used.has(r.player.id);
+  // the most valuable player: the top scorer of the first-place team
+  pick('Most Valuable Player', first && byPts.find(r => r.team.id === first.team.id), r => `${r.g} goals and ${r.pts} points for the first-place ${first.team.name}`);
+  pick('Top Defence Player', byPts.find(r => r.player.position === 'D' && fresh(r)), r => `${r.pts} points and a ${r.pm > 0 ? '+' : ''}${r.pm} plus/minus`);
+  // playoff MVP: the champion's top playoff scorer
+  const champ = require('./lib/playoffs').champion(prev.id);
+  pick('Playoff MVP', champ && records.seasonPlayers(prev.id, 'playoff').skaters.filter(r => r.team.id === champ.id).sort((a, b) => b.pts - a.pts || b.g - a.g)[0],
+    r => `${r.g} goals and ${r.pts} points in ${r.gp} playoff games`);
+  // the rookie of the year: the best scorer among the youngest players
+  pick('Rookie of the Year', sk.filter(r => r.player.birthdate && fresh(r)).sort((a, b) => String(b.player.birthdate).localeCompare(String(a.player.birthdate))).slice(0, 40)
+    .sort((a, b) => b.pts - a.pts)[0], r => `${r.pts} points in ${r.gp} games`);
+  // sportsmanship: few penalty minutes among the top 40 scorers
+  pick('Sportsmanship Award', byPts.slice(0, 40).filter(fresh).sort((a, b) => a.pim - b.pim || b.pts - a.pts)[0], r => `${r.pts} points and ${r.pim} penalty minutes`);
+  let n = 0;
+  for (const [name, r, note] of picks) {
+    const t = type(name);
+    if (!t) continue;
+    try { aw.name({ season_id: prev.id, award_type_id: t.id, player_id: r.player.id, team_id: r.team.id, note }, admin && admin.id); n++; } catch { /* already named */ }
+  }
+  const coachType = type('Coach of the Year');
+  const coach = first && get("SELECT * FROM staff WHERE team_id = ? AND role LIKE '%Head Coach%' ORDER BY sort_order LIMIT 1", first.team.id);
+  if (coachType && coach) { aw.name({ season_id: prev.id, award_type_id: coachType.id, person_name: coach.name, team_id: first.team.id, note: `Head Coach, ${first.w}-${first.l}-${first.otl + first.sol}` }, admin && admin.id); n++; }
+  return n;
 }
 
 // The demo league publishes its game recaps (a real league starts with drafts it reads first), and
@@ -969,7 +1012,7 @@ function seedHomeDates() {
   require('./lib/homedates').saveMatchups({ mode: 'all', all: 4, div: 4, other: 2 });
 }
 
-module.exports = { seedDemo, seedBlank, isEmpty, ensureOfficials, ensureRecaps };
+module.exports = { seedDemo, seedBlank, isEmpty, ensureOfficials, ensureRecaps, ensureAwards };
 
 if (require.main === module) {
   const blank = process.argv.includes('--blank');

@@ -90,6 +90,7 @@ Rules:
 - Scores like 4-2, with the winner's score first. Times like 4:12 into the second period.
 - The story is plain text paragraphs separated by blank lines: no headings, no lists, no links, no markdown. 120 to 220 words.
 - The website adds the three stars, the next games and the scoring summary under your story, so don't list them; you may mention who stood out.
+- The milestones are what players reached in the game: a career total (a first goal, a 100th point, counting the games on the website) or a big night (a hat trick). A career milestone is worth a sentence.
 - The headline: at most 80 characters, no final period. The summary: one or two sentences, at most 250 characters.`;
 
 // facts: recap.facts(); site: the site's own recap of them ({ title, summary, story, tail })

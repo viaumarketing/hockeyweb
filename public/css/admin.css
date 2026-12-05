@@ -292,3 +292,15 @@ fieldset.field legend { font-weight: 700; font-size: 13px; margin-bottom: 6px; p
 .share-imgs a { display: grid; gap: 4px; color: inherit; text-decoration: none; font-size: 12px; font-weight: 600; }
 .share-imgs img { display: block; height: 126px; width: auto; border-radius: 8px; border: 1px solid #e2e8f0; background: #f1f5f9; }
 .share-imgs a:hover img { border-color: #94a3b8; }
+
+/* awards: a season's winners */
+.aw-admin { display: grid; grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); gap: 16px; margin-bottom: 26px; align-items: start; }
+.aw-row .card-h h3 { margin: 0; font-size: 17px; }
+.aw-winners { list-style: none; margin: 0 0 10px; padding: 0; display: grid; gap: 8px; }
+.aw-winners li { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 14px; }
+.aw-winners li > span { flex: 1 1 200px; min-width: 0; }
+.aw-winners img { object-fit: contain; }
+.aw-name summary { cursor: pointer; font-weight: 700; font-size: 14px; color: var(--brand); }
+@media (max-width: 600px) {
+  .aw-admin { grid-template-columns: 1fr; }
+}
