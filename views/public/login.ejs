@@ -1,0 +1,19 @@
+<%- include('../partials/head') %>
+<main id="main" class="page"><div class="container">
+  <div class="acct-wrap">
+    <form class="card acct-card" method="post" action="/login">
+      <h1>Sign in</h1>
+      <p class="muted">Fans, team staff and the league office all sign in here.</p>
+      <% if (error) { %><div class="alert alert-err" role="alert"><%= error %></div><% } %>
+      <input type="hidden" name="next" value="<%= next %>">
+      <div class="stack-form">
+        <label class="field"><span>Email</span><input type="email" name="email" value="<%= email %>" required maxlength="200" autocomplete="username" <%= email ? '' : 'autofocus' %>></label>
+        <label class="field"><span>Password</span><input type="password" name="password" required autocomplete="current-password" <%= email ? 'autofocus' : '' %>></label>
+        <button class="btn btn-primary btn-block">Sign in</button>
+      </div>
+      <p class="acct-alt"><a href="/forgot<%= email ? '?email=' + encodeURIComponent(email) : '' %>">Forgot your password?</a></p>
+    </form>
+    <p class="acct-alt">New here? <a href="/signup<%= next ? '?next=' + encodeURIComponent(next) : '' %>"><b>Create a free account</b></a></p>
+  </div>
+</div></main>
+<%- include('../partials/foot') %>

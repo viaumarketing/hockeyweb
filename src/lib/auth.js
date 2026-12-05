@@ -1,6 +1,6 @@
 'use strict';
 const crypto = require('crypto');
-const { get, run } = require('../db');
+const { get, run, quiet } = require('../db');
 
 const COOKIE = 'hw_sid';
 const SESSION_DAYS = 14;
@@ -54,23 +54,28 @@ function sessionToken(req) {
 function createSession(res, req, userId) {
   const token = crypto.randomBytes(32).toString('hex');
   const expires = Date.now() + SESSION_DAYS * 86400 * 1000;
-  run('INSERT INTO sessions (token, user_id, expires_at) VALUES (?, ?, ?)', tokenHash(token), userId, expires);
-  run('DELETE FROM sessions WHERE expires_at < ?', Date.now());
+  quiet(() => {
+    run('INSERT INTO sessions (token, user_id, expires_at) VALUES (?, ?, ?)', tokenHash(token), userId, expires);
+    run('DELETE FROM sessions WHERE expires_at < ?', Date.now());
+    run('UPDATE users SET last_login_at = ? WHERE id = ?', Date.now(), userId);
+  });
   const secure = req.secure ? '; Secure' : '';
   res.append('Set-Cookie', `${COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${SESSION_DAYS * 86400}${secure}`);
 }
 
 function destroySession(req, res) {
   const token = sessionToken(req);
-  if (token) run('DELETE FROM sessions WHERE token IN (?, ?)', tokenHash(token), token);
+  if (token) quiet(() => run('DELETE FROM sessions WHERE token IN (?, ?)', tokenHash(token), token));
   res.append('Set-Cookie', `${COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`);
 }
 
 // Sign a user out everywhere, except (optionally) on the device making this request.
 function endSessions(userId, keepReq) {
   const token = keepReq && sessionToken(keepReq);
-  if (token) run('DELETE FROM sessions WHERE user_id = ? AND token NOT IN (?, ?)', userId, tokenHash(token), token);
-  else run('DELETE FROM sessions WHERE user_id = ?', userId);
+  quiet(() => {
+    if (token) run('DELETE FROM sessions WHERE user_id = ? AND token NOT IN (?, ?)', userId, tokenHash(token), token);
+    else run('DELETE FROM sessions WHERE user_id = ?', userId);
+  });
 }
 
 function loadUser(req, res, next) {
@@ -78,7 +83,7 @@ function loadUser(req, res, next) {
   req.user = null;
   if (token) {
     // sessions started before tokens were hashed are still found by the token itself
-    const row = get(`SELECT u.id, u.email, u.name, u.role, u.team_id FROM sessions s JOIN users u ON u.id = s.user_id
+    const row = get(`SELECT u.id, u.email, u.name, u.role, u.team_id, u.email_verified FROM sessions s JOIN users u ON u.id = s.user_id
       WHERE s.token IN (?, ?) AND s.expires_at > ?`, tokenHash(token), token, Date.now());
     if (row) req.user = { ...row };
   }
@@ -86,7 +91,12 @@ function loadUser(req, res, next) {
   next();
 }
 
+// League staff sign in to the office; fans have an account on the public site only.
+const STAFF_ROLES = ['admin', 'team', 'scorekeeper'];
+const isStaff = u => !!u && STAFF_ROLES.includes(u.role);
 const isAdmin = u => !!u && u.role === 'admin';
+// where an account goes after signing in, when no page asked for it
+const homeFor = u => (isStaff(u) ? '/admin' : '/account');
 const canManageTeam = (u, teamId) => !!u && (u.role === 'admin' || (u.role === 'team' && !!u.team_id && u.team_id === Number(teamId)));
 const canScore = (u, game) => !!u && (u.role === 'admin' || u.role === 'scorekeeper'
   || (u.role === 'team' && !!u.team_id && game && (u.team_id === game.home_team_id || u.team_id === game.away_team_id)));
@@ -145,7 +155,9 @@ function loginThrottle(req, res, next) {
   if (fails.size > 5000) for (const k of [...fails.keys()]) recentFails(k, now);
   const email = loginEmail(req);
   if (recentFails('ip:' + req.ip, now) >= 20 || (email && recentFails('email:' + email, now) >= 8)) {
-    return res.status(429).render('admin/login', { title: 'Sign in', next: '/admin', error: 'Too many sign-in attempts. Wait 15 minutes, then try again.' });
+    res.set('Cache-Control', 'no-store');
+    res.locals.noindex = true;
+    return res.status(429).render('public/login', { title: 'Sign in', next: '', email: loginEmail(req), error: 'Too many sign-in attempts. Wait 15 minutes, then try again, or choose "Forgot your password?".' });
   }
   next();
 }
@@ -161,6 +173,6 @@ function recordFailedLogin(req) {
 function clearFailedLogins(req) { fails.delete('email:' + loginEmail(req)); }
 
 module.exports = {
-  hashPassword, verifyPassword, checkPassword, parseCookies, createSession, destroySession, endSessions, loadUser,
-  isAdmin, canManageTeam, canScore, canChangeResult, resultLock, requireLogin, requireRole, sameOrigin, loginThrottle, recordFailedLogin, clearFailedLogins,
+  hashPassword, verifyPassword, checkPassword, parseCookies, tokenHash, createSession, destroySession, endSessions, loadUser,
+  STAFF_ROLES, isStaff, homeFor, isAdmin, canManageTeam, canScore, canChangeResult, resultLock, requireLogin, requireRole, sameOrigin, loginThrottle, recordFailedLogin, clearFailedLogins,
 };

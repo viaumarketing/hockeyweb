@@ -24,7 +24,9 @@ const startsLike = q => searchWords(q).map(w => `% ${w}%`);
 
 // Columns added after the first release: add them to databases created before.
 function addColumn(table, col, def) {
-  if (!db.prepare(`PRAGMA table_info(${table})`).all().some(c => c.name === col)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`);
+  if (db.prepare(`PRAGMA table_info(${table})`).all().some(c => c.name === col)) return false;
+  db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`);
+  return true;
 }
 addColumn('games', 'series_id', 'INTEGER REFERENCES playoff_series(id) ON DELETE SET NULL');
 addColumn('games', 'auto_cancelled', 'INTEGER NOT NULL DEFAULT 0');   // "if necessary" game not needed: series already decided
@@ -33,6 +35,9 @@ addColumn('game_events', 'served_by_id', 'INTEGER REFERENCES players(id) ON DELE
 addColumn('games', 'clock_mode', "TEXT NOT NULL DEFAULT 'run'");   // 'run': the scorekeeper runs the clock; 'arena': times are typed from the arena clock
 addColumn('teams', 'stream_url', 'TEXT');   // where the team's games are streamed: its channel, or its rink's camera page
 addColumn('games', 'stream_url', 'TEXT');   // this game's own stream or video, when it has one
+// a fan confirms their address from the email the site sends; accounts the office made count as confirmed
+if (addColumn('users', 'email_verified', 'INTEGER NOT NULL DEFAULT 0')) db.exec("UPDATE users SET email_verified = 1 WHERE role != 'fan'");
+addColumn('users', 'last_login_at', 'INTEGER');
 db.exec('CREATE INDEX IF NOT EXISTS games_series ON games(series_id)');
 
 // Links typed in the office show on the public sites, so they must be web addresses: "www.x.ca"
@@ -49,10 +54,11 @@ for (const [t, cols] of [['teams', ['website', 'facebook', 'instagram', 'twitter
 // one season's games only: writes made inside inSeason(id, fn) leave the stats cached for other
 // seasons as they are, and that season's standings and stats too while the game is still being
 // played (they count final games only). Any other write counts as a change to everything.
-let version = 1, shared = 1, scope = null;
+let version = 1, shared = 1, scope = null, hush = 0;
 const seasonVersions = new Map(), resultVersions = new Map();
 const getVersion = () => version;
 function bump() {
+  if (hush) return;
   version++;
   if (scope === null) shared = version;
   else seasonVersions.set(scope, version);
@@ -79,6 +85,13 @@ function inSeason(id, fn, unchanged) {
     if (scope !== null && version !== v0 && !(done && unchanged && unchanged())) resultVersions.set(scope, version);
     scope = prev;
   }
+}
+
+// Writes that no cached page or stat reads (sign-ins, emailed links, followed teams, the email log)
+// leave the data version alone, so thousands of fans signing in don't make the site recompute.
+function quiet(fn) {
+  hush++;
+  try { return fn(); } finally { hush--; }
 }
 
 const stmts = new Map();
@@ -137,4 +150,4 @@ function norm(v) {
   return v;
 }
 
-module.exports = { db, all, get, run, tx, insert, update, getVersion, seasonVersion, resultsVersion, inSeason, bump, fold, words, searchWords, startsLike, DATA_DIR, UPLOAD_DIR, DB_PATH };
+module.exports = { db, all, get, run, tx, insert, update, getVersion, seasonVersion, resultsVersion, inSeason, quiet, bump, fold, words, searchWords, startsLike, DATA_DIR, UPLOAD_DIR, DB_PATH };

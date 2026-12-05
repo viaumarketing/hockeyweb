@@ -16,6 +16,8 @@
 <% if (_img) { %><meta property="og:image" content="<%= abs(_img) %>">
 <% } %><meta name="twitter:card" content="<%= locals.ogImage ? 'summary_large_image' : 'summary' %>">
 <meta name="theme-color" content="<%= _tp %>">
+<% if (locals.noindex) { %><meta name="robots" content="noindex">
+<% } %>
 <link rel="icon" href="<%= teamLogo(T) %>">
 <% if (raster(T.logo_url)) { %><link rel="apple-touch-icon" href="<%= T.logo_url %>">
 <% } %>
@@ -42,3 +44,4 @@
     <a class="tix" href="<%= T.tickets_url || base + '/about#tickets' %>"<%- T.tickets_url ? ' target="_blank" rel="noopener"' : '' %>>Tickets</a>
   </div>
 </header>
+<% if (msg || err) { %><div class="flash-bar"><div class="container"><div class="alert <%= err ? 'alert-err' : 'alert-ok' %>" role="status"><%= err || msg %></div></div></div><% } %>

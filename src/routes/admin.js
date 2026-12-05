@@ -8,7 +8,7 @@ const multer = require('multer');
 
 const { all, get, run, tx, insert, update, startsLike, inSeason, UPLOAD_DIR } = require('../db');
 const { getSettings, setSettings, DEFAULTS } = require('../lib/settings');
-const { requireLogin, requireRole, canManageTeam, canScore, canChangeResult, resultLock, hashPassword, checkPassword, endSessions } = require('../lib/auth');
+const { requireLogin, requireRole, isStaff, canManageTeam, canScore, canChangeResult, resultLock, hashPassword, checkPassword, endSessions } = require('../lib/auth');
 const st = require('../lib/stats');
 const fmt = require('../lib/format');
 const games = require('../lib/games');
@@ -75,6 +75,11 @@ const csvUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 
 router.use(requireLogin);
 router.use((req, res, next) => {
   res.set('Cache-Control', 'no-store');
+  // the office is for league staff: a fan's account has its own page on the public site
+  if (!isStaff(req.user)) {
+    if (req.path.startsWith('/api/') || (req.headers.accept || '').includes('application/json')) return res.status(403).json({ error: 'League staff only' });
+    return back(res, '/account', 'The league office is for league staff. This is your account page.', true);
+  }
   // a team manager's account that isn't linked to a team yet can't change anything
   if (req.user.role === 'team' && !req.user.team_id && req.path !== '/account') {
     const e = new Error('Your account is not linked to a team yet. Ask the league office to link it.');
@@ -142,6 +147,7 @@ router.use(require('./admin-discipline'));
 router.use(require('./admin-rules'));
 router.use(require('./admin-playoffs'));
 router.use(require('./admin-homedates'));
+router.use(require('./admin-fans'));
 
 // ---------------------------------------------------------------------------
 // Dashboard
@@ -1090,7 +1096,11 @@ router.post('/sponsors', upload.any(), (req, res) => {
 // Users & account
 // ---------------------------------------------------------------------------
 router.get('/users', adminOnly, (req, res) => {
-  res.render('admin/users', { title: 'Users', users: all('SELECT u.*, t.city, t.name AS team_name FROM users u LEFT JOIN teams t ON t.id = u.team_id ORDER BY u.role, u.email') });
+  // league staff only: fans have their own page (Fan Accounts)
+  res.render('admin/users', {
+    title: 'Users', users: all("SELECT u.*, t.city, t.name AS team_name FROM users u LEFT JOIN teams t ON t.id = u.team_id WHERE u.role != 'fan' ORDER BY u.role, u.email"),
+    fans: get("SELECT COUNT(*) AS n FROM users WHERE role = 'fan'").n,
+  });
 });
 router.post('/users', adminOnly, (req, res) => {
   const b = req.body;

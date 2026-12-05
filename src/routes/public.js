@@ -461,7 +461,7 @@ router.get('/seasons', (req, res) => {
 // ---------- for search engines and phones ----------
 const xmlEsc = v => String(v).replace(/[<>&'"]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', "'": '&apos;', '"': '&quot;' }[c]));
 router.get('/robots.txt', (req, res) => {
-  res.type('text/plain').send(['User-agent: *', 'Disallow: /admin', 'Disallow: /login', 'Disallow: /api/', 'Disallow: /embed/', 'Disallow: /*?fragment=', '', `Sitemap: ${res.locals.origin}/sitemap.xml`, ''].join('\n'));
+  res.type('text/plain').send(['User-agent: *', 'Disallow: /admin', 'Disallow: /login', 'Disallow: /signup', 'Disallow: /forgot', 'Disallow: /reset', 'Disallow: /account', 'Disallow: /api/', 'Disallow: /embed/', 'Disallow: /*?fragment=', '', `Sitemap: ${res.locals.origin}/sitemap.xml`, ''].join('\n'));
 });
 router.get('/sitemap.xml', (req, res) => {
   const base = res.locals.origin, sid = res.locals.currentSeasonId || 0;

@@ -13,9 +13,10 @@ HockeyWeb is a complete platform for running a hockey league:
 - **Suspensions**: suspend players, coaches and team staff for a number of games, until a date or indefinitely. A suspended person is marked on their profile, the roster and every game sheet they miss.
 - **Schedule generator**: enter each team's home dates (the ice it has booked), set how many times teams meet (for example 2 home and 2 away against each division rival, 1 and 1 against the other division), and the generator picks an opponent for every home date. It can also build a schedule on league game nights.
 - **Admin panel**: manage seasons, divisions, teams, rosters (edit the whole roster at once, or import a spreadsheet with a preview), players, the schedule (with the generator and CSV import), results, news (drafts, scheduled stories and previews), sponsors, users and branding. Nightly backups can be downloaded.
+- **Fan accounts**: fans create a free account, follow their teams and see each one's latest result and next game. Fans and league staff sign in on the same page, and forgotten passwords are reset by email.
 - **Sharing**: embeddable widgets, a public JSON API and calendar (ICS) feeds.
 
-Everything is in one Node.js app with a single SQLite file. No external database or services are needed.
+Everything is in one Node.js app with a single SQLite file. No external database is needed. Email is optional and goes through [Resend](https://resend.com) (see [Email](#email)).
 
 ---
 
@@ -39,6 +40,8 @@ Open http://localhost:3000. On first start, the app creates a **demo league**: 1
 | `scorekeeper@example.com` | `score123` | Live scoring and results for any game |
 | `manager@example.com` | `team123` | Stonebridge Stallions: team site, roster, news, sponsors, scoring their games, lists, trades, draft room |
 
+Fans create their own account at `/signup`.
+
 To watch the demo games play themselves (clock, shots, goals, penalties, overtime, shootouts):
 
 ```bash
@@ -59,6 +62,7 @@ With an empty database, this creates a blank league with one admin account. If y
 4. **Schedule & Results → Home dates**: enter the dates each team has its arena booked (or let team managers enter their own). Then **Generate schedule**: set how many times teams meet, preview, and create. See [Schedule](#schedule-home-dates-and-the-generator). You can also import a CSV of games or add games one at a time.
 5. **Standings & Tiebreakers**, **Penalty Types** and **Playoffs**: the points system (2-1-1 by default), tiebreakers, penalty lists and playoff format. The defaults suit most leagues (see [League rules](#league-rules)).
 6. **Users & Access**: invite scorekeepers and team managers.
+7. **Email**: set up a mail service so fans get their confirmation and password emails (see [Email](#email)).
 
 To reset the database, stop the server and run `npm run seed` (demo) or `npm run seed:blank`. **Both erase all data.**
 
@@ -129,6 +133,27 @@ Each team's website has a home page with the next game and a countdown, a live g
 | Own domain | `https://www.stallionshockey.ca` | Point the domain's DNS (CNAME) here, add it at your host, and enter it under the team's **Custom domain** |
 
 Team managers sign in to edit their own team's profile, website content, roster, news and sponsors.
+
+## Fan accounts
+
+- **Sign in** (the round icon at the top right of the league site, or `/login`) is one page for everyone: fans go on to their account and league staff to the office. Someone who signs in from a game page goes back to it.
+- **Creating an account** (`/signup`) takes an email address and a password of at least 8 characters, and optionally a name and a favourite team. The site emails a link to confirm the address.
+- **My account** (`/account`) shows the teams the fan follows, each with its last result, live game and next game and a link to add its games to their calendar. Fans also change their name, email and password there, or delete the account. Changing the email or the password, or deleting the account, asks for the current password. A new email address has to be confirmed, and the old one is told about the change.
+- **Forgotten passwords** (`/forgot`): the site emails a link that works once, for one hour. Choosing a new password signs the account out on its other devices. The page gives the same answer whether or not an address has an account.
+- Fan accounts can't open the league office. League staff sign in on the same page and can follow teams too.
+- **League office → Fan Accounts** lists fans and how many follow each team. The office can search by email or name, send a password link, count an address as confirmed or delete an account. Staff accounts stay under **Users & Access**.
+- Limits: 10 new accounts an hour from one internet address, 3 emails of each kind an hour to one address, and 10 password checks on the account page in 15 minutes.
+
+### Email
+
+The site sends email through [Resend](https://resend.com). To set it up:
+
+1. Create an account at resend.com, add your league's domain and add the DNS records Resend shows. This lets your emails reach inboxes.
+2. Create an API key.
+3. On Railway, add the variables `RESEND_API_KEY` (the key) and `MAIL_FROM` (an address at that domain, like `office@yourleague.ca` or `League Office <office@yourleague.ca>`).
+4. In **League office → Email**, send yourself a test email.
+
+Until then nothing is sent. Each email waits in the outbox on **League office → Email**, where the league office can read it and pass a link on by hand. Links in emails start with the **Site URL** from Settings, or the address Railway gives the site. They never use an address taken from a visitor's request. The Email page lists the last 100 emails and whether each one went out. The list is kept for 90 days, and an email's text isn't kept once it's sent.
 
 ## League office
 
@@ -345,7 +370,9 @@ Any host that runs Node 22 works. With **Railway**:
 | `ADMIN_EMAIL` / `ADMIN_PASSWORD` | demo logins | First admin account |
 | `DEMO_SIMULATOR` / `DEMO_SPEED` | off / `1` | Auto-play today's games (demo only) |
 | `TRUST_PROXY_HOPS` | `1` | Proxies in front of the app (Railway has one); used to find visitors' addresses for the sign-in limit |
-| `LIVE_MAX_CLIENTS` | `5000` | Most open pages that get live updates at once. Past this, visitors get pages without live updates and their browser tries again every 30 seconds. Signed-in people (scorekeepers, the draft room) always get them |
+| `LIVE_MAX_CLIENTS` | `5000` | Most open pages that get live updates at once. Past this, visitors get pages without live updates and their browser tries again every 30 seconds. Signed-in league staff (scorekeepers, the draft room) always get them; fans count like other visitors |
+| `RESEND_API_KEY` | none | Sends email through Resend. Without it, emails wait in the office's outbox (see [Email](#email)) |
+| `MAIL_FROM` | none | The address emails come from, at a domain verified in Resend |
 
 ### Backups
 
@@ -364,6 +391,8 @@ To restore a copy, stop the service, put the copy in place of `DATA_DIR/league.d
 ### Security
 
 - Passwords are stored as scrypt hashes, and sessions as hashes of their tokens. Changing a password signs that account out on its other devices.
+- Links sent by email (confirming an address, choosing a new password) are stored as hashes too. Each works once, only the newest one works, and it stops working when the account's email address changes. Password links expire after an hour.
+- Fan accounts can't open the league office, and count like any visitor for live updates.
 - After 8 failed sign-ins to one account, or 20 from one address, sign-in is paused for 15 minutes.
 - Team managers can change their own team's games until they are final; after that, only the league office and scorekeepers can. Games from a past season can be changed only by the league office.
 - Uploaded images are checked by their content, not their name, and served so that they can't run scripts.
@@ -379,7 +408,7 @@ npm run dev
 npm test
 ```
 
-`npm run dev` restarts the server when its code changes, and reads page templates fresh on every request (`npm start` keeps them in memory). `npm test` runs the stats engine, schedule generator, lists, trades, draft, routes, permissions, security and speed tests.
+`npm run dev` restarts the server when its code changes, and reads page templates fresh on every request (`npm start` keeps them in memory). `npm test` runs the stats engine, schedule generator, lists, trades, draft, routes, permissions, security, speed and fan account tests.
 
 ```
 server.js              app setup, team-domain routing, error pages
@@ -392,6 +421,8 @@ src/lib/homedates.js   teams' home dates and the matchups setting
 src/lib/lists.js       player lists (protected, affiliate, custom)
 src/lib/trades.js      trade proposals, approvals and execution
 src/lib/draft.js       draft order, picks, clock and board
+src/lib/accounts.js    fan accounts: sign-up, emailed links, followed teams
+src/lib/mail.js        email through Resend, or the office's outbox
 src/routes/            public site, team sites, admin, API, widgets
 views/                 EJS templates
 public/                CSS, fonts and browser JavaScript (site.js, scorekeeper.js, draft.js)

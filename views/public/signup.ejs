@@ -1,0 +1,22 @@
+<%- include('../partials/head') %>
+<main id="main" class="page"><div class="container">
+  <div class="acct-wrap">
+    <form class="card acct-card" method="post" action="/signup">
+      <h1>Create your account</h1>
+      <p class="muted">It's free. Follow your favourite <%= s.league_short %> teams.</p>
+      <% if (error) { %><div class="alert alert-err" role="alert"><%= error %></div><% } %>
+      <input type="hidden" name="next" value="<%= next %>">
+      <div class="hp" aria-hidden="true"><label>Leave this empty <input type="text" name="website" tabindex="-1" autocomplete="off"></label></div>
+      <div class="stack-form">
+        <label class="field"><span>Your name <span class="hint">(optional)</span></span><input type="text" name="name" value="<%= f.name || '' %>" maxlength="80" autocomplete="name"></label>
+        <label class="field"><span>Email</span><input type="email" name="email" value="<%= f.email || '' %>" required maxlength="200" autocomplete="email"></label>
+        <label class="field"><span>Password</span><input type="password" name="password" required minlength="8" maxlength="200" autocomplete="new-password" aria-describedby="pw-hint"><small id="pw-hint">At least 8 characters.</small></label>
+        <label class="field"><span>Favourite team <span class="hint">(optional)</span></span><select name="team_id"><option value="">—</option><% for (const t of teams) { %><option value="<%= t.id %>" <%= f.team_id === t.id ? 'selected' : '' %>><%= t.city %> <%= t.name %></option><% } %></select></label>
+        <button class="btn btn-primary btn-block">Create account</button>
+      </div>
+      <p class="small muted" style="margin:14px 0 0">We'll send you an email to confirm your address. We use your email only for your account and the messages you choose.</p>
+    </form>
+    <p class="acct-alt">Already have an account? <a href="/login<%= next ? '?next=' + encodeURIComponent(next) : '' %>"><b>Sign in</b></a></p>
+  </div>
+</div></main>
+<%- include('../partials/foot') %>

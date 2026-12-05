@@ -1,0 +1,12 @@
+<%- include('../partials/head') %>
+<main id="main" class="page"><div class="container">
+  <div class="acct-wrap">
+    <div class="card acct-card">
+      <h1><%= title %></h1>
+      <% for (const l of lines) { %><p><%= l %></p><% } %>
+      <% if (locals.button) { %><p style="margin-top:20px"><a class="btn btn-primary" href="<%= button.url %>"><%= button.label %></a></p><% } %>
+    </div>
+    <p class="acct-alt"><a href="/">← Back to <%= s.league_short %> home</a></p>
+  </div>
+</div></main>
+<%- include('../partials/foot') %>

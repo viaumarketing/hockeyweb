@@ -194,7 +194,7 @@ CREATE TABLE IF NOT EXISTS users (
   email          TEXT NOT NULL UNIQUE COLLATE NOCASE,
   name           TEXT,
   password_hash  TEXT NOT NULL,
-  role           TEXT NOT NULL DEFAULT 'scorekeeper',
+  role           TEXT NOT NULL DEFAULT 'scorekeeper',   -- admin | team | scorekeeper (league staff) | fan
   team_id        INTEGER REFERENCES teams(id) ON DELETE SET NULL,
   created_at     TEXT DEFAULT CURRENT_TIMESTAMP
 );
@@ -204,6 +204,41 @@ CREATE TABLE IF NOT EXISTS sessions (
   user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   expires_at  INTEGER NOT NULL
 );
+
+-- Links sent by email: confirm an address (verify) or choose a new password (reset). Only a hash of
+-- each is kept, a link works once, and only for the address it was sent to.
+CREATE TABLE IF NOT EXISTS user_tokens (
+  token_hash  TEXT PRIMARY KEY,
+  user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  kind        TEXT NOT NULL,              -- verify | reset
+  email       TEXT NOT NULL,
+  expires_at  INTEGER NOT NULL,
+  created_at  INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS user_tokens_user ON user_tokens(user_id, kind);
+
+-- Teams a fan follows
+CREATE TABLE IF NOT EXISTS user_follows (
+  user_id  INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  team_id  INTEGER NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+  PRIMARY KEY (user_id, team_id)
+);
+CREATE INDEX IF NOT EXISTS user_follows_team ON user_follows(team_id);
+
+-- Emails the site sent. With no mail service set up they wait here (outbox), text included, for
+-- the league office to read; once sent, the text isn't kept.
+CREATE TABLE IF NOT EXISTS email_log (
+  id          INTEGER PRIMARY KEY,
+  to_addr     TEXT NOT NULL,
+  subject     TEXT NOT NULL,
+  kind        TEXT,
+  status      TEXT NOT NULL,              -- sending | sent | failed | outbox
+  error       TEXT,
+  body_text   TEXT,
+  user_id     INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at  INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS email_log_time ON email_log(created_at);
 
 -- ---------------------------------------------------------------------------
 -- Individual stats

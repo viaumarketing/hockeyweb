@@ -16,6 +16,8 @@
 <% if (_img) { %><meta property="og:image" content="<%= abs(_img) %>">
 <% } %><meta name="twitter:card" content="<%= locals.ogImage ? 'summary_large_image' : 'summary' %>">
 <meta name="theme-color" content="<%= fmt.safeColor(s.primary_color) %>">
+<% if (locals.noindex) { %><meta name="robots" content="noindex">
+<% } %>
 <link rel="icon" href="<%= leagueLogo %>">
 <% if (raster(s.logo_url)) { %><link rel="apple-touch-icon" href="<%= s.logo_url %>">
 <% } %><link rel="manifest" href="/manifest.webmanifest">
@@ -59,6 +61,9 @@
           </div>
         </li>
         <li><form class="nav-search" action="/search" role="search"><input type="search" name="q" placeholder="Search players, teams…" aria-label="Search" value="<%= path === '/search' ? (query.q || '') : '' %>"></form></li>
+        <% if (!user) { const _here = pageUrl.slice(origin.length); %><li><a class="nav-acct<%= /^\/(login|signup)/.test(path) ? ' active' : '' %>" href="/login<%= path === '/' || /^\/(login|signup|forgot|reset|account)/.test(path) ? '' : '?next=' + encodeURIComponent(_here) %>" title="Sign in or create an account"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4.5 21c0-4.2 3.4-6.8 7.5-6.8s7.5 2.6 7.5 6.8"/></svg><span class="nav-acct-t">Sign in</span></a></li>
+        <% } else { const _ini = String(user.name || user.email || '?').trim().charAt(0).toUpperCase(); %><li><a class="nav-acct signed<%= !isStaffUser && path.startsWith('/account') ? ' active' : '' %>" href="<%= isStaffUser ? '/admin' : '/account' %>" title="<%= isStaffUser ? 'League office' : 'My account' %> (<%= user.email %>)"><span class="nav-acct-i" aria-hidden="true"><%= _ini %></span><span class="nav-acct-t"><%= isStaffUser ? 'League office' : 'My account' %></span></a></li>
+        <% } %>
       </ul>
     </nav>
   </div>
@@ -67,3 +72,4 @@
   <% for (const t of navTeams) { %><a href="/teams/<%= t.slug %>" title="<%= t.city %> <%= t.name %>"><img src="<%= teamLogo(t) %>" alt="<%= t.city %> <%= t.name %>"></a><% } %>
 </div></div>
 <% } %>
+<% if (msg || err) { %><div class="flash-bar"><div class="container"><div class="alert <%= err ? 'alert-err' : 'alert-ok' %>" role="status"><%= err || msg %></div></div></div><% } %>

@@ -8,7 +8,7 @@ const { getSettings, currentSeason, allSeasons } = require('./src/lib/settings')
 const fmt = require('./src/lib/format');
 const md = require('./src/lib/markdown');
 const { teamLogoUrl, leagueLogoUrl } = require('./src/lib/logo');
-const { loadUser, sameOrigin, parseCookies } = require('./src/lib/auth');
+const { loadUser, sameOrigin, parseCookies, isStaff } = require('./src/lib/auth');
 const stats = require('./src/lib/stats');
 const { get } = require('./src/db');
 const seed = require('./src/seed');
@@ -96,7 +96,7 @@ app.use((req, res, next) => {
   const host = (req.hostname || '').toLowerCase();
   if (!host || /^(localhost|127\.|\[::1\])/.test(host)) return next();
   const team = teamByHost(host);
-  if (team && !/^\/(static|uploads|api|logo|embed|admin|login|logout|sites|healthz)(\/|$)/.test(req.path)) {
+  if (team && !/^\/(static|uploads|api|logo|embed|admin|login|logout|signup|forgot|reset|account|sites|healthz)(\/|$)/.test(req.path)) {
     req.teamHost = team;
     req.url = `/sites/${team.slug}${req.url === '/' ? '' : req.url}`;
   }
@@ -124,7 +124,7 @@ app.use((req, res, next) => {
     teamLogo: teamLogoUrl, leagueLogo: leagueLogoUrl(s),
     today: fmt.todayISO(s.timezone), path: req.path, query: req.query,
     navTeams: stats.teamsMap().rows.filter(t => t.active),
-    L: '', LG: '', ticker: () => [],
+    L: '', LG: '', ticker: () => [], isStaffUser: isStaff(req.user),
     title: '', msg: '', err: '',
   });
   // a message left by the last change (see back() in the admin routes), shown once
@@ -141,6 +141,7 @@ app.use('/embed', require('./src/routes/embed'));
 app.use('/admin', require('./src/routes/admin'));
 app.use('/sites/:slug', require('./src/routes/teamsite'));
 app.use('/', require('./src/routes/auth'));
+app.use('/', require('./src/routes/account'));
 app.use('/', require('./src/routes/public-moves'));
 app.use('/', require('./src/routes/public'));
 
@@ -158,7 +159,7 @@ app.use((err, req, res, next) => {
   }
   const message = code >= 500 ? 'An unexpected error occurred. Try again, and if it keeps happening, tell the league office what you were doing.' : err.message;
   // in the league office, the error keeps the office's menu and a way back
-  if (req.user && req.path.startsWith('/admin')) {
+  if (isStaff(req.user) && req.path.startsWith('/admin')) {
     const u = req.user;
     let backUrl = null;
     try { const r = new URL(req.get('Referer') || '', `${req.protocol}://${req.get('host')}`); if (r.host === req.get('host') && r.pathname.startsWith('/admin') && r.pathname !== req.path) backUrl = r.pathname + r.search; } catch { /* none */ }

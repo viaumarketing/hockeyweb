@@ -4,6 +4,7 @@ const { get, all } = require('../db');
 const { getSettings } = require('./settings');
 const { teamsMap } = require('./stats');
 const { teamLogoUrl } = require('./logo');
+const { isStaff } = require('./auth');
 const { statusText, periodLabel, clockRemaining, fmtTime, fmtDate } = require('./format');
 
 const clients = new Set();
@@ -77,7 +78,7 @@ function subscribe(req, res, gameIds, topics) {
     Connection: 'keep-alive',
     'X-Accel-Buffering': 'no',
   });
-  if (clients.size >= MAX_CLIENTS && !req.user) return res.end('retry: 30000\n\n');
+  if (clients.size >= MAX_CLIENTS && !isStaff(req.user)) return res.end('retry: 30000\n\n');
   res.write('retry: 3000\n\n');
   const client = { res, filter: gameIds && gameIds.size ? gameIds : null, topics: topics && topics.size ? topics : null };
   clients.add(client);

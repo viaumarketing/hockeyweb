@@ -1,0 +1,16 @@
+<%- include('../partials/head') %>
+<main id="main" class="page"><div class="container">
+  <div class="acct-wrap">
+    <form class="card acct-card" method="post" action="/forgot">
+      <h1>Forgot your password?</h1>
+      <p class="muted">Enter the email address you sign in with. We'll send you a link to choose a new password.</p>
+      <% if (error) { %><div class="alert alert-err" role="alert"><%= error %></div><% } %>
+      <div class="stack-form">
+        <label class="field"><span>Email</span><input type="email" name="email" value="<%= email %>" required maxlength="200" autocomplete="username" autofocus></label>
+        <button class="btn btn-primary btn-block">Send me a link</button>
+      </div>
+    </form>
+    <p class="acct-alt"><a href="/login">← Back to sign in</a></p>
+  </div>
+</div></main>
+<%- include('../partials/foot') %>

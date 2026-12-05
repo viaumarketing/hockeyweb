@@ -19,6 +19,7 @@
   <% } %>
   </tbody>
 </table></div></div>
+<% if (fans) { %><p class="small muted" style="margin:-6px 0 18px"><% if (fans === 1) { %>1 fan account isn't<% } else { %><%= fans %> fan accounts aren't<% } %> listed here: see <a href="/admin/fans">Fan Accounts</a>.</p><% } %>
 <div class="card"><div class="card-h"><h2>Invite a user</h2></div><div class="card-b">
   <form method="post" action="/admin/users" class="form-grid">
     <label class="field"><span>Email</span><input type="email" name="email" required autocomplete="off"></label>

@@ -23,7 +23,7 @@
       <div><h2 class="foot-h">League</h2><a href="<%= LG %>/" style="display:flex;align-items:center;gap:10px"><img src="<%= leagueLogo %>" alt="" style="width:44px;height:44px"><span><%= s.league_name %></span></a>
         <ul style="margin-top:10px"><li><a href="<%= LG %>/scores">League scores</a></li><li><a href="<%= LG %>/standings">League standings</a></li><li><a href="<%= LG %>/stats">League stats</a></li></ul></div>
     </div>
-    <div class="foot-bottom"><span>© <%= new Date().getFullYear() %> <%= T.city %> <%= T.name %>. A member club of the <%= s.league_name %>.</span><span><% if (user) { %><a href="/admin">Admin dashboard</a><% } else { %><a href="/login">Team login</a><% } %></span></div>
+    <div class="foot-bottom"><span>© <%= new Date().getFullYear() %> <%= T.city %> <%= T.name %>. A member club of the <%= s.league_name %>.</span><span class="foot-acct"><% if (!user) { %><a href="<%= LG %>/login">Sign in</a><a href="<%= LG %>/signup">Create an account</a><% } else if (isStaffUser) { %><a href="/admin">League office</a><% } else { %><a href="<%= LG %>/account">My account</a><% } %></span></div>
   </div>
 </footer>
 <script src="<%= asset('/static/js/site.js') %>" defer></script>

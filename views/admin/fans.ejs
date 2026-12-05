@@ -1,0 +1,48 @@
+<%- include('_head') %>
+<div class="stat-tiles">
+  <div class="tile"><b><%= totals.n %></b><span>Fan accounts</span></div>
+  <div class="tile"><b><%= totals.verified %></b><span>Email confirmed</span></div>
+  <div class="tile"><b><%= totals.week %></b><span>New this week</span></div>
+</div>
+<div class="layout" style="grid-template-columns:minmax(0,1fr) 300px">
+  <div>
+    <form class="page-tools" method="get" action="/admin/fans" style="margin:0 0 14px">
+      <input class="input" type="search" name="q" value="<%= q %>" placeholder="Find a fan by email or name" style="max-width:320px">
+      <button class="btn">Search</button><% if (q) { %> <a class="btn" href="/admin/fans">Show all</a><% } %>
+    </form>
+    <div class="card"><div class="tbl-wrap"><table class="tbl admin-tbl">
+      <thead><tr><th>Fan</th><th>Follows</th><th>Joined</th><th></th></tr></thead>
+      <tbody>
+      <% for (const x of rows) { %>
+        <tr>
+          <td><b style="overflow-wrap:anywhere"><%= x.email %></b><% if (x.name) { %><div class="small muted"><%= x.name %></div><% } %><% if (!x.email_verified) { %><span class="badge badge-ppd" title="They haven't opened the confirmation link yet">Not confirmed</span><% } %></td>
+          <td class="small"><%= x.teams || '—' %></td>
+          <td class="nowrap small"><%= x.created_at ? fmt.fmtDate(String(x.created_at).slice(0, 10), 'medium') : '' %><div class="muted">Last sign-in: <%= x.last_login_at ? fmt.fmtDate(new Date(x.last_login_at).toISOString().slice(0, 10), 'medium') : 'never' %></div></td>
+          <td><div class="fan-actions">
+            <form method="post" action="/admin/fans/<%= x.id %>/reset"><input type="hidden" name="q" value="<%= q %>"><button class="btn btn-sm" title="Email them a link to choose a new password">Password link</button></form>
+            <% if (!x.email_verified) { %><form method="post" action="/admin/fans/<%= x.id %>/verify"><input type="hidden" name="q" value="<%= q %>"><button class="btn btn-sm" title="Count their email address as confirmed">Mark confirmed</button></form><% } %>
+            <form method="post" action="/admin/fans/<%= x.id %>/delete" onsubmit="return confirm('Delete the account for <%= x.email.replace(/['\\]/g, '') %>? This cannot be undone.')"><input type="hidden" name="q" value="<%= q %>"><button class="btn btn-sm btn-danger">Delete</button></form>
+          </div></td>
+        </tr>
+      <% } %>
+      <% if (!rows.length) { %><tr><td colspan="4" class="muted" style="text-align:center;padding:28px"><%= q ? 'No fan accounts match.' : 'No fan accounts yet. Fans create one from "Sign in" on the league site.' %></td></tr><% } %>
+      </tbody>
+    </table></div></div>
+    <% const pages = Math.ceil(total / per); if (pages > 1) { %>
+    <div class="pager">
+      <% if (page > 1) { %><a class="btn" href="/admin/fans?page=<%= page - 1 %><%= q ? '&q=' + encodeURIComponent(q) : '' %>">← Newer</a><% } %>
+      <span class="muted small" style="align-self:center">Page <%= page %> of <%= pages %></span>
+      <% if (page < pages) { %><a class="btn" href="/admin/fans?page=<%= page + 1 %><%= q ? '&q=' + encodeURIComponent(q) : '' %>">Older →</a><% } %>
+    </div>
+    <% } %>
+  </div>
+  <aside class="stack">
+    <div class="card"><div class="card-h"><h3>Followers by team</h3></div>
+      <% if (byTeam.length) { %>
+      <table class="tbl"><tbody><% for (const t of byTeam) { %><tr><td class="l"><span class="pl-cell"><img src="<%= teamLogo(t) %>" alt="" style="width:22px;height:22px"><%= t.city %> <%= t.name %></span></td><td><b><%= t.n %></b></td></tr><% } %></tbody></table>
+      <% } else { %><div class="card-b small muted">Fans choose teams to follow on their account page.</div><% } %>
+    </div>
+    <div class="notice small">Fan accounts can't reach the league office. To give someone office access, create a staff account under <a href="/admin/users">Users &amp; Access</a>.</div>
+  </aside>
+</div>
+<%- include('_foot') %>

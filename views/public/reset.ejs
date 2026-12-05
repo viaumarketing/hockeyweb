@@ -1,0 +1,17 @@
+<%- include('../partials/head') %>
+<main id="main" class="page"><div class="container">
+  <div class="acct-wrap">
+    <form class="card acct-card" method="post" action="/reset">
+      <h1>Choose a new password</h1>
+      <p class="muted">For <b><%= email %></b>. You'll be signed in, and signed out everywhere else.</p>
+      <% if (error) { %><div class="alert alert-err" role="alert"><%= error %></div><% } %>
+      <input type="hidden" name="token" value="<%= token %>">
+      <input type="email" name="username" value="<%= email %>" autocomplete="username" hidden>
+      <div class="stack-form">
+        <label class="field"><span>New password</span><input type="password" name="password" required minlength="8" maxlength="200" autocomplete="new-password" autofocus aria-describedby="pw-hint"><small id="pw-hint">At least 8 characters.</small></label>
+        <button class="btn btn-primary btn-block">Save my new password</button>
+      </div>
+    </form>
+  </div>
+</div></main>
+<%- include('../partials/foot') %>

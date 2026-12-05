@@ -1,0 +1,43 @@
+<%- include('_head') %>
+<div class="card" style="margin-bottom:18px"><div class="card-h"><h2>Mail service</h2>
+  <% if (configured) { %><span class="badge badge-final">✓ Sending through Resend</span><% } else { %><span class="badge badge-ppd">Not set up: emails wait in the outbox</span><% } %>
+</div><div class="card-b">
+  <% if (!configured) { %>
+  <p>The site emails fans to confirm their address and to reset passwords. Until a mail service is set up, those emails are kept in the outbox below instead of being sent, so you can still pass a link on by hand.</p>
+  <p><b>To send email:</b> create a free account at <b>resend.com</b>, add and verify your league's domain there, create an API key, then add two variables to the site on Railway (Variables tab):</p>
+  <ul>
+    <li><code>RESEND_API_KEY</code>: the API key</li>
+    <li><code>MAIL_FROM</code>: the address emails come from, at the domain you verified, for example <code>office@yourleague.ca</code></li>
+  </ul>
+  <% } else if (!hasFrom) { %>
+  <div class="alert alert-err">Set <code>MAIL_FROM</code> to an address at the domain you verified in Resend. Until then emails come from Resend's test address, which only reaches the owner of the Resend account.</div>
+  <% } %>
+  <dl class="acct-meta" style="margin-top:10px">
+    <dt>From</dt><dd><%= from %></dd>
+    <dt>Links start with</dt><dd><%= origin %><% if (!/^https:/.test(origin)) { %> <span class="small muted">(set the Site URL under Settings so links use your own address)</span><% } %></dd>
+    <dt>Last 7 days</dt><dd><%= counts.sent %> sent · <%= counts.failed %> failed<%= configured ? '' : ' · ' + counts.outbox + ' in the outbox' %></dd>
+  </dl>
+  <div class="form-actions">
+    <form class="inline-form" method="post" action="/admin/email/test"><button class="btn btn-primary">Send a test email to <%= u.email %></button></form>
+    <% if (rows.some(r => r.status === 'outbox')) { %><form class="inline-form" method="post" action="/admin/email/clear" onsubmit="return confirm('Remove every email from the outbox?')"><button class="btn">Empty the outbox</button></form><% } %>
+  </div>
+</div></div>
+
+<div class="card"><div class="card-h"><h2>Recent emails</h2><span class="small muted">The last 100. Kept for 90 days.</span></div>
+<div class="tbl-wrap"><table class="tbl admin-tbl email-tbl">
+  <thead><tr><th>When</th><th>To</th><th>Status</th><th>Subject</th></tr></thead>
+  <tbody>
+  <% for (const r of rows) { %>
+    <tr>
+      <td class="nowrap small"><%= fmt.fmtDate(new Date(r.created_at).toISOString().slice(0, 10), 'medium') %><div class="muted"><%= new Date(r.created_at).toISOString().slice(11, 16) %> UTC</div></td>
+      <td><%= r.to_addr %></td>
+      <td class="nowrap"><% if (r.status === 'sent') { %><span class="badge badge-final">Sent</span><% } else if (r.status === 'failed') { %><span class="badge badge-live" title="<%= r.error || '' %>">Failed</span><div class="small muted" style="max-width:260px;white-space:normal"><%= r.error || '' %></div><% } else if (r.status === 'outbox') { %><span class="badge badge-ppd">Outbox</span><% } else { %><span class="badge">Sending…</span><% } %></td>
+      <td><%= r.subject %>
+        <% if (r.body_text) { %><details><summary class="small" style="cursor:pointer;color:var(--accent)">Read it</summary><pre class="small"><%= r.body_text %></pre></details><% } %>
+      </td>
+    </tr>
+  <% } %>
+  <% if (!rows.length) { %><tr><td colspan="4" class="muted" style="text-align:center;padding:28px">No emails yet.</td></tr><% } %>
+  </tbody>
+</table></div></div>
+<%- include('_foot') %>
