@@ -196,6 +196,7 @@ router.post('/settings', adminOnly, upload.any(), (req, res) => {
   if ('ap_game_limit' in b) out.ap_game_limit = String(Math.max(0, Math.min(99, Math.floor(Number(b.ap_game_limit) || 0))));
   if ('review_pim' in b) out.review_pim = String(Math.max(0, Math.min(99, Math.floor(Number(b.review_pim) || 0))));
   out.base_domain = str(b.base_domain).toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '');
+  for (const k of ['facebook', 'instagram', 'twitter', 'youtube', 'site_url']) if (k in b) out[k] = webUrl(b[k]) || '';
   if (out.timezone) { try { new Intl.DateTimeFormat('en', { timeZone: out.timezone }); } catch { delete out.timezone; } }
   if (!out.league_name) out.league_name = s.league_name;
   setSettings(out);
@@ -204,6 +205,7 @@ router.post('/settings', adminOnly, upload.any(), (req, res) => {
 
 // Backups: the nightly copies kept on the server, and a fresh copy made on the spot
 const backup = require('../lib/backup');
+const moves = require('../lib/moves');
 router.post('/backups/download', adminOnly, (req, res, next) => {
   let file;
   try { file = backup.fresh(); } catch (e) { return back(res, '/admin/settings', `The copy could not be made: ${e.message}`, true); }
@@ -298,9 +300,9 @@ function teamFields(req, current = {}) {
     primary_color: color(b.primary_color, current.primary_color || '#0b2346'),
     secondary_color: color(b.secondary_color, current.secondary_color || '#f2c14e'),
     logo_url: imageField(req, 'logo_url', current.logo_url),
-    arena: nul(b.arena), arena_address: nul(b.arena_address), website: nul(b.website), email: nul(b.email), phone: nul(b.phone),
-    facebook: nul(b.facebook), instagram: nul(b.instagram), twitter: nul(b.twitter), youtube: nul(b.youtube),
-    tickets_url: nul(b.tickets_url), tickets_info: nul(b.tickets_info), about: nul(b.about), founded: nul(b.founded),
+    arena: nul(b.arena), arena_address: nul(b.arena_address), website: webUrl(b.website), email: nul(b.email), phone: nul(b.phone),
+    facebook: webUrl(b.facebook), instagram: webUrl(b.instagram), twitter: webUrl(b.twitter), youtube: webUrl(b.youtube),
+    tickets_url: webUrl(b.tickets_url), stream_url: webUrl(b.stream_url), tickets_info: nul(b.tickets_info), about: nul(b.about), founded: nul(b.founded),
   };
   if (req.user.role === 'admin') {
     out.division_id = Number(b.division_id) || null;
@@ -387,6 +389,19 @@ router.get('/teams/:id/roster', (req, res) => {
   res.render('admin/roster', { title: `${t.name} Roster`, t, rseason: season, roster, apGames: season ? st.apGameCounts(season.id) : new Map() });
 });
 
+// The roster as a spreadsheet, in the columns the import reads, so a team can edit it and bring it back.
+router.get('/teams/:id/roster.csv', (req, res) => {
+  const t = get('SELECT * FROM teams WHERE id = ?', Number(req.params.id));
+  if (!t) throw notFound();
+  guardTeam(req, t.id);
+  const season = seasonParam(req);
+  const rows = season ? st.teamRoster(season.id, t.id).filter(r => r.status !== 'traded') : [];
+  const STATUS = { active: 'Active', AP: 'AP', injured: 'Injured', suspended: 'Suspended', released: 'Released' };
+  res.type('text/csv').attachment(`${t.slug}-roster${season ? '-' + fmt.slugify(season.name) : ''}.csv`);
+  res.send(csv.stringify(['#', 'First name', 'Last name', 'Position', 'Shoots', 'Birthdate', 'Hometown', 'Height', 'Weight', 'Status'],
+    rows.map(r => [r.number || '', r.first_name, r.last_name, r.position, r.shoots || '', r.birthdate || '', r.hometown || '', r.height || '', r.weight || '', STATUS[r.status] || r.status])));
+});
+
 function playerFields(b) {
   return {
     first_name: str(b.first_name), last_name: str(b.last_name),
@@ -433,9 +448,12 @@ router.post('/teams/:id/roster', (req, res) => {
     }
     pid = insert('players', f);
   }
+  const before = get('SELECT status FROM roster WHERE season_id = ? AND team_id = ? AND player_id = ?', season.id, t.id, pid);
+  const status = rosterStatus(req.body.status);
   run(`INSERT INTO roster (season_id, team_id, player_id, number, status, letter) VALUES (?, ?, ?, ?, ?, ?)
     ON CONFLICT(season_id, team_id, player_id) DO UPDATE SET number = excluded.number, status = excluded.status, letter = excluded.letter`,
-  season.id, t.id, pid, nul(req.body.number), rosterStatus(req.body.status), rosterLetter(req.body.letter));
+  season.id, t.id, pid, nul(req.body.number), status, rosterLetter(req.body.letter));
+  if (!before || ['released', 'traded'].includes(before.status)) moves.joined({ seasonId: season.id, teamId: t.id, playerId: pid, status, userId: req.user.id });
   const pl = get('SELECT first_name, last_name FROM players WHERE id = ?', pid);
   back(res, url, `${pl.first_name} ${pl.last_name} added to the roster${rosterWarnings(season.id, t.id)}`);
 });
@@ -474,7 +492,12 @@ router.post('/teams/:id/roster/save', (req, res) => {
   let changed = 0, removed = null;
   tx(() => {
     for (const r of all('SELECT r.*, p.first_name, p.last_name FROM roster r JOIN players p ON p.id = r.player_id WHERE r.season_id = ? AND r.team_id = ?', season.id, t.id)) {
-      if (r.id === remove) { run('DELETE FROM roster WHERE id = ?', r.id); removed = `${r.first_name} ${r.last_name}`; continue; }
+      if (r.id === remove) {
+        run('DELETE FROM roster WHERE id = ?', r.id);
+        removed = `${r.first_name} ${r.last_name}`;
+        if (!['released', 'traded'].includes(r.status)) moves.left({ seasonId: season.id, teamId: t.id, playerId: r.player_id, userId: req.user.id });
+        continue;
+      }
       const has = k => `${k}_${r.id}` in b;
       if (!has('number') && !has('status') && !has('letter')) continue;   // added since the page was opened
       const f = {
@@ -483,6 +506,7 @@ router.post('/teams/:id/roster/save', (req, res) => {
         letter: has('letter') ? rosterLetter(b[`letter_${r.id}`]) : r.letter,
       };
       if (f.number !== r.number || f.status !== r.status || f.letter !== r.letter) { update('roster', r.id, f); changed++; }
+      if (f.status !== r.status) moves.statusChanged({ seasonId: season.id, teamId: t.id, playerId: r.player_id, from: r.status, to: f.status, userId: req.user.id });
     }
   });
   const msg = [removed && `${removed} removed from the roster`, changed && `${changed} player${changed === 1 ? '' : 's'} updated`].filter(Boolean).join('. ') || 'No changes to save';
@@ -508,6 +532,7 @@ router.post('/roster/:id', (req, res) => {
   const url = `/admin/teams/${r.team_id}/roster?season=${r.season_id}`;
   if (req.body.action === 'delete') {
     run('DELETE FROM roster WHERE id = ?', r.id);
+    if (!['released', 'traded'].includes(r.status)) moves.left({ seasonId: r.season_id, teamId: r.team_id, playerId: r.player_id, userId: req.user.id });
     return back(res, url, 'Removed from roster');
   }
   if (req.body.action === 'move' && req.user.role === 'admin') {
@@ -517,13 +542,24 @@ router.post('/roster/:id', (req, res) => {
         run("UPDATE roster SET status = 'released' WHERE id = ?", r.id);
         run(`INSERT INTO roster (season_id, team_id, player_id, number, status) VALUES (?, ?, ?, ?, 'active')
           ON CONFLICT(season_id, team_id, player_id) DO UPDATE SET status = 'active'`, r.season_id, to, r.player_id, r.number);
+        moves.joined({ seasonId: r.season_id, teamId: to, playerId: r.player_id, status: 'active', otherTeamId: r.team_id, userId: req.user.id });
       });
       const dest = st.teamsMap().map.get(to);
       return back(res, url, `Player moved to ${dest ? dest.city + ' ' + dest.name : 'the new team'}${rosterWarnings(r.season_id, to)}`);
     }
   }
-  update('roster', r.id, { number: nul(req.body.number), status: rosterStatus(req.body.status), letter: rosterLetter(req.body.letter) });
+  const status = rosterStatus(req.body.status);
+  update('roster', r.id, { number: nul(req.body.number), status, letter: rosterLetter(req.body.letter) });
+  if (status !== r.status) moves.statusChanged({ seasonId: r.season_id, teamId: r.team_id, playerId: r.player_id, from: r.status, to: status, userId: req.user.id });
   back(res, url, 'Roster updated');
+});
+
+// Take a roster move off the public Transactions page (a mistake, or not news).
+router.post('/moves/:id/delete', adminOnly, (req, res) => {
+  run('DELETE FROM roster_moves WHERE id = ?', Number(req.params.id));
+  let to = '/transactions';
+  try { const r = new URL(req.get('Referer') || '', `${req.protocol}://${req.get('host')}`); if (r.host === req.get('host') && /^\/(transactions|sites\/)/.test(r.pathname)) to = r.pathname + r.search; } catch { /* the default */ }
+  res.redirect(303, to);
 });
 
 // Players: one row each, with the team they are on in the chosen season.
@@ -627,7 +663,7 @@ function gameFields(b) {
     date: str(b.date), time: /^\d{2}:\d{2}$/.test(str(b.time)) ? str(b.time) : null,
     home_team_id: home, away_team_id: away, venue: nul(b.venue) || (homeTeam && homeTeam.arena) || null,
     game_type: ['regular', 'playoff', 'exhibition'].includes(b.game_type) ? b.game_type : 'regular',
-    game_number: nul(b.game_number), series_label: nul(b.series_label), notes: nul(b.notes),
+    game_number: nul(b.game_number), series_label: nul(b.series_label), notes: nul(b.notes), stream_url: webUrl(b.stream_url),
   };
 }
 
@@ -776,25 +812,29 @@ router.post('/schedule/import', adminOnly, csvUpload.single('file'), (req, res) 
   const url = `/admin/schedule?season=${season.id}`;
   const rows = csv.parseObjects(req.file ? req.file.buffer.toString('utf8') : str(req.body.csv));
   const teams = st.teamsMap().rows;
-  const find = v => {
-    const x = str(v).toLowerCase();
-    return teams.find(t => [t.abbr, t.slug, t.name, t.city, `${t.city} ${t.name}`].some(k => String(k).toLowerCase() === x));
-  };
-  const errors = [];
+  const key = v => str(v).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const find = v => teams.find(t => [t.abbr, t.slug, t.name, t.city, `${t.city} ${t.name}`].some(k => key(k) === key(v)));
+  const { parseTime } = require('../lib/homedates'), { parseDate } = require('../lib/roster-import');
+  const skipped = [];
   let n = 0;
   tx(() => {
     rows.forEach((r, i) => {
-      const home = find(r.home), away = find(r.away || r.visitor);
-      const date = str(r.date);
-      if (!home || !away || !/^\d{4}-\d{2}-\d{2}$/.test(date)) { errors.push(i + 2); return; }
-      let time = str(r.time);
-      const m = time.match(/^(\d{1,2}):(\d{2})\s*(am|pm)?$/i);
-      if (m) { let h = Number(m[1]); if (m[3] && /pm/i.test(m[3]) && h < 12) h += 12; if (m[3] && /am/i.test(m[3]) && h === 12) h = 0; time = `${String(h).padStart(2, '0')}:${m[2]}`; } else time = null;
+      const why = [], awayName = r.away || r.visitor || r.visitors;
+      const home = str(r.home) && find(r.home), away = str(awayName) && find(awayName);
+      if (!home) why.push(str(r.home) ? `no team called "${str(r.home)}"` : 'no home team');
+      if (!away) why.push(str(awayName) ? `no team called "${str(awayName)}"` : 'no away team');
+      if (home && away && home.id === away.id) why.push('the same team twice');
+      const date = parseDate(str(r.date));
+      if (!date) why.push(str(r.date) ? `"${str(r.date)}" isn't a date we can read for sure (use 2027-01-08)` : 'no date');
+      let time = null;
+      try { time = parseTime(r.time); } catch (e) { why.push(e.message.replace(/\.$/, '')); }
+      if (why.length) { skipped.push(`row ${i + 2}: ${why.join(', ')}`); return; }
       insert('games', { season_id: season.id, date, time, home_team_id: home.id, away_team_id: away.id, venue: str(r.venue) || home.arena, game_type: ['playoff', 'exhibition'].includes(str(r.type).toLowerCase()) ? str(r.type).toLowerCase() : 'regular', game_number: nul(r.game || r.number) });
       n++;
     });
   });
-  back(res, url, `Imported ${n} games${errors.length ? `; skipped rows ${errors.slice(0, 10).join(', ')}` : ''}`, n === 0);
+  const more = skipped.length > 5 ? `; and ${skipped.length - 5} more` : '';
+  back(res, url, `Imported ${n} game${n === 1 ? '' : 's'}${skipped.length ? `. Skipped ${skipped.length}: ${skipped.slice(0, 5).join('; ')}${more}.` : ''}`, n === 0);
 });
 
 router.post('/schedule/clear', adminOnly, (req, res) => {

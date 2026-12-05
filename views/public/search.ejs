@@ -10,7 +10,7 @@
       <ul class="mini-games"><% for (const p of players) { %><li><a href="/players/<%= p.id %>" style="grid-template-columns:auto 1fr auto;align-items:center"><%- include('../partials/avatar', { avTeam: p.team, avNum: p.number, avPhoto: p.photo_url, avSize: 'sm' }) %><span><b><%= p.first_name %> <%= p.last_name %></b><br><span class="small muted"><%= fmt.posName(p.position) %><%= p.hometown ? ' · ' + p.hometown : '' %></span></span><span class="mg-meta"><%= p.team ? p.team.abbr : 'Alumni' %></span></a></li><% } %></ul>
       <% if (!players.length) { %><div class="empty">No players match “<%= q %>”.</div><% } %>
     </div>
-    <% if (news.length) { %><div class="card"><div class="card-h"><h2>News</h2></div><ul class="headlines"><% for (const n of news) { %><li><a href="/news/<%= n.slug %>" style="grid-template-columns:1fr"><span><h4><%= n.title %></h4><span class="meta"><%= fmt.fmtDate(n.published_at.slice(0, 10), 'medium') %></span></span></a></li><% } %></ul></div><% } %>
+    <% if (news.length) { %><div class="card"><div class="card-h"><h2>News</h2></div><ul class="headlines"><% for (const n of news) { %><li><a href="/news/<%= n.slug %>" style="grid-template-columns:1fr"><span><h3><%= n.title %></h3><span class="meta"><%= fmt.fmtDate(n.published_at.slice(0, 10), 'medium') %></span></span></a></li><% } %></ul></div><% } %>
   <% } %>
 </div></main>
 <%- include('../partials/foot') %>

@@ -47,7 +47,7 @@
   <div class="stack">
     <div class="card"><div class="card-h"><h2>Import from CSV</h2></div><div class="card-b">
       <form method="post" action="/admin/schedule/import?season=<%= sseason.id %>" enctype="multipart/form-data" class="stack">
-        <p class="small muted" style="margin:0">Columns: <code>date, time, away, home, venue, type, game</code>. Teams can be the abbreviation, city or full name. Times like <code>7:30 PM</code> or <code>19:30</code>.</p>
+        <p class="small muted" style="margin:0">Columns: <code>date, time, away, home, venue, type, game</code>. Teams can be the abbreviation, city or full name. Dates like <code>2027-01-08</code> or <code>Jan 8 2027</code>; times like <code>7:30 PM</code> or <code>19:30</code>. Rows that can't be read are skipped, and the message says why.</p>
         <label class="field"><span>CSV file</span><input type="file" name="file" accept=".csv,text/csv"></label>
         <label class="field"><span>…or paste CSV</span><textarea name="csv" rows="4" placeholder="date,time,away,home&#10;2027-01-08,7:30 PM,STB,MRT"></textarea></label>
         <div><button class="btn btn-dark">Import games</button> <a class="btn" href="/schedule?season=<%= sseason.id %>&format=csv">Export CSV</a></div>

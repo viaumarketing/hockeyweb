@@ -10,7 +10,7 @@
       <% if (sd.hasConferences) { %><a class="chip<%= view === 'conference' ? ' on' : '' %>" href="?season=<%= season ? season.id : '' %>&view=conference">Conference</a><% } %>
       <a class="chip<%= view === 'league' ? ' on' : '' %>" href="?season=<%= season ? season.id : '' %>&view=league">League</a>
     </div>
-  </form>
+  <noscript><button class="btn btn-ghost btn-sm">Show</button></noscript></form>
 </div></section>
 <main id="main" class="page"><div class="container stack">
   <% for (const grp of groups) { %>

@@ -487,3 +487,19 @@ CREATE TABLE IF NOT EXISTS home_dates (
   UNIQUE (season_id, team_id, date)
 );
 CREATE INDEX IF NOT EXISTS home_dates_season ON home_dates(season_id, date);
+
+-- Roster moves for the Transactions page: players added, called up as affiliates, released or moved
+-- between teams (trades are listed from the trades tables).
+CREATE TABLE IF NOT EXISTS roster_moves (
+  id            INTEGER PRIMARY KEY,
+  season_id     INTEGER NOT NULL REFERENCES seasons(id) ON DELETE CASCADE,
+  team_id       INTEGER NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+  player_id     INTEGER NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  kind          TEXT NOT NULL,              -- added | ap | released | moved
+  other_team_id INTEGER REFERENCES teams(id) ON DELETE SET NULL,   -- moved: the team they came from
+  date          TEXT NOT NULL,              -- the league's date
+  created_at    INTEGER NOT NULL,
+  created_by    INTEGER
+);
+CREATE INDEX IF NOT EXISTS roster_moves_season ON roster_moves(season_id, date);
+CREATE INDEX IF NOT EXISTS roster_moves_player ON roster_moves(player_id);

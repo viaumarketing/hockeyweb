@@ -143,6 +143,8 @@ function teamName(t) {
 
 const POSITIONS = { C: 'Centre', LW: 'Left Wing', RW: 'Right Wing', F: 'Forward', D: 'Defence', G: 'Goalie' };
 function posName(p) { return POSITIONS[p] || p || ''; }
+// 1st, 2nd, 3rd, 4th ... 11th, 12th, 13th, 21st
+function ordinal(n) { const v = n % 100; return n + (v >= 11 && v <= 13 ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] || 'th')); }
 function isGoalie(p) { return p === 'G'; }
 
 function initials(first, last) {
@@ -222,6 +224,6 @@ function plusMinus(n) { return n > 0 ? `+${n}` : String(n || 0); }
 module.exports = {
   desig, desigName, toi, plusMinus,
   parseISO, toISO, addDays, dayOfWeek, todayISO, nowLocal, nowMinutes, fmtDate, fmtTime, mmss, parseMMSS,
-  periodLabel, periodLengthSec, clockRemaining, statusText, pct, num, age, slugify, teamName,
+  periodLabel, periodLengthSec, clockRemaining, statusText, pct, num, age, slugify, teamName, ordinal,
   posName, isGoalie, initials, safeColor, contrastText, relTime, safeUrl, zonedEpoch, POSITIONS, DAYS, MONTHS,
 };

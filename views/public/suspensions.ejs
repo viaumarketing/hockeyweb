@@ -4,7 +4,7 @@
   <h1>Suspensions</h1>
   <form class="page-tools" method="get">
     <select class="select" name="team" onchange="this.form.submit()" aria-label="Team"><option value="">All teams</option><% for (const t of navTeams) { %><option value="<%= t.slug %>" <%= team && team.id === t.id ? 'selected' : '' %>><%= t.city %> <%= t.name %></option><% } %></select>
-  </form>
+  <noscript><button class="btn btn-ghost btn-sm">Show</button></noscript></form>
 </div></section>
 <% const vs = (g, tid) => g ? (g.home_team_id === tid ? 'vs ' + g.away.abbr : '@ ' + g.home.abbr) : ''; %>
 <main id="main" class="page"><div class="container stack">

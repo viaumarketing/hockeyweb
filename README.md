@@ -2,7 +2,7 @@
 
 HockeyWeb is a complete platform for running a hockey league:
 
-- **League website**: scores, schedule, standings, stats and leaders, team pages, player profiles, a game centre for every game, a playoff bracket and news.
+- **League website**: scores, schedule, standings, stats and leaders, team pages, player profiles, a game centre for every game (with a Watch button, directions and a printable game sheet), a playoff bracket, news, every roster move and trade, and an archive of past seasons.
 - **Team websites**: every team gets its own site in its own colours. It runs on the same live data and can use the team's own domain.
 - **Live scoring**: a scorekeeper enters goals, penalties, shots and the clock from a tablet or phone. Every page updates within a second, with no refresh.
 - **Player stats**: goals, assists, points, plus/minus, shots, shooting percentage and time on ice, with captain (C), alternate (A) and affiliate (AP) badges everywhere a player appears.
@@ -109,6 +109,15 @@ Fans see the game update live on the scoreboard, the game centre, team websites 
 
 ---
 
+## The league website
+
+- **Phones first.** Live games come first on the home page and the scoreboard strip starts at today. Schedules open at today's games. On a phone, the stats table keeps goals, assists and points next to the name, and the menu opens under the header with its close button in reach.
+- **Game pages.** Before and during a game, a **Watch** button links to the stream: the game's own link (Admin → the game → *Stream or video link*) or the home team's (*Live stream URL* on the team's profile). After the game, a game's own link stays as its video. Previews have a **Directions** link to the rink. A final game sheet has a **Print** button: it prints both teams' stats on a few pages, without the menu and colours.
+- **Transactions** (`/transactions`) lists the season's roster moves (players added, called up as AP, released or moved to another team) and approved trades. Moves are recorded when the league office or a team changes a roster in the current season; a player added and taken off the same day was a mistake, and nothing is listed. Spreadsheet imports and past seasons aren't listed. The league office can take any move off the page with its ✕.
+- **Season archive** (`/seasons`): every season with its champion, regular-season leader and links to its standings, schedule, stats and playoffs.
+- **Search** ignores accents and capitals and matches the start of names: `levesque` finds Lévesque.
+- **Sharing and search engines.** Every page has its own title and description for link previews (a game's title has the score). `/sitemap.xml` and `/robots.txt` are generated. Team websites point search engines at the league's own page for each game, player and story, so the same page isn't listed once per team. A web app manifest gives the site its name and icon on a phone's home screen.
+
 ## Team websites
 
 Each team's website has a home page with the next game and a countdown, a live game, recent results and division standings. It also has schedule, roster, stats, standings, news and team info pages. Each site can be reached in three ways:
@@ -130,6 +139,7 @@ The admin panel at `/admin`. League admins see everything; team managers see the
 - **Edit the whole roster at once.** Change numbers, statuses (active, AP, injured, suspended) and C/A letters in the table, then press **Save changes**. The page says when there are changes not saved yet, and asks before you leave it. After saving, it points out a number worn by two players or more than one captain.
 - **Adding a player.** Under **Already in the system?**, type part of a name: the search ignores accents and capitals (`gagne` finds Gagné), and shows each player's position, birth year and current team. Pick one and press **Add this player**. Use **New to the league** only for someone who has never played in the league. If the name and birthdate match a player already in the system, the page says so; tick **This is a different person** if it really is someone else.
 - **Import from a spreadsheet.** Paste rows or upload a CSV under **Import from a spreadsheet**. Common column names work: `#` or `Number`, `First Name` and `Last Name` (or one `Name` column), `Position`, `Shoots`, `Birthdate` (2009-03-14, Mar 14 2009 or 14/03/2009; a date like 03/04/2009 that could be read two ways is refused), `Hometown`, `Height`, `Weight` and `Status`. You get a preview first; nothing is saved until you confirm. Only the cells that have something in them change, so a sheet with just names and numbers doesn't erase birthdates. Players already in the system are matched, not added twice, and a player on another team's roster this season is skipped unless their status is AP.
+- **Download a roster** with **Download this roster (CSV)** under the import. It has the columns the import reads, so a team can edit it in a spreadsheet and bring it back.
 - **Players** lists every player in the league once, with a search, team and position filters, and pages of 100.
 
 ### Schedule and results
@@ -139,6 +149,7 @@ The admin panel at `/admin`. League admins see everything; team managers see the
 - A game's teams can't change once it has a scoresheet (goals, penalties, lineups or shots) or belongs to a playoff series.
 - **Mark scheduled** or **Postpone** clears a score typed in by hand. A game with a scoresheet asks you to delete its goals and penalties first, so nothing is lost by accident. A playoff game needs a winner.
 - Games from a past season can be changed only by the league office.
+- **Import from CSV** reads dates like `2027-01-08` or `Jan 8 2027`, times like `7:30 PM`, and teams by abbreviation, city or full name (accents optional). Rows it can't read are skipped, and the message says which and why ("row 4: no team called "Hawks"").
 
 ### News
 
@@ -147,6 +158,8 @@ New stories start as drafts. **Publish** puts a story on the site now; set **Pub
 ### Forms
 
 If a save is refused (a missing name, an email already in use), the form comes back with what you typed, except passwords and files.
+
+Links typed in the office (a team's website, tickets, stream and social pages, sponsors, the league's social pages) must be web addresses: `www.team.ca` is saved as `https://www.team.ca`, and anything else is dropped.
 
 ## Schedule: home dates and the generator
 
@@ -227,7 +240,7 @@ Fans follow the board live at `/draft` (by round or by team), with the team on t
 2. Once every team has accepted, the league approves or rejects it.
 3. On approval, players move to their new rosters (their list rights go with them), picks change owners and list rights move. If anything in the trade is no longer valid, nothing moves.
 
-Trades waiting for someone show on the dashboard and as a badge in the menu. Approved trades are published at `/transactions`, on each team website's Transactions page and on player profiles.
+Trades waiting for someone show on the dashboard and as a badge in the menu. Approved trades are published at `/transactions`, on each team website's Transactions page and on player profiles, with the season's other roster moves (see [The league website](#the-league-website)).
 
 ## League rules
 
@@ -309,8 +322,8 @@ Team managers see their own team's suspensions under **Suspensions**; only the l
 ## Widgets, API and calendars
 
 - **Widgets** (`/embed/scoreboard`, `/embed/standings`, `/embed/schedule`, `/embed/leaders`, `/embed/news`): copy the iframe code from **Admin → Widgets & API** and paste it into any site (WordPress, Wix, Squarespace). Widgets update live.
-- **JSON API** (`/api/v1/...`): read-only and CORS-enabled. Covers league, teams, standings, schedule, scoreboard, games, stats, players, news, playoffs (format, seeds and bracket), drafts, transactions, public lists and suspensions. Live streams (Server-Sent Events) are at `/api/live?games=1,2` for games and `/api/live?draft=1` for a draft.
-- **Calendars**: `/schedule.ics` and `/teams/<slug>/schedule.ics` can be subscribed to in Google, Apple or Outlook calendars.
+- **JSON API** (`/api/v1/...`): read-only and CORS-enabled. Covers league, teams, standings, schedule, scoreboard, games, stats, players, news, playoffs (format, seeds and bracket), drafts, transactions, public lists, suspensions and roster moves (`/api/v1/roster-moves?team=<slug>`). Games carry their `stream_url`. Live streams (Server-Sent Events) are at `/api/live?games=1,2` for games and `/api/live?draft=1` for a draft.
+- **Calendars**: `/schedule.ics` and `/teams/<slug>/schedule.ics` can be subscribed to in Google, Apple or Outlook calendars. Events use team names, the rink's address and the stream link. Times are written in UTC, so every calendar shows them in its own time zone. A game with no time yet is an all-day event. Calendars check for changes every 6 hours.
 - **CSV export**: on the schedule and stats pages.
 
 ---

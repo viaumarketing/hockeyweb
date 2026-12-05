@@ -33,11 +33,13 @@ router.get('/draft/:slug', (req, res, next) => {
   res.render('public/draft', { title: d.name, d, b, view, others: publicDrafts().filter(x => x.id !== d.id), STATUS: draft.STATUS });
 });
 
-// ---------- transactions (approved trades) ----------
+// ---------- transactions: roster moves and approved trades ----------
 router.get('/transactions', (req, res) => {
   const team = req.query.team ? st.teamsMap().bySlug.get(String(req.query.team)) : null;
   const rows = trades.listTrades({ teamId: team ? team.id : null, status: ['approved'], limit: 150 });
-  res.render('public/transactions', { title: 'Transactions', rows, team });
+  const season = res.locals.season;
+  const roster = require('../lib/moves').list({ seasonId: season ? season.id : null, teamId: team ? team.id : null, limit: 300 });
+  res.render('public/transactions', { title: 'Transactions', description: `Roster moves and trades${team ? ' for the ' + team.city + ' ' + team.name : ''}${season ? ', ' + season.name : ''}.`, rows, roster, team });
 });
 
 // ---------- player lists ----------
@@ -79,6 +81,7 @@ router.get('/suspensions', (req, res) => {
 function teamMoves(teamId) {
   return {
     teamTrades: trades.listTrades({ teamId, status: ['approved'], limit: 40 }),
+    teamMovesList: require('../lib/moves').list({ seasonId: (require('../lib/settings').currentSeason() || {}).id, teamId, limit: 60 }),
     teamPicks: draft.teamPicks(teamId),
     teamLists: lists.allLists().filter(l => l.public).map(l => ({ list: l, entries: lists.entries(l.id, teamId) })).filter(x => x.entries.length),
     liveDrafts: all("SELECT * FROM drafts WHERE public = 1 AND status IN ('live', 'paused')"),

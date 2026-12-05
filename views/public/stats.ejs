@@ -17,7 +17,7 @@
     <% if (tab !== 'teams') { %><select class="select" name="team" onchange="this.form.submit()" aria-label="Team"><option value="">All teams</option><% for (const t of navTeams) { %><option value="<%= t.slug %>" <%= team && team.id === t.id ? 'selected' : '' %>><%= t.city %> <%= t.name %></option><% } %></select><% } %>
     <% if (tab === 'skaters') { %><select class="select" name="pos" onchange="this.form.submit()" aria-label="Position"><option value="">All skaters</option><option value="F" <%= pos === 'F' ? 'selected' : '' %>>Forwards</option><option value="D" <%= pos === 'D' ? 'selected' : '' %>>Defence</option></select><% } %>
     <a class="btn btn-ghost btn-sm" href="<%= qs({ sort, dir, format: 'csv' }) %>">⬇ Export CSV</a>
-  </form>
+  <noscript><button class="btn btn-ghost btn-sm">Show</button></noscript></form>
 </div></section>
 <main id="main" class="page"><div class="container">
   <div class="card">
@@ -29,14 +29,14 @@
     <div class="tbl-wrap">
     <% if (!rows.length) { %><div class="empty">No statistics yet for this selection.</div><% } else if (tab === 'skaters') { %>
       <table class="tbl">
-        <thead><tr><th class="rank">#</th><%- th('name', 'Player', 'Player', 'l sticky') %><%- th('team', 'Team') %><th>Pos</th><%- th('gp', 'GP', 'Games played') %><%- th('g', 'G', 'Goals') %><%- th('a', 'A', 'Assists') %><%- th('pts', 'PTS', 'Points', 'b') %><%- th('pim', 'PIM', 'Penalty minutes') %><%- th('ppg', 'PPG', 'Power-play goals') %><%- th('ppa', 'PPA', 'Power-play assists') %><%- th('shg', 'SHG', 'Short-handed goals') %><%- th('gwg', 'GWG', 'Game-winning goals') %><%- th('pm', '+/-', 'Plus/minus') %><%- th('sog', 'SOG', 'Shots on goal') %><%- th('shp', 'S%', 'Shooting percentage') %><%- th('atoi', 'TOI/GP', 'Average time on ice per game') %><%- th('ptsPg', 'P/GP', 'Points per game') %></tr></thead>
+        <thead><tr><th class="rank">#</th><%- th('name', 'Player', 'Player', 'l sticky') %><%- th('team', 'Team', 'Team', 'hide-sm') %><th class="hide-sm">Pos</th><%- th('gp', 'GP', 'Games played') %><%- th('g', 'G', 'Goals') %><%- th('a', 'A', 'Assists') %><%- th('pts', 'PTS', 'Points', 'b') %><%- th('pim', 'PIM', 'Penalty minutes') %><%- th('ppg', 'PPG', 'Power-play goals') %><%- th('ppa', 'PPA', 'Power-play assists') %><%- th('shg', 'SHG', 'Short-handed goals') %><%- th('gwg', 'GWG', 'Game-winning goals') %><%- th('pm', '+/-', 'Plus/minus') %><%- th('sog', 'SOG', 'Shots on goal') %><%- th('shp', 'S%', 'Shooting percentage') %><%- th('atoi', 'TOI/GP', 'Average time on ice per game') %><%- th('ptsPg', 'P/GP', 'Points per game') %></tr></thead>
         <tbody>
         <% rows.forEach((r, i) => { %>
           <tr>
             <td class="rank"><%= i + 1 %></td>
-            <td class="l sticky"><a class="pl-cell" href="/players/<%= r.player.id %>"><%= r.player.first_name %> <%= r.player.last_name %><%- fmt.desig(r) %></a></td>
-            <td><a class="pl-cell" href="/teams/<%= r.team.slug %>" style="justify-content:center"><img src="<%= teamLogo(r.team) %>" alt=""><%= r.team.abbr %></a></td>
-            <td><%= r.pos %></td>
+            <td class="l sticky"><a class="pl-cell" href="/players/<%= r.player.id %>"><%= r.player.first_name %> <%= r.player.last_name %><%- fmt.desig(r) %></a><span class="show-sm sub-line"><%= r.team.abbr %> · <%= r.pos %></span></td>
+            <td class="hide-sm"><a class="pl-cell" href="/teams/<%= r.team.slug %>" style="justify-content:center"><img src="<%= teamLogo(r.team) %>" alt=""><%= r.team.abbr %></a></td>
+            <td class="hide-sm"><%= r.pos %></td>
             <%- td('gp', r.gp) %><%- td('g', r.g) %><%- td('a', r.a) %><%- td('pts', r.pts, 'b') %><%- td('pim', r.pim) %><%- td('ppg', r.ppg) %><%- td('ppa', r.ppa) %><%- td('shg', r.shg) %><%- td('gwg', r.gwg) %><%- td('pm', `<span class="${r.pm > 0 ? 'pm-pos' : r.pm < 0 ? 'pm-neg' : ''}">${fmt.plusMinus(r.pm)}</span>`) %><%- td('sog', r.sog) %><%- td('shp', r.shp == null ? '-' : fmt.num(r.shp * 100, 1)) %><%- td('atoi', fmt.toi(r.atoi)) %><%- td('ptsPg', fmt.num(r.ptsPg)) %>
           </tr>
         <% }) %>
@@ -44,13 +44,13 @@
       </table>
     <% } else if (tab === 'goalies') { %>
       <table class="tbl">
-        <thead><tr><th class="rank">#</th><%- th('name', 'Goalie', 'Goalie', 'l sticky') %><%- th('team', 'Team') %><%- th('gp', 'GP', 'Games played') %><%- th('w', 'W', 'Wins', 'b') %><%- th('l', 'L', 'Losses') %><%- th('otl', 'OTL', 'Overtime losses') %><%- th('sol', 'SOL', 'Shootout losses') %><%- th('min', 'MIN', 'Minutes') %><%- th('sa', 'SA', 'Shots against') %><%- th('ga', 'GA', 'Goals against') %><%- th('sv', 'SV', 'Saves') %><%- th('svp', 'SV%', 'Save percentage') %><%- th('gaa', 'GAA', 'Goals-against average') %><%- th('so', 'SO', 'Shutouts') %></tr></thead>
+        <thead><tr><th class="rank">#</th><%- th('name', 'Goalie', 'Goalie', 'l sticky') %><%- th('team', 'Team', 'Team', 'hide-sm') %><%- th('gp', 'GP', 'Games played') %><%- th('w', 'W', 'Wins', 'b') %><%- th('l', 'L', 'Losses') %><%- th('otl', 'OTL', 'Overtime losses') %><%- th('sol', 'SOL', 'Shootout losses') %><%- th('min', 'MIN', 'Minutes') %><%- th('sa', 'SA', 'Shots against') %><%- th('ga', 'GA', 'Goals against') %><%- th('sv', 'SV', 'Saves') %><%- th('svp', 'SV%', 'Save percentage') %><%- th('gaa', 'GAA', 'Goals-against average') %><%- th('so', 'SO', 'Shutouts') %></tr></thead>
         <tbody>
         <% rows.forEach((r, i) => { %>
           <tr>
             <td class="rank"><%= i + 1 %></td>
-            <td class="l sticky"><a class="pl-cell" href="/players/<%= r.player.id %>"><%= r.player.first_name %> <%= r.player.last_name %><%- fmt.desig(r) %></a></td>
-            <td><a class="pl-cell" href="/teams/<%= r.team.slug %>" style="justify-content:center"><img src="<%= teamLogo(r.team) %>" alt=""><%= r.team.abbr %></a></td>
+            <td class="l sticky"><a class="pl-cell" href="/players/<%= r.player.id %>"><%= r.player.first_name %> <%= r.player.last_name %><%- fmt.desig(r) %></a><span class="show-sm sub-line"><%= r.team.abbr %></span></td>
+            <td class="hide-sm"><a class="pl-cell" href="/teams/<%= r.team.slug %>" style="justify-content:center"><img src="<%= teamLogo(r.team) %>" alt=""><%= r.team.abbr %></a></td>
             <%- td('gp', r.gp) %><%- td('w', r.w, 'b') %><%- td('l', r.l) %><%- td('otl', r.otl) %><%- td('sol', r.sol) %><%- td('min', r.min) %><%- td('sa', r.sa) %><%- td('ga', r.ga) %><%- td('sv', r.sv) %><%- td('svp', fmt.pct(r.svp)) %><%- td('gaa', fmt.num(r.gaa)) %><%- td('so', r.so) %>
           </tr>
         <% }) %>

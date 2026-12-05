@@ -18,9 +18,9 @@
           <% if (T.youtube) { %><a href="<%= T.youtube %>" target="_blank" rel="noopener" aria-label="YouTube">▶</a><% } %>
         </div>
       </div>
-      <div><h4>Team</h4><ul><li><a href="<%= base %>/schedule">Schedule</a></li><li><a href="<%= base %>/roster">Roster</a></li><li><a href="<%= base %>/stats">Stats</a></li><li><a href="<%= base %>/news">News</a></li><li><a href="<%= base %>/about">Arena &amp; Tickets</a></li><li><a href="<%= LG %>/teams/<%= T.slug %>/schedule.ics">Add schedule to calendar</a></li></ul></div>
-      <div><h4>Home Arena</h4><p><%= T.arena || '' %><br><span class="small"><%= T.arena_address || '' %></span></p><% if (T.email) { %><p><a href="mailto:<%= T.email %>"><%= T.email %></a><% if (T.phone) { %><br><%= T.phone %><% } %></p><% } %></div>
-      <div><h4>League</h4><a href="<%= LG %>/" style="display:flex;align-items:center;gap:10px"><img src="<%= leagueLogo %>" alt="" style="width:44px;height:44px"><span><%= s.league_name %></span></a>
+      <div><h2 class="foot-h">Team</h2><ul><li><a href="<%= base %>/schedule">Schedule</a></li><li><a href="<%= base %>/roster">Roster</a></li><li><a href="<%= base %>/stats">Stats</a></li><li><a href="<%= base %>/news">News</a></li><li><a href="<%= base %>/about">Arena &amp; Tickets</a></li><li><a href="<%= LG %>/teams/<%= T.slug %>/schedule.ics">Add schedule to calendar</a></li></ul></div>
+      <div><h2 class="foot-h">Home Arena</h2><p><%= T.arena || '' %><br><span class="small"><%= T.arena_address || '' %></span></p><% if (T.email) { %><p><a href="mailto:<%= T.email %>"><%= T.email %></a><% if (T.phone) { %><br><%= T.phone %><% } %></p><% } %></div>
+      <div><h2 class="foot-h">League</h2><a href="<%= LG %>/" style="display:flex;align-items:center;gap:10px"><img src="<%= leagueLogo %>" alt="" style="width:44px;height:44px"><span><%= s.league_name %></span></a>
         <ul style="margin-top:10px"><li><a href="<%= LG %>/scores">League scores</a></li><li><a href="<%= LG %>/standings">League standings</a></li><li><a href="<%= LG %>/stats">League stats</a></li></ul></div>
     </div>
     <div class="foot-bottom"><span>© <%= new Date().getFullYear() %> <%= T.city %> <%= T.name %>. A member club of the <%= s.league_name %>.</span><span><% if (user) { %><a href="/admin">Admin dashboard</a><% } else { %><a href="/login">Team login</a><% } %></span></div>

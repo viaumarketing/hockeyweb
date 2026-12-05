@@ -3,6 +3,11 @@
   const fin = g.status === 'final', live = g.status === 'live', started = fin || live;
   const hw = fin && g.home_score > g.away_score, aw = fin && g.away_score > g.home_score;
   const ch = fmt.safeColor(H.primary_color), ca = fmt.safeColor(A.primary_color);
+  // Watch: for a game still to be played or under way (a game's own link, else the home team's
+  // stream). Once it's over, a game's own link is its video, under Game Info.
+  const watchUrl = g.status === 'scheduled' || live ? g.stream_url || H.stream_url || '' : '';
+  const place = g.venue || H.arena || '', addr = H.arena_address && (!g.venue || g.venue === H.arena) ? H.arena_address : '';
+  const mapUrl = place || addr ? 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent([place, addr].filter(Boolean).join(', ')) : '';
 %>
 <section class="gc-hero" style="--ch:<%= ch %>;--ca:<%= ca %>" data-game="<%= g.id %>">
   <div class="container">
@@ -24,6 +29,7 @@
       <div class="gch-meta"><%= g.venue || '' %></div>
       <% if (g.game_type !== 'regular') { %><div class="gch-meta"><span class="badge badge-dark"><%= g.series_label || g.game_type %><%= g.game_number ? ' · ' + g.game_number : '' %></span></div><% } %>
       <% if (started) { %><div class="gch-sog">SOG <span data-f="asog"><%= d.shotTotals[A.id] %></span> – <span data-f="hsog"><%= d.shotTotals[H.id] %></span></div><% } %>
+      <% if (watchUrl) { %><div><a class="btn btn-sm btn-ghost gch-watch" href="<%= watchUrl %>" target="_blank" rel="noopener">▶ Watch<%= live ? ' live' : ' online' %></a></div><% } %>
     </div>
     <a class="gch-team home<%= aw ? ' lose' : '' %>" href="<%= LG %>/teams/<%= H.slug %>">
       <img src="<%= teamLogo(H) %>" alt="">
@@ -80,7 +86,7 @@
         <div class="card-h"><h3>Game Info</h3></div>
         <div class="card-b small">
           <p><b>Puck drop</b><br><%= fmt.fmtDate(g.date, 'long') %> · <%= fmt.fmtTime(g.time) %></p>
-          <p><b>Venue</b><br><%= g.venue || H.arena || 'TBA' %><% if (H.arena_address) { %><br><span class="muted"><%= H.arena_address %></span><% } %></p>
+          <p><b>Venue</b><br><%= place || 'TBA' %><% if (addr) { %><br><span class="muted"><%= addr %></span><% } %><% if (mapUrl) { %><br><a href="<%= mapUrl %>" target="_blank" rel="noopener">Directions ↗</a><% } %></p>
           <% if (H.tickets_info) { %><p><b>Tickets</b><br><%= H.tickets_info %></p><% } %>
           <% if (H.tickets_url) { %><a class="btn btn-primary btn-sm" href="<%= H.tickets_url %>" target="_blank" rel="noopener">Buy tickets</a><% } %>
         </div>
@@ -141,7 +147,7 @@
         <div class="tbl-wrap"><table class="tbl compact">
           <thead><tr><th>Per</th><th>Time</th><th class="l">Team</th><th class="l">Player</th><th class="l">Infraction</th><th>PIM</th></tr></thead>
           <tbody>
-          <% for (const x of d.penalties) { %><tr><td><%= x.periodLabel %></td><td><%= x.time %></td><td class="l"><span class="pl-cell"><img src="<%= teamLogo(x.team) %>" alt=""><%= x.team.abbr %></span></td><td class="l"><% if (x.player) { %><a href="<%= L %>/players/<%= x.player.id %>"><%= x.player.number ? '#' + x.player.number + ' ' : '' %><%= x.player.name %></a><% } else { %>Bench<% } %><% if (x.servedBy) { %> <span class="muted small">· served by <%= x.servedBy.number ? '#' + x.servedBy.number + ' ' : '' %><%= x.servedBy.name %></span><% } %></td><td class="l"><%= x.infraction %><% if (x.lengthNote) { %> <span class="muted small">· <%= x.lengthNote %></span><% } %><% const ps = penSusp.get(x.id) || (x.player && penSusp.get('p' + x.player.id)); if (ps) { %> <a class="desig susp pen-susp" href="<%= LG %>/suspensions" title="Suspended: <%= ps.lengthText %>">SUSP <%= ps.kind === 'games' ? ps.games + ' GP' : '' %></a><% } %></td><td><%= x.pim %></td></tr><% } %>
+          <% for (const x of d.penalties) { %><tr><td><%= x.periodLabel %></td><td><%= x.time %></td><td class="l"><span class="pl-cell"><img src="<%= teamLogo(x.team) %>" alt="<%= x.team.abbr %>"><span class="hide-sm"><%= x.team.abbr %></span></span></td><td class="l"><% if (x.player) { %><a href="<%= L %>/players/<%= x.player.id %>"><%= x.player.number ? '#' + x.player.number + ' ' : '' %><%= x.player.name %></a><% } else { %>Bench<% } %><% if (x.servedBy) { %> <span class="muted small">· served by <%= x.servedBy.number ? '#' + x.servedBy.number + ' ' : '' %><%= x.servedBy.name %></span><% } %></td><td class="l wrap"><%= x.infraction %><% if (x.lengthNote) { %> <span class="muted small">· <%= x.lengthNote %></span><% } %><% const ps = penSusp.get(x.id) || (x.player && penSusp.get('p' + x.player.id)); if (ps) { %> <a class="desig susp pen-susp" href="<%= LG %>/suspensions" title="Suspended: <%= ps.lengthText %>">SUSP <%= ps.kind === 'games' ? ps.games + ' GP' : '' %></a><% } %></td><td><%= x.pim %></td></tr><% } %>
           <% if (!d.penalties.length) { %><tr><td colspan="6" class="empty">No penalties.</td></tr><% } %>
           </tbody>
         </table></div>
@@ -154,6 +160,7 @@
         </div>
         <% for (const [key, t] of [['lu-a', A], ['lu-h', H]]) { const lu = d.lineups[t.id] || []; %>
         <div role="tabpanel" data-panel="<%= key %>" <%= key === 'lu-h' ? 'hidden' : '' %>>
+          <h3 class="print-only"><%= t.city %> <%= t.name %></h3>
           <div class="tbl-wrap"><table class="tbl compact">
             <thead><tr><th>#</th><th class="l">Player</th><th>Pos</th><th>G</th><th>A</th><th class="b">PTS</th><% if (d.hasPlusMinus) { %><th title="Plus/minus">+/-</th><% } %><% if (d.hasPlayerShots) { %><th title="Shots on goal">SOG</th><% } %><th>PIM</th><% if (d.hasToi) { %><th title="Time on ice">TOI</th><% } %></tr></thead>
             <tbody>
@@ -200,12 +207,14 @@
         <div class="card-h"><h3>Game Info</h3></div>
         <div class="card-b small">
           <p><b>Date</b><br><%= fmt.fmtDate(g.date, 'long') %> · <%= fmt.fmtTime(g.time) %></p>
-          <p><b>Venue</b><br><%= g.venue || H.arena || '—' %></p>
+          <p><b>Venue</b><br><%= place || '—' %></p>
+          <% if (fin && g.stream_url) { %><p class="no-print"><b>Video</b><br><a href="<%= g.stream_url %>" target="_blank" rel="noopener">Watch the game ↗</a></p><% } %>
           <% if (g.attendance) { %><p><b>Attendance</b><br><%= Number(g.attendance).toLocaleString('en-CA') %></p><% } %>
           <% if (g.officials) { %><p><b>Officials</b><br><%= g.officials %></p><% } %>
           <% if (g.game_number) { %><p><b>Game</b><br>#<%= g.game_number %></p><% } %>
           <% if (g.notes) { %><p><b>Notes</b><br><%= g.notes %></p><% } %>
           <% if (d.goalieChanges.some(x => x.player_id === null)) { %><p><b>Empty net</b><br><% for (const x of d.goalieChanges.filter(y => y.player_id === null)) { %><%= x.team.abbr %> pulled goalie <%= x.periodLabel %> <%= x.time %><br><% } %></p><% } %>
+          <% if (fin) { %><button type="button" class="btn btn-sm" data-print>🖨 Print game sheet</button><% } %>
         </div>
       </div>
     </aside>

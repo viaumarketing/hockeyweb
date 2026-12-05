@@ -1,5 +1,5 @@
-<div class="card" style="margin-bottom:18px">
-  <div class="card-h"><h3>Skaters</h3></div>
+<% const _hl = locals.hl || 3; %><div class="card" style="margin-bottom:18px">
+  <div class="card-h"><h<%= _hl %>>Skaters</h<%= _hl %>></div>
   <div class="tbl-wrap"><table class="tbl compact" data-sortable>
     <thead><tr><th class="l sticky" data-sort="s">Player</th><th>Pos</th><th data-sort="n">GP</th><th data-sort="n">G</th><th data-sort="n">A</th><th data-sort="n" class="b sorted">PTS</th><th data-sort="n">PIM</th><th data-sort="n">PPG</th><th data-sort="n">SHG</th><th data-sort="n">GWG</th><th data-sort="n" title="Plus/minus">+/-</th><th data-sort="n" title="Shots on goal">SOG</th><th data-sort="n" title="Shooting %">S%</th><th data-sort="s" title="Average time on ice">TOI/GP</th><th data-sort="n">P/GP</th></tr></thead>
     <tbody><% for (const r of skaters) { %><tr><td class="l sticky"><a class="pl-cell" href="<%= L %>/players/<%= r.player.id %>"><%= r.number ? '#' + r.number + ' ' : '' %><%= r.player.first_name %> <%= r.player.last_name %><%- fmt.desig(r) %></a></td><td><%= r.pos %></td><td><%= r.gp %></td><td><%= r.g %></td><td><%= r.a %></td><td class="b sorted"><%= r.pts %></td><td><%= r.pim %></td><td><%= r.ppg %></td><td><%= r.shg %></td><td><%= r.gwg %></td><td class="<%= r.pm > 0 ? 'pm-pos' : r.pm < 0 ? 'pm-neg' : '' %>"><%= fmt.plusMinus(r.pm) %></td><td><%= r.sog %></td><td><%= r.shp == null ? '-' : fmt.num(r.shp * 100, 1) %></td><td><%= fmt.toi(r.atoi) %></td><td><%= fmt.num(r.ptsPg) %></td></tr><% } %>
@@ -7,7 +7,7 @@
   </table></div>
 </div>
 <div class="card">
-  <div class="card-h"><h3>Goalies</h3></div>
+  <div class="card-h"><h<%= _hl %>>Goalies</h<%= _hl %>></div>
   <div class="tbl-wrap"><table class="tbl compact">
     <thead><tr><th class="l sticky">Goalie</th><th>GP</th><th class="b">W</th><th>L</th><th>OTL</th><th>SOL</th><th>MIN</th><th>SA</th><th>GA</th><th>SV%</th><th>GAA</th><th>SO</th></tr></thead>
     <tbody><% for (const r of goalies) { %><tr><td class="l sticky"><a class="pl-cell" href="<%= L %>/players/<%= r.player.id %>"><%= r.number ? '#' + r.number + ' ' : '' %><%= r.player.first_name %> <%= r.player.last_name %></a></td><td><%= r.gp %></td><td class="b"><%= r.w %></td><td><%= r.l %></td><td><%= r.otl %></td><td><%= r.sol %></td><td><%= r.min %></td><td><%= r.sa %></td><td><%= r.ga %></td><td><%= fmt.pct(r.svp) %></td><td><%= fmt.num(r.gaa) %></td><td><%= r.so %></td></tr><% } %>

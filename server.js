@@ -103,7 +103,13 @@ app.use((req, res, next) => {
   const seasons = allSeasons();
   let season = currentSeason();
   if (req.query.season) season = seasons.find(x => String(x.id) === String(req.query.season)) || season;
+  // absolute addresses, for link previews and search engines: the league's own address when it has
+  // one (Settings: Site URL), so the site isn't listed under two domains; a team's domain is its own
+  const own = !req.teamHost && /^https?:\/\/[^/\s]+/i.test(s.site_url || '') ? s.site_url.replace(/\/+$/, '') : '';
+  const origin = own || `${req.protocol}://${req.get('host')}`;
+  const abs = u => (!u ? '' : /^https?:\/\//i.test(u) ? u : origin + (u.startsWith('/') ? '' : '/') + u);
   Object.assign(res.locals, {
+    origin, abs, pageUrl: origin + req.originalUrl, raster: u => /\.(png|jpe?g|webp|gif)(\?|$)/i.test(u || ''),
     s, fmt, md, seasons, season, currentSeasonId: currentSeason() && currentSeason().id,
     teamLogo: teamLogoUrl, leagueLogo: leagueLogoUrl(s),
     today: fmt.todayISO(s.timezone), path: req.path, query: req.query,

@@ -58,6 +58,7 @@ function game(req, g) {
   return {
     id: g.id, season_id: g.season_id, type: g.game_type, number: g.game_number, series: g.series_label, date: g.date, time: g.time,
     status: g.status, status_text: fmt.statusText(g), final_type: g.final_type, venue: g.venue,
+    stream_url: g.stream_url || (['scheduled', 'live'].includes(g.status) && g.home && g.home.stream_url) || null,
     home: { ...team(req, g.home), score: g.home_score }, away: { ...team(req, g.away), score: g.away_score },
     url: abs(req, `/games/${g.id}`),
   };
@@ -67,7 +68,7 @@ v1.get('/', (req, res) => {
   res.json({
     endpoints: ['/api/v1/league', '/api/v1/teams', '/api/v1/teams/:slug', '/api/v1/standings', '/api/v1/schedule', '/api/v1/scoreboard',
       '/api/v1/games/:id', '/api/v1/stats/skaters', '/api/v1/stats/goalies', '/api/v1/stats/teams', '/api/v1/players/:id', '/api/v1/news',
-      '/api/v1/drafts', '/api/v1/drafts/:slug', '/api/v1/transactions', '/api/v1/lists/:slug', '/api/v1/suspensions', '/api/v1/playoffs',
+      '/api/v1/drafts', '/api/v1/drafts/:slug', '/api/v1/transactions', '/api/v1/roster-moves', '/api/v1/lists/:slug', '/api/v1/suspensions', '/api/v1/playoffs',
       '/api/live?games=1,2 (Server-Sent Events)', '/api/live?draft=1 (Server-Sent Events)', '/api/live/state?ids=1,2'],
   });
 });
@@ -250,6 +251,14 @@ v1.get('/transactions', (req, res) => {
   const t = req.query.team ? st.teamsMap().bySlug.get(String(req.query.team)) : null;
   res.json(tradesLib.listTrades({ teamId: t ? t.id : null, status: ['approved'], limit: 100 }).map(x => ({
     id: x.id, date: x.decided_at, teams: x.sides.map(sd => ({ team: brief(sd.team), receives: sd.gets.map(i => ({ type: i.kind, description: i.description, from: brief(i.from) })) })),
+  })));
+});
+v1.get('/roster-moves', (req, res) => {
+  const t = req.query.team ? st.teamsMap().bySlug.get(String(req.query.team)) : null;
+  const season = seasonOf(req);
+  res.json(require('../lib/moves').list({ seasonId: season ? season.id : -1, teamId: t ? t.id : null, limit: 500 }).map(m => ({
+    id: m.id, date: m.date, type: m.kind, description: m.text, team: brief(m.team), from_team: m.other ? brief(m.other) : null,
+    player: { id: m.player_id, name: m.name, position: m.position },
   })));
 });
 v1.get('/suspensions', (req, res) => {

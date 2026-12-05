@@ -6,7 +6,7 @@
   <form class="page-tools" method="get">
     <select class="select" name="team" onchange="this.form.submit()" aria-label="Team"><option value="">All teams</option><% for (const t of navTeams) { %><option value="<%= t.slug %>" <%= team && team.id === t.id ? 'selected' : '' %>><%= t.city %> <%= t.name %></option><% } %></select>
     <% for (const o of others) { %><a class="btn btn-ghost btn-sm" href="/lists/<%= o.slug %>"><%= o.name %></a><% } %>
-  </form>
+  <noscript><button class="btn btn-ghost btn-sm">Show</button></noscript></form>
 </div></section>
 <main id="main" class="page"><div class="container">
   <% if (!groups.length) { %><div class="card"><div class="empty">No players on this list<%= team ? ' for the ' + team.city + ' ' + team.name : '' %> yet.</div></div><% } %>

@@ -1,17 +1,17 @@
 <div class="card">
   <div class="tbl-wrap"><table class="tbl">
-    <thead><tr><th class="l">Date</th><th class="l">Opponent</th><th>Result / Time</th><th class="l">Venue</th><th></th></tr></thead>
+    <thead><tr><th class="l">Date</th><th class="l">Opponent</th><th>Result / Time</th><th class="l hide-sm">Venue</th><th class="hide-sm"></th></tr></thead>
     <tbody>
-    <% for (const g of games) { const home = g.home_team_id === team.id; const opp = home ? g.away : g.home; const fin = g.status === 'final', live = g.status === 'live';
+    <% const _next = games.find(g => g.date >= today); for (const g of games) { const home = g.home_team_id === team.id; const opp = home ? g.away : g.home; const fin = g.status === 'final', live = g.status === 'live';
        const gf = home ? g.home_score : g.away_score, ga = home ? g.away_score : g.home_score; const res = gf > ga ? 'W' : gf < ga ? (g.final_type && g.final_type !== 'REG' ? 'OT' : 'L') : 'T'; %>
-      <tr data-game="<%= g.id %>"<%- g.date === today ? ' style="background:#fffbeb"' : '' %>>
+      <tr data-game="<%= g.id %>"<%- g.date === today ? ' style="background:#fffbeb"' : '' %><%- locals.jump && g === _next && g !== games[0] ? ' data-jump' : '' %>>
         <td class="l nowrap"><b><%= fmt.fmtDate(g.date) %></b><% if (g.game_type !== 'regular') { %> <span class="badge"><%= g.series_label || g.game_type %></span><% } %></td>
-        <td class="l"><span class="pl-cell"><span class="muted" style="width:18px"><%= home ? 'vs' : '@' %></span><img src="<%= teamLogo(opp) %>" alt="" style="width:24px;height:24px"><%= opp.city %> <%= opp.name %></span></td>
-        <td class="nowrap"><% if (fin) { %><span class="<%= res === 'W' ? 'W' : res === 'L' ? 'L' : 'OT' %>"><%= res === 'OT' ? (gf < ga ? g.final_type + 'L' : 'W') : res %></span> <%= gf %>-<%= ga %><%= g.final_type && g.final_type !== 'REG' ? ' ' + g.final_type : '' %>
+        <td class="l"><span class="pl-cell"><span class="muted" style="width:18px"><%= home ? 'vs' : '@' %></span><img src="<%= teamLogo(opp) %>" alt="" style="width:24px;height:24px"><span><span class="sr-city"><%= opp.city %> </span><%= opp.name %></span></span></td>
+        <td class="nowrap"><a class="res-link" href="<%= L %>/games/<%= g.id %>"><% if (fin) { %><span class="<%= res === 'W' ? 'W' : res === 'L' ? 'L' : 'OT' %>"><%= res === 'OT' ? (gf < ga ? g.final_type + 'L' : 'W') : res %></span> <%= gf %>-<%= ga %><%= g.final_type && g.final_type !== 'REG' ? ' ' + g.final_type : '' %>
           <% } else if (live) { %><span class="badge badge-live"><span class="live-dot"></span><span data-f="status"><%= fmt.statusText(g) %></span></span> <b><span data-f="<%= home ? 'home' : 'away' %>"><%= gf %></span>-<span data-f="<%= home ? 'away' : 'home' %>"><%= ga %></span></b>
-          <% } else { %><span data-f="status"><%= fmt.statusText(g) %></span><% } %></td>
-        <td class="l small muted"><%= g.venue || '' %></td>
-        <td><a class="small" href="<%= L %>/games/<%= g.id %>"><%= fin ? 'Recap' : live ? 'Live' : 'Preview' %> →</a></td>
+          <% } else { %><span data-f="status"><%= fmt.statusText(g) %></span><% } %></a></td>
+        <td class="l small muted hide-sm"><%= g.venue || '' %></td>
+        <td class="hide-sm"><a class="small" href="<%= L %>/games/<%= g.id %>"><%= fin ? 'Recap' : live ? 'Live' : 'Preview' %> →</a></td>
       </tr>
     <% } %>
     <% if (!games.length) { %><tr><td colspan="5" class="empty">No games scheduled.</td></tr><% } %>

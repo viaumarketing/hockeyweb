@@ -1,4 +1,5 @@
 <%- include('../partials/head') %>
+<h1 class="sr-only"><%= d.away.city %> <%= d.away.name %> at <%= d.home.city %> <%= d.home.name %>, <%= fmt.fmtDate(g.date, 'long') %></h1>
 <div id="gamebox" data-game-page="<%= g.id %>" data-fragment-url="<%= L %>/games/<%= g.id %>?fragment=1">
 <%- include('_gamebox') %>
 </div>

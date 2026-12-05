@@ -1,0 +1,25 @@
+<%- include('../partials/head') %>
+<section class="page-head"><div class="container">
+  <div class="eyebrow"><%= s.league_short %></div>
+  <h1>Season Archive</h1>
+  <div class="sub">Champions, standings, schedules and statistics from every season.</div>
+</div></section>
+<main id="main" class="page"><div class="container">
+  <% if (!list.length) { %><div class="card empty">No seasons yet.</div><% } %>
+  <div class="season-list">
+  <% for (const x of list) { const q = '?season=' + x.id; %>
+    <section class="card season-card">
+      <div class="card-h"><h2><%= x.name %><% if (x.id === currentSeasonId) { %> <span class="badge badge-accent">Current</span><% } %></h2><span class="small muted"><%= x.start_date ? fmt.fmtDate(x.start_date, 'month') : '' %><%= x.end_date ? ' – ' + fmt.fmtDate(x.end_date, 'month') : '' %></span></div>
+      <div class="card-b">
+        <dl class="season-facts">
+          <% if (x.champion) { %><div><dt>Champion</dt><dd><a class="pl-cell" href="/teams/<%= x.champion.slug %>"><img src="<%= teamLogo(x.champion) %>" alt=""><%= fmt.teamName(x.champion) %></a></dd></div><% } %>
+          <% if (x.leader && x.games) { %><div><dt><%= x.id === currentSeasonId ? 'First place' : 'Regular season' %></dt><dd><a class="pl-cell" href="/teams/<%= x.leader.team.slug %>"><img src="<%= teamLogo(x.leader.team) %>" alt=""><%= fmt.teamName(x.leader.team) %></a> <span class="muted small"><%= x.leader.pts %> pts</span></dd></div><% } %>
+          <div><dt>Games played</dt><dd><%= x.games %></dd></div>
+        </dl>
+        <p class="season-links"><a href="/standings<%= q %>">Standings</a> · <a href="/schedule<%= q %>">Schedule &amp; results</a> · <a href="/stats<%= q %>">Statistics</a> · <a href="/playoffs<%= q %>">Playoffs</a></p>
+      </div>
+    </section>
+  <% } %>
+  </div>
+</div></main>
+<%- include('../partials/foot') %>

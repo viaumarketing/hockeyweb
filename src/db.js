@@ -18,8 +18,9 @@ const fold = s => (s == null ? null : String(s).normalize('NFD').replace(/[\u030
 const words = s => (s == null ? null : ` ${fold(s).replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `);
 db.function('fold', { deterministic: true }, fold);
 db.function('words', { deterministic: true }, words);
-// LIKE patterns for what someone typed: one per word, each matching the start of a word
-const startsLike = q => String(q || '').split(/\s+/).map(w => words(w).trim()).filter(Boolean).slice(0, 4).map(w => `% ${w.replace(/[%_\\]/g, '')}%`);
+// What someone typed, as folded words (at most 4), and as LIKE patterns that each match the start of a word
+const searchWords = q => String(q || '').split(/\s+/).map(w => words(w).trim()).filter(Boolean).slice(0, 4);
+const startsLike = q => searchWords(q).map(w => `% ${w}%`);
 
 // Columns added after the first release: add them to databases created before.
 function addColumn(table, col, def) {
@@ -30,7 +31,19 @@ addColumn('games', 'auto_cancelled', 'INTEGER NOT NULL DEFAULT 0');   // "if nec
 addColumn('game_events', 'penalty_class_id', 'INTEGER REFERENCES penalty_classes(id) ON DELETE SET NULL');
 addColumn('game_events', 'served_by_id', 'INTEGER REFERENCES players(id) ON DELETE SET NULL');   // who sits a bench or goalie penalty
 addColumn('games', 'clock_mode', "TEXT NOT NULL DEFAULT 'run'");   // 'run': the scorekeeper runs the clock; 'arena': times are typed from the arena clock
+addColumn('teams', 'stream_url', 'TEXT');   // where the team's games are streamed: its channel, or its rink's camera page
+addColumn('games', 'stream_url', 'TEXT');   // this game's own stream or video, when it has one
 db.exec('CREATE INDEX IF NOT EXISTS games_series ON games(series_id)');
+
+// Links typed in the office show on the public sites, so they must be web addresses: "www.x.ca"
+// becomes "https://www.x.ca" and anything else (a javascript: link, a bare name) is dropped. Saving
+// checks this too; this puts right what was saved before it did.
+for (const [t, cols] of [['teams', ['website', 'facebook', 'instagram', 'twitter', 'youtube', 'tickets_url', 'stream_url']], ['games', ['stream_url']], ['sponsors', ['url']]]) {
+  for (const c of cols) {
+    db.exec(`UPDATE ${t} SET ${c} = 'https://' || trim(${c}) WHERE trim(${c}) LIKE 'www.%'`);
+    db.exec(`UPDATE ${t} SET ${c} = NULL WHERE ${c} IS NOT NULL AND trim(${c}) NOT LIKE 'http://%' AND trim(${c}) NOT LIKE 'https://%'`);
+  }
+}
 
 // Data version: bumped on every write so computed stats can be cached safely.
 let version = 1;
@@ -93,4 +106,4 @@ function norm(v) {
   return v;
 }
 
-module.exports = { db, all, get, run, tx, insert, update, getVersion, bump, fold, words, startsLike, DATA_DIR, UPLOAD_DIR, DB_PATH };
+module.exports = { db, all, get, run, tx, insert, update, getVersion, bump, fold, words, searchWords, startsLike, DATA_DIR, UPLOAD_DIR, DB_PATH };

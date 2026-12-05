@@ -75,7 +75,7 @@
       <p class="small muted" style="margin:0">Save the sheet as CSV. The first row names the columns: <b>#</b> (or Number), <b>First name</b>, <b>Last name</b> (or one <b>Name</b> column), and any of Position, Shoots, Birthdate, Hometown, Height, Weight, Status. Empty cells leave what's already saved. You'll see what will change before anything is saved.</p>
       <label class="field"><span>CSV file</span><input type="file" name="file" accept=".csv,text/csv"></label>
       <label class="field"><span>…or paste the rows</span><textarea name="csv" rows="5" placeholder="#,First name,Last name,Pos,Shoots,Birthdate,Hometown&#10;9,Alex,Morin,C,L,2006-03-14,Ottawa ON"></textarea></label>
-      <div><button class="btn btn-dark">Preview import</button></div>
+      <div><button class="btn btn-dark">Preview import</button> <a class="btn" href="/admin/teams/<%= t.id %>/roster.csv?season=<%= rseason.id %>">Download this roster (CSV)</a></div>
     </form>
   </div></div>
 </div>

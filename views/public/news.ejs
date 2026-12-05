@@ -4,10 +4,10 @@
   <h1><%= team ? team.city + ' ' + team.name + ' News' : 'News' %></h1>
   <form class="page-tools" method="get" action="/news">
     <select class="select" name="team" onchange="this.form.submit()" aria-label="Team"><option value="">All news</option><% for (const t of navTeams) { %><option value="<%= t.slug %>" <%= team && team.id === t.id ? 'selected' : '' %>><%= t.city %> <%= t.name %></option><% } %></select>
-  </form>
+  <noscript><button class="btn btn-ghost btn-sm">Show</button></noscript></form>
 </div></section>
 <main id="main" class="page"><div class="container">
-  <div class="news-grid"><% for (const n of items) { %><%- include('../partials/news-card', { n }) %><% } %></div>
+  <div class="news-grid"><% for (const n of items) { %><%- include('../partials/news-card', { n, hl: 2 }) %><% } %></div>
   <% if (!items.length) { %><div class="card empty">No stories yet.</div><% } %>
   <div class="pager">
     <% if (page > 1) { %><a class="btn" href="?<%= new URLSearchParams({ ...(team ? { team: team.slug } : {}), page: page - 1 }) %>">← Newer</a><% } %>

@@ -6,7 +6,7 @@
     <select class="select" name="season" onchange="this.form.submit()" aria-label="Season"><% for (const x of seasons) { %><option value="<%= x.id %>" <%= season && x.id === season.id ? 'selected' : '' %>><%= x.name %></option><% } %></select>
     <a class="chip" href="/stats?type=playoff&season=<%= season ? season.id : '' %>">Playoff stats</a>
     <a class="chip" href="/schedule?type=playoff&season=<%= season ? season.id : '' %>">Playoff schedule</a>
-  </form>
+  <noscript><button class="btn btn-ghost btn-sm">Show</button></noscript></form>
 </div></section>
 <% const teamName = t => t.city + ' ' + t.name; %>
 <main id="main" class="page"><div class="container">

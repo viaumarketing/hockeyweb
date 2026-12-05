@@ -9,25 +9,25 @@
     <select class="select" name="type" onchange="this.form.submit()" aria-label="Game type"><option value="">All games</option><option value="regular" <%= type === 'regular' ? 'selected' : '' %>>Regular season</option><option value="playoff" <%= type === 'playoff' ? 'selected' : '' %>>Playoffs</option><option value="exhibition" <%= type === 'exhibition' ? 'selected' : '' %>>Exhibition</option></select>
     <a class="btn btn-ghost btn-sm" href="<%= team ? '/teams/' + team.slug + '/schedule.ics' : '/schedule.ics' %>">📅 Add to calendar</a>
     <a class="btn btn-ghost btn-sm" href="/schedule?<%= new URLSearchParams({ ...query, format: 'csv' }).toString() %>">⬇ CSV</a>
-  </form>
+  <noscript><button class="btn btn-ghost btn-sm">Show</button></noscript></form>
 </div></section>
 <main id="main" class="page"><div class="container">
   <% if (!byDate.length) { %><div class="card empty">No games scheduled.</div><% } %>
   <% const _todayIdx = byDate.findIndex(d => d.date >= today); %>
   <% if (_todayIdx > 0) { %><p><a class="btn btn-sm" href="#d-<%= byDate[_todayIdx].date %>">Jump to <%= byDate[_todayIdx].date === today ? 'today' : 'next game day' %> ↓</a></p><% } %>
   <% for (const day of byDate) { %>
-  <section class="sched-day<%= day.date === today ? ' today' : '' %>" id="d-<%= day.date %>">
-    <h3><%= fmt.fmtDate(day.date, 'long') %> <% if (day.date === today) { %><span class="badge badge-accent">Today</span><% } %></h3>
+  <section class="sched-day<%= day.date === today ? ' today' : '' %>" id="d-<%= day.date %>"<%- _todayIdx > 0 && day === byDate[_todayIdx] ? ' data-jump' : '' %>>
+    <h2><%= fmt.fmtDate(day.date, 'long') %> <% if (day.date === today) { %><span class="badge badge-accent">Today</span><% } %></h2>
     <div class="card">
       <% for (const g of day.games) { const fin = g.status === 'final', live = g.status === 'live'; %>
       <a class="sched-row" href="/games/<%= g.id %>" data-game="<%= g.id %>">
-        <span class="sr-team<%= fin && g.home_score > g.away_score ? ' lose' : '' %>"><img src="<%= teamLogo(g.away) %>" alt="" loading="lazy"><span><%= g.away.city %> <%= g.away.name %></span></span>
+        <span class="sr-team<%= fin && g.home_score > g.away_score ? ' lose' : '' %>"><img src="<%= teamLogo(g.away) %>" alt="" loading="lazy"><span><span class="sr-city"><%= g.away.city %> </span><%= g.away.name %></span></span>
         <% if (fin || live) { %>
           <span class="sr-mid"><span data-f="away"><%= g.away_score %></span> – <span data-f="home"><%= g.home_score %></span><small><% if (live) { %><span class="live-dot"></span> <% } %><span data-f="status"><%= fmt.statusText(g) %></span></small></span>
         <% } else { %>
           <span class="sr-mid vs">@<small data-f="status"><%= fmt.statusText(g) %></small></span>
         <% } %>
-        <span class="sr-team home<%= fin && g.away_score > g.home_score ? ' lose' : '' %>"><img src="<%= teamLogo(g.home) %>" alt="" loading="lazy"><span><%= g.home.city %> <%= g.home.name %></span></span>
+        <span class="sr-team home<%= fin && g.away_score > g.home_score ? ' lose' : '' %>"><img src="<%= teamLogo(g.home) %>" alt="" loading="lazy"><span><span class="sr-city"><%= g.home.city %> </span><%= g.home.name %></span></span>
         <span class="sr-venue"><%= g.venue || '' %><% if (g.game_type !== 'regular') { %><br><span class="badge"><%= g.series_label || g.game_type %></span><% } %></span>
         <span class="sr-link"><%= live ? 'Live →' : fin ? 'Box score →' : 'Preview →' %></span>
       </a>

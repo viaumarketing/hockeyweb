@@ -572,7 +572,6 @@ function leaders(seasonId, n = 5, gameType = 'regular') {
       assists: top(sk, (a, b) => b.a - a.a || b.pts - a.pts || a.gp - b.gp),
       ppg: top(sk, (a, b) => b.ppg - a.ppg || b.g - a.g),
       pim: top(sk, (a, b) => b.pim - a.pim),
-      rookies: [],
       gaa: top(q, (a, b) => (a.gaa ?? 99) - (b.gaa ?? 99)),
       svp: top(q, (a, b) => (b.svp ?? 0) - (a.svp ?? 0)),
       wins: top(gs, (a, b) => b.w - a.w || (a.gaa ?? 99) - (b.gaa ?? 99)),

@@ -26,8 +26,13 @@ router.use((req, res, next) => {
   });
   req.siteTeam = team;
   req.seasonId = seasonId;
+  // games, players and league stories are pages of the league site too: search engines are told which to list
+  res.locals.leaguePage = p => `${leagueUrl || res.locals.origin}${p}`;
   next();
 });
+
+// a team's own domain gets its own robots.txt (the league site lists the pages in its sitemap)
+router.get('/robots.txt', (req, res) => res.type('text/plain').send('User-agent: *\nDisallow: /admin\nDisallow: /login\nDisallow: /*?fragment=\n'));
 
 router.get('/', (req, res) => {
   const team = req.siteTeam;
@@ -77,7 +82,7 @@ router.get('/news/:slug', (req, res, next) => {
   if (!n) return next();
   if (n.preview) res.set('Cache-Control', 'no-store');
   const team = n.team_id ? st.teamsMap().map.get(n.team_id) : null;
-  res.render('public/article', { title: n.title, n, team, more: helpers.newsList({ teamId: req.siteTeam.id, limit: 5 }).filter(x => x.id !== n.id).slice(0, 4) });
+  res.render('public/article', { title: n.title, ...helpers.storyMeta(n), canonical: res.locals.leaguePage(`/news/${n.slug}`), n, team, more: helpers.newsList({ teamId: req.siteTeam.id, limit: 5 }).filter(x => x.id !== n.id).slice(0, 4) });
 });
 
 router.get('/transactions', (req, res) => {
@@ -92,13 +97,13 @@ router.get('/games/:id', (req, res, next) => {
   const data = helpers.gamePageData(req.params.id);
   if (!data) return next();
   if (req.query.fragment) return res.render('public/_gamebox', data);
-  res.render('public/game', data);
+  res.render('public/game', { ...data, canonical: res.locals.leaguePage(`/games/${data.g.id}`) });
 });
 
 router.get('/players/:id', (req, res, next) => {
   const data = helpers.playerPageData(req.params.id, req.seasonId);
   if (!data) return next();
-  res.render('public/player', data);
+  res.render('public/player', { ...data, canonical: res.locals.leaguePage(`/players/${data.p.id}`) });
 });
 
 module.exports = router;

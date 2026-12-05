@@ -3,14 +3,25 @@
   'use strict';
 
   // ---------- navigation ----------
+  // On a phone the menu opens under the header (wherever its bottom edge is: the scoreboard sits
+  // above it at the top of the page), so the button that opened it stays there to close it.
   var tog = document.querySelector('[data-nav-toggle]');
   var nav = document.querySelector('[data-nav]');
   if (tog && nav) {
-    tog.addEventListener('click', function () {
-      var o = nav.classList.toggle('open');
+    var head = tog.closest('header');
+    var setNav = function (o) {
+      if (o && head) nav.style.top = Math.max(0, Math.round(head.getBoundingClientRect().bottom)) + 'px';
+      nav.classList.toggle('open', o);
       tog.setAttribute('aria-expanded', String(o));
+      tog.setAttribute('aria-label', o ? 'Close menu' : 'Menu');
+      tog.textContent = o ? '\u2715' : '\u2630';
       document.body.style.overflow = o ? 'hidden' : '';
+    };
+    tog.addEventListener('click', function () { setNav(!nav.classList.contains('open')); });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && nav.classList.contains('open')) { setNav(false); tog.focus(); }
     });
+    window.addEventListener('resize', function () { if (nav.classList.contains('open') && window.innerWidth > 900) setNav(false); });
   }
   document.querySelectorAll('[data-menu] > button').forEach(function (b) {
     b.addEventListener('click', function (e) {
@@ -55,6 +66,11 @@
   function initSort(root) {
     root.querySelectorAll('table[data-sortable]').forEach(function (tbl) {
       tbl.querySelectorAll('th[data-sort]').forEach(function (th) {
+        th.tabIndex = 0;
+        th.title = th.title || 'Sort by ' + th.textContent.trim();
+        th.addEventListener('keydown', function (e) {
+          if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); th.click(); }
+        });
         th.addEventListener('click', function () {
           var idx = Array.prototype.indexOf.call(th.parentElement.children, th);
           var type = th.dataset.sort;
@@ -66,9 +82,10 @@
             var c = x < y ? -1 : x > y ? 1 : 0;
             return dir === 'asc' ? c : -c;
           });
-          tbl.querySelectorAll('th').forEach(function (x) { x.classList.remove('sorted'); if (x !== th) delete x.dataset.dir; });
+          tbl.querySelectorAll('th').forEach(function (x) { x.classList.remove('sorted'); x.removeAttribute('aria-sort'); if (x !== th) delete x.dataset.dir; });
           th.classList.add('sorted');
           th.dataset.dir = dir;
+          th.setAttribute('aria-sort', dir === 'asc' ? 'ascending' : 'descending');
           rows.forEach(function (r, i) {
             Array.prototype.forEach.call(r.cells, function (c, ci) { c.classList.toggle('sorted', ci === idx); });
             var rk = r.querySelector('td.rank');
@@ -84,6 +101,32 @@
   initTabs(document);
   initSort(document);
 
+  // ---------- schedules open at today ----------
+  // A season's schedule starts months back: jump to today's games (or the next ones), unless the
+  // address names a place on the page. Done again once fonts and logos have loaded, unless the
+  // visitor has scrolled by then.
+  var jump = document.querySelector('[data-jump]');
+  if (jump && !location.hash && jump.offsetParent !== null) {
+    var root = document.documentElement, moved = false;
+    var go = function () {
+      if (moved) return;
+      var was = root.style.scrollBehavior;
+      root.style.scrollBehavior = 'auto';
+      jump.scrollIntoView({ block: jump.tagName === 'TR' ? 'center' : 'start' });
+      root.style.scrollBehavior = was;
+    };
+    ['wheel', 'touchstart', 'keydown', 'mousedown'].forEach(function (ev) { window.addEventListener(ev, function () { moved = true; }, { passive: true }); });
+    go();
+    window.addEventListener('load', go);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(go);
+  }
+
+  // ---------- the scoreboard strip starts at today ----------
+  document.querySelectorAll('[data-ticker]').forEach(function (track) {
+    var mark = track.querySelector('[data-tk-today]');
+    if (mark) track.scrollLeft = mark.offsetLeft - track.offsetLeft;
+  });
+
   // ---------- countdown (team sites) ----------
   document.querySelectorAll('[data-countdown]').forEach(function (el) {
     var target = Number(el.dataset.countdown);
@@ -94,6 +137,11 @@
     }
     upd();
     setInterval(upd, 1000);
+  });
+
+  // ---------- print (game sheets) ----------
+  document.addEventListener('click', function (e) {
+    if (e.target.closest && e.target.closest('[data-print]')) window.print();
   });
 
   // ---------- file uploads (league office) ----------

@@ -1,6 +1,16 @@
 <%- include('../partials/head') %>
 <main id="main" class="page">
+<h1 class="sr-only"><%= s.league_name %></h1>
 <div class="container">
+
+  <%# live games come first: on a game night they're what people open the site for %>
+  <% const liveNow = todays.filter(g => g.status === 'live'); %>
+  <% if (liveNow.length) { %>
+  <section class="live-now" style="margin-bottom:28px">
+    <div class="section-title"><h2><span class="live-dot" style="margin-right:2px"></span> Live Now</h2><a class="small" href="/scores">Full scoreboard →</a></div>
+    <div class="games-grid"><% for (const g of liveNow) { %><%- include('../partials/game-card', { g }) %><% } %></div>
+  </section>
+  <% } %>
 
   <section class="hero">
     <% if (featured) { %>
@@ -23,7 +33,7 @@
         <% for (const n of news.slice(0, 5)) { const _c = n.team ? n.team : null; %>
         <li><a href="/news/<%= n.slug %>">
           <span class="thumb" style="background:<%= _c ? fmt.safeColor(_c.primary_color) : fmt.safeColor(s.primary_color) %>"><img src="<%= _c ? teamLogo(_c) : leagueLogo %>" alt=""></span>
-          <span><h4><%= n.title %></h4><span class="meta"><%= n.team ? n.team.city + ' ' + n.team.name : 'League' %> · <%= fmt.fmtDate(n.published_at.slice(0, 10), 'day') %></span></span>
+          <span><h3><%= n.title %></h3><span class="meta"><%= n.team ? n.team.city + ' ' + n.team.name : 'League' %> · <%= fmt.fmtDate(n.published_at.slice(0, 10), 'day') %></span></span>
         </a></li>
         <% } %>
         <% if (!news.length) { %><li class="empty">No news yet.</li><% } %>
@@ -31,13 +41,6 @@
     </aside>
   </section>
 
-  <% const liveNow = todays.filter(g => g.status === 'live'); %>
-  <% if (liveNow.length) { %>
-  <section style="margin-bottom:28px">
-    <div class="section-title"><h2><span class="live-dot" style="margin-right:2px"></span> Live Now</h2><a class="small" href="/scores">Full scoreboard →</a></div>
-    <div class="games-grid"><% for (const g of liveNow) { %><%- include('../partials/game-card', { g }) %><% } %></div>
-  </section>
-  <% } %>
 
   <div class="layout">
     <div class="stack">

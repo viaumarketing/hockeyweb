@@ -5,11 +5,20 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title><%= title ? title + ' | ' : '' %><%= s.league_name %></title>
-<meta name="description" content="<%= locals.description || s.tagline %>">
-<meta property="og:title" content="<%= title || s.league_name %>">
+<% const _desc = locals.description || s.tagline || s.league_name, _img = locals.ogImage || (raster(s.logo_url) ? s.logo_url : ''); %>
+<meta name="description" content="<%= _desc %>">
+<% if (locals.canonical) { %><link rel="canonical" href="<%= abs(canonical) %>">
+<% } %><meta property="og:type" content="<%= locals.ogType || 'website' %>">
 <meta property="og:site_name" content="<%= s.league_name %>">
+<meta property="og:title" content="<%= title || s.league_name %>">
+<meta property="og:description" content="<%= _desc %>">
+<meta property="og:url" content="<%= locals.canonical ? abs(canonical) : pageUrl %>">
+<% if (_img) { %><meta property="og:image" content="<%= abs(_img) %>">
+<% } %><meta name="twitter:card" content="<%= locals.ogImage ? 'summary_large_image' : 'summary' %>">
 <meta name="theme-color" content="<%= fmt.safeColor(s.primary_color) %>">
 <link rel="icon" href="<%= leagueLogo %>">
+<% if (raster(s.logo_url)) { %><link rel="apple-touch-icon" href="<%= s.logo_url %>">
+<% } %><link rel="manifest" href="/manifest.webmanifest">
 <%- include('fonts') %>
 <link rel="stylesheet" href="<%= asset('/static/css/site.css') %>">
 <%- include('brandvars') %>
@@ -31,10 +40,10 @@
         <li class="has-menu" data-menu>
           <button aria-expanded="false" aria-haspopup="true" class="<%= path.startsWith('/teams') ? 'active' : '' %>">Teams ▾</button>
           <div class="menu menu-teams">
-            <% let _dv = null; for (const t of [...navTeams].sort((a, b) => (a.division_sort ?? 99) - (b.division_sort ?? 99) || a.city.localeCompare(b.city))) { if (t.division_name !== _dv) { _dv = t.division_name; %><h4><%= _dv || 'Teams' %></h4><% } %>
+            <% let _dv = null; for (const t of [...navTeams].sort((a, b) => (a.division_sort ?? 99) - (b.division_sort ?? 99) || a.city.localeCompare(b.city))) { if (t.division_name !== _dv) { _dv = t.division_name; %><div class="menu-h"><%= _dv || 'Teams' %></div><% } %>
               <a class="tm" href="/teams/<%= t.slug %>"><img src="<%= teamLogo(t) %>" alt=""><%= t.city %> <%= t.name %></a>
             <% } %>
-            <h4><a href="/teams">All teams →</a></h4>
+            <div class="menu-h"><a href="/teams">All teams →</a></div>
           </div>
         </li>
         <li><a href="/playoffs" class="<%= path.startsWith('/playoffs') ? 'active' : '' %>">Playoffs</a></li>

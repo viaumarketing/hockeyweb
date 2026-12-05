@@ -5,9 +5,20 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title><%= title ? title + ' | ' : '' %><%= T.city %> <%= T.name %></title>
-<meta name="description" content="Official website of the <%= T.city %> <%= T.name %> — schedule, roster, stats, news and tickets.">
+<% const _desc = locals.description || `Official website of the ${T.city} ${T.name}: schedule, roster, stats, news and tickets.`, _img = locals.ogImage || (raster(T.logo_url) ? T.logo_url : raster(s.logo_url) ? s.logo_url : ''); %>
+<meta name="description" content="<%= _desc %>">
+<% if (locals.canonical) { %><link rel="canonical" href="<%= abs(canonical) %>">
+<% } %><meta property="og:type" content="<%= locals.ogType || 'website' %>">
+<meta property="og:site_name" content="<%= T.city %> <%= T.name %>">
+<meta property="og:title" content="<%= title || T.city + ' ' + T.name %>">
+<meta property="og:description" content="<%= _desc %>">
+<meta property="og:url" content="<%= locals.canonical ? abs(canonical) : pageUrl %>">
+<% if (_img) { %><meta property="og:image" content="<%= abs(_img) %>">
+<% } %><meta name="twitter:card" content="<%= locals.ogImage ? 'summary_large_image' : 'summary' %>">
 <meta name="theme-color" content="<%= _tp %>">
 <link rel="icon" href="<%= teamLogo(T) %>">
+<% if (raster(T.logo_url)) { %><link rel="apple-touch-icon" href="<%= T.logo_url %>">
+<% } %>
 <%- include('../partials/fonts') %>
 <link rel="stylesheet" href="<%= asset('/static/css/site.css') %>">
 <style>:root{--tp:<%= _tp %>;--ts:<%= _ts %>;--tpt:<%= fmt.contrastText(_tp) %>;--tst:<%= fmt.contrastText(_ts) %>;--brand:<%= _tp %>;--brand-2:color-mix(in srgb, <%= _tp %> 80%, #000)}</style>
@@ -27,7 +38,7 @@
       <% for (const [href, label] of [['/', 'Home'], ['/schedule', 'Schedule'], ['/roster', 'Roster'], ['/stats', 'Stats'], ['/news', 'News'], ['/standings', 'Standings'], ['/transactions', 'Transactions'], ['/about', 'Team Info']]) { %>
         <a href="<%= base %><%= href === '/' ? '/' : href %>" class="<%= (href === '/' ? _p === '/' : _p.startsWith(href)) ? 'on' : '' %>"><%= label %></a>
       <% } %>
-      <a class="tix" href="<%= T.tickets_url || base + '/about#tickets' %>"<%- T.tickets_url ? ' target="_blank" rel="noopener"' : '' %>>Tickets</a>
     </nav>
+    <a class="tix" href="<%= T.tickets_url || base + '/about#tickets' %>"<%- T.tickets_url ? ' target="_blank" rel="noopener"' : '' %>>Tickets</a>
   </div>
 </header>

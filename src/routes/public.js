@@ -1,6 +1,6 @@
 'use strict';
 const express = require('express');
-const { all, get } = require('../db');
+const { all, get, words, searchWords } = require('../db');
 const st = require('../lib/stats');
 const suspensions = require('../lib/suspensions');
 const fmt = require('../lib/format');
@@ -264,13 +264,15 @@ router.get('/teams/:slug', (req, res, next) => {
   const sid = res.locals.season ? res.locals.season.id : 0;
   const data = teamPageData(team, sid, res.locals.today);
   const siteUrl = team.custom_domain ? `https://${team.custom_domain}` : `/sites/${team.slug}`;
-  res.render('public/team', { title: fmt.teamName(team), team, siteUrl, news: newsList({ teamId: team.id, limit: 4 }), ...data });
+  const r = data.rec;
+  const description = `${fmt.teamName(team)}${r ? `: ${recStr(r)}${r.divRank && r.divName ? `, ${fmt.ordinal(r.divRank)} in the ${r.divName}` : ''}` : ''}. Schedule, results, roster, stats and news.`;
+  res.render('public/team', { title: fmt.teamName(team), description, team, siteUrl, news: newsList({ teamId: team.id, limit: 4 }), ...data });
 });
 
 function calendar(req, res, games, name) {
   const s = getSettings();
   res.type('text/calendar').set('Content-Disposition', 'inline; filename="schedule.ics"');
-  res.send(buildCalendar({ name, games, tz: s.timezone, host: req.headers.host || 'localhost' }));
+  res.send(buildCalendar({ name, games, tz: s.timezone, origin: res.locals.origin, host: req.get('host') || 'localhost' }));
 }
 router.get('/teams/:slug/schedule.ics', (req, res, next) => {
   const team = st.teamsMap().bySlug.get(req.params.slug);
@@ -318,6 +320,12 @@ function playerPageData(id, seasonId) {
     const from = st.teamsMap().map.get(i.from_team_id), to = st.teamsMap().map.get(i.to_team_id);
     moves.push({ date: i.decided_at, kind: 'Trade', text: `Traded from the ${from ? from.city + ' ' + from.name : '?'} to the ${to ? to.city + ' ' + to.name : '?'}`, link: '/transactions' });
   }
+  for (const m of require('../lib/moves').list({ playerId: p.id, limit: 50 })) {
+    const team = m.team ? `${m.team.city} ${m.team.name}` : 'team';
+    const text = m.kind === 'released' ? `Released by the ${team}` : m.kind === 'moved' ? `Moved ${m.other ? `from the ${m.other.city} ${m.other.name} ` : ''}to the ${team}`
+      : m.kind === 'ap' ? `Added by the ${team} as an affiliate player (AP)` : `Added to the ${team} roster`;
+    moves.push({ date: m.date, kind: m.kind === 'released' ? 'Release' : m.kind === 'moved' ? 'Move' : 'Roster', text, link: '/transactions' });
+  }
   moves.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
   const rights = all(`SELECT e.team_id, l.name AS list_name, l.slug FROM list_entries e JOIN player_lists l ON l.id = e.list_id WHERE e.player_id = ? AND l.public = 1 ORDER BY l.sort_order`, p.id)
     .map(r => ({ ...r, team: st.teamsMap().map.get(r.team_id) }));
@@ -327,7 +335,10 @@ function playerPageData(id, seasonId) {
   const susp = discipline.find(x => x.current) || null;
   if (susp) susp.nextGame = susp.upcomingGames[0] ? gameById(susp.upcomingGames[0].id) : null;
   if (cur && susp) cur.susp = susp;
-  return { title: `${p.first_name} ${p.last_name}`, p, cur, team, career, log, line, isG, moves, rights, susp, discipline };
+  const who = [fmt.posName(p.position), team ? fmt.teamName(team) : null].filter(Boolean).join(', ');
+  const nums = line ? (isG ? `${line.gp} GP, ${line.w} W, ${fmt.num(line.gaa)} GAA, ${fmt.pct(line.svp)} SV%` : `${line.gp} GP, ${line.g} G, ${line.a} A, ${line.pts} PTS`) : '';
+  const description = `${p.first_name} ${p.last_name}${who ? ` (${who})` : ''}${nums && cur ? `: ${nums} in ${cur.season_name}` : ''}. Career stats, game log and profile.`;
+  return { title: `${p.first_name} ${p.last_name}`, description, p, cur, team, career, log, line, isG, moves, rights, susp, discipline };
 }
 helpers.playerPageData = playerPageData;
 
@@ -342,7 +353,14 @@ function gamePageData(id) {
   const d = st.gameDetail(Number(id));
   if (!d) return null;
   const g = d.game;
-  const data = { title: `${d.away.abbr} @ ${d.home.abbr} · ${fmt.fmtDate(g.date, 'medium')}`, d, g, ...gameSuspensions(g) };
+  const A = fmt.teamName(d.away), H = fmt.teamName(d.home), when = fmt.fmtDate(g.date, 'medium');
+  const played = g.status === 'final' || g.status === 'live';
+  const title = played ? `${d.away.abbr} ${g.away_score}, ${d.home.abbr} ${g.home_score} (${g.status === 'live' ? 'Live' : fmt.statusText(g)}) · ${when}`
+    : `${d.away.abbr} @ ${d.home.abbr} · ${when}${g.status === 'scheduled' ? '' : ` (${fmt.statusText(g)})`}`;
+  const description = g.status === 'final' ? `${fmt.statusText(g)}: ${A} ${g.away_score}, ${H} ${g.home_score} on ${fmt.fmtDate(g.date, 'long')}. Box score, scoring summary, penalties and player stats.`
+    : g.status === 'live' ? `Live: ${A} ${g.away_score}, ${H} ${g.home_score}. Follow every goal and penalty as it happens.`
+    : `${A} at ${H}, ${fmt.fmtDate(g.date, 'long')}${g.time && g.status === 'scheduled' ? ' at ' + fmt.fmtTime(g.time) : ''}${g.venue ? ', ' + g.venue : ''}${g.status === 'scheduled' ? '' : ' (' + fmt.statusText(g).toLowerCase() + ')'}. Game preview, season series and players to watch.`;
+  const data = { title, description, d, g, ...gameSuspensions(g) };
   if (g.status === 'scheduled' || g.status === 'postponed' || g.status === 'cancelled') {
     const h2h = st.headToHead(g.season_id, g.home_team_id, g.away_team_id);
     const recH = teamRecord(g.season_id, g.home_team_id), recA = teamRecord(g.season_id, g.away_team_id);
@@ -389,19 +407,71 @@ router.get('/playoffs', (req, res) => {
   if (bracket) return res.render('public/playoffs', { title: 'Playoffs', bracket, describe: po.describe });
   // playoff games entered by hand (no bracket): grouped by their series name
   const rounds = st.playoffSeries(sid);
-  let champion = null;
-  if (rounds.length) {
-    const last = rounds[rounds.length - 1];
-    if (last.series.length === 1) {
-      const sr = last.series[0];
-      const need = sr.label.match(/final/i) ? 4 : 3;
-      for (const t of [sr.teamA, sr.teamB]) if (sr.wins[t.id] >= need) champion = t;
-    }
-    return res.render('public/playoffs', { title: 'Playoffs', rounds, champion });
-  }
+  if (rounds.length) return res.render('public/playoffs', { title: 'Playoffs', rounds, champion: handChampion(rounds) });
   // not started: the playoff picture from today's standings
   const plan = po.plan(sid);
   res.render('public/playoffs', { title: 'Playoffs', plan, first: plan.totalRounds ? po.firstRound(plan) : [], describe: po.describe });
+});
+
+// The champion of playoff games entered by hand: the winner of a lone last series.
+function handChampion(rounds) {
+  const last = rounds[rounds.length - 1];
+  if (!last || last.series.length !== 1) return null;
+  const sr = last.series[0];
+  const need = sr.label.match(/final/i) ? 4 : 3;
+  return [sr.teamA, sr.teamB].find(t => sr.wins[t.id] >= need) || null;
+}
+function championOf(seasonId) {
+  const b = require('../lib/playoffs').bracket(seasonId);
+  if (b) return b.champion || null;
+  const rounds = st.playoffSeries(seasonId);
+  return rounds.length ? handChampion(rounds) : null;
+}
+
+// ---------- season archive: every season, with plain links (search engines follow them) ----------
+router.get('/seasons', (req, res) => {
+  const list = res.locals.seasons.map(x => ({
+    ...x,
+    games: get("SELECT COUNT(*) AS n FROM games WHERE season_id = ? AND status = 'final'", x.id).n,
+    champion: championOf(x.id),
+    leader: (st.standings(x.id).rows[0] || null),
+  }));
+  res.render('public/seasons', { title: 'Season Archive', description: `Every ${getSettings().league_name} season: champions, standings, schedules, statistics and playoffs.`, list });
+});
+
+// ---------- for search engines and phones ----------
+const xmlEsc = v => String(v).replace(/[<>&'"]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', "'": '&apos;', '"': '&quot;' }[c]));
+router.get('/robots.txt', (req, res) => {
+  res.type('text/plain').send(['User-agent: *', 'Disallow: /admin', 'Disallow: /login', 'Disallow: /api/', 'Disallow: /embed/', 'Disallow: /*?fragment=', '', `Sitemap: ${res.locals.origin}/sitemap.xml`, ''].join('\n'));
+});
+router.get('/sitemap.xml', (req, res) => {
+  const base = res.locals.origin, sid = res.locals.currentSeasonId || 0;
+  const urls = [];
+  const add = (loc, lastmod) => urls.push(`<url><loc>${xmlEsc(base + loc)}</loc>${lastmod ? `<lastmod>${lastmod}</lastmod>` : ''}</url>`);
+  for (const p of ['/', '/scores', '/schedule', '/standings', '/stats', '/teams', '/playoffs', '/news', '/transactions', '/suspensions', '/draft', '/lists', '/seasons', '/about']) add(p);
+  for (const t of st.teamsMap().rows.filter(x => x.active)) add(`/teams/${t.slug}`);
+  for (const x of all("SELECT DISTINCT player_id FROM roster WHERE season_id = ? AND status NOT IN ('released', 'traded')", sid)) add(`/players/${x.player_id}`);
+  for (const g of all("SELECT id FROM games WHERE season_id = ? AND auto_cancelled = 0 AND status != 'cancelled' ORDER BY date, time, id", sid)) add(`/games/${g.id}`);
+  for (const n of all('SELECT slug, published_at FROM news WHERE published = 1 AND published_at <= ? ORDER BY published_at DESC LIMIT 2000', liveNow())) add(`/news/${n.slug}`, n.published_at.slice(0, 10));
+  for (const x of res.locals.seasons.filter(y => y.id !== sid)) for (const p of ['/standings', '/schedule', '/stats', '/playoffs']) add(`${p}?season=${x.id}`);
+  res.type('application/xml').set('Cache-Control', 'public, max-age=3600')
+    .send(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join('\n')}\n</urlset>\n`);
+});
+// "Add to home screen" on a phone: the league's name, colours and logo
+router.get('/manifest.webmanifest', (req, res) => {
+  const s = getSettings();
+  const icons = [];
+  const logo = s.logo_url || '';
+  if (/\.svg(\?|$)/i.test(logo) || !logo) icons.push({ src: logo || '/logo/league.svg', sizes: 'any', type: 'image/svg+xml' });
+  else if (logo.startsWith('/uploads/')) {
+    const size = require('../lib/imagesize').ofFile(require('path').join(require('../db').UPLOAD_DIR, logo.slice('/uploads/'.length).split('?')[0]));
+    const type = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif' }[(logo.match(/\.(\w+)(\?|$)/) || [])[1]] || undefined;
+    if (size) icons.push({ src: logo, sizes: `${size.w}x${size.h}`, type });
+  }
+  res.type('application/manifest+json').set('Cache-Control', 'public, max-age=3600').send(JSON.stringify({
+    name: s.league_name, short_name: s.league_short || s.league_name, start_url: '/', display: 'minimal-ui',
+    theme_color: fmt.safeColor(s.primary_color), background_color: '#f2f4f8', icons,
+  }));
 });
 
 // ---------- news ----------
@@ -422,26 +492,36 @@ function storyFor(req, slug) {
   const canEdit = u && (u.role === 'admin' || (u.role === 'team' && u.team_id && u.team_id === n.team_id));
   return canEdit ? { ...n, preview: n.published ? `Scheduled: this story appears on the site ${fmt.fmtDate(n.published_at.slice(0, 10), 'medium')} at ${fmt.fmtTime(n.published_at.slice(11, 16))}.` : 'Draft: only people who can edit this story see it.' } : null;
 }
+// a story's link preview: its summary (or opening lines), and its photo
+function storyMeta(n) {
+  return { description: n.summary || require('../lib/markdown').plain(n.body, 180), ogType: 'article', ogImage: n.image_url || '' };
+}
+helpers.storyMeta = storyMeta;
 router.get('/news/:slug', (req, res, next) => {
   const n = storyFor(req, req.params.slug);
   if (!n) return next();
   const team = n.team_id ? st.teamsMap().map.get(n.team_id) : null;
   if (n.preview) res.set('Cache-Control', 'no-store');
-  res.render('public/article', { title: n.title, n, team, more: newsList({ limit: 5 }).filter(x => x.id !== n.id).slice(0, 4) });
+  res.render('public/article', { title: n.title, ...storyMeta(n), n, team, more: newsList({ limit: 5 }).filter(x => x.id !== n.id).slice(0, 4) });
 });
 
 // ---------- search ----------
 router.get('/search', (req, res) => {
   const q = String(req.query.q || '').trim().slice(0, 60);
   let players = [], teams = [], news = [];
-  if (q.length >= 2) {
-    const like = `%${q.replace(/[%_]/g, '')}%`;
+  // each word typed matches the start of a word, ignoring accents and capitals: "levesque" finds Lévesque
+  const ws = searchWords(q);
+  if (ws.join('').length >= 2) {
+    const likes = ws.map(w => `% ${w}%`);
+    const match = col => likes.map(() => `words(${col}) LIKE ?`).join(' AND ');
     const sid = res.locals.currentSeasonId;
-    players = all(`SELECT p.*, r.number, r.team_id FROM players p LEFT JOIN roster r ON r.player_id = p.id AND r.season_id = ?
-      WHERE (p.first_name || ' ' || p.last_name) LIKE ? OR p.last_name LIKE ? ORDER BY p.last_name, p.first_name LIMIT 40`, sid, like, like)
+    // a player traded this season has two roster rows: show them once, with the team they're on now
+    players = all(`SELECT p.*, r.number, r.team_id FROM players p
+      LEFT JOIN roster r ON r.id = (SELECT r2.id FROM roster r2 WHERE r2.player_id = p.id AND r2.season_id = ? ORDER BY r2.status IN ('traded', 'released'), r2.id DESC LIMIT 1)
+      WHERE ${match("p.first_name || ' ' || p.last_name")} ORDER BY p.last_name COLLATE NOCASE, p.first_name COLLATE NOCASE LIMIT 40`, sid, ...likes)
       .map(p => ({ ...p, team: p.team_id ? st.teamsMap().map.get(p.team_id) : null }));
-    teams = st.teamsMap().rows.filter(t => `${t.city} ${t.name} ${t.abbr}`.toLowerCase().includes(q.toLowerCase()));
-    news = all('SELECT * FROM news WHERE published = 1 AND published_at <= ? AND (title LIKE ? OR summary LIKE ?) ORDER BY published_at DESC LIMIT 10', liveNow(), like, like);
+    teams = st.teamsMap().rows.filter(t => { const hay = words(`${t.city} ${t.name} ${t.abbr}`); return ws.every(w => hay.includes(' ' + w)); });
+    news = all(`SELECT * FROM news WHERE published = 1 AND published_at <= ? AND ${match("title || ' ' || COALESCE(summary, '')")} ORDER BY published_at DESC LIMIT 10`, liveNow(), ...likes);
   }
   res.render('public/search', { title: 'Search', q, players, teams, news });
 });

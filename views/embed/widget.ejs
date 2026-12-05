@@ -34,7 +34,7 @@
     <%- include('../partials/leader-card', { cat: 'GAA', rows: leaders.gaa, val: r => fmt.num(r.gaa) }) %>
   </div>
 <% } else if (view === 'news') { %>
-  <div class="news-grid"><% for (const n of items) { %><%- include('../partials/news-card', { n }) %><% } %></div>
+  <div class="news-grid"><% for (const n of items) { %><%- include('../partials/news-card', { n, hl: 2 }) %><% } %></div>
 <% } %>
 <div class="embed-foot">Powered by <a href="<%= LG %>/"><%= s.league_name %></a></div>
 <script src="<%= asset('/static/js/site.js') %>" defer></script>
