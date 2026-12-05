@@ -90,7 +90,7 @@ const OFFICIALS = ['M. Leduc', 'J. Brennan', 'S. Ouimet', 'K. Patterson', 'D. La
 // ---------------------------------------------------------------------------
 function wipe() {
   db.exec('PRAGMA foreign_keys = OFF');
-  for (const t of ['playoff_series', 'playoff_teams', 'playoffs', 'penalty_reviews', 'suspension_moves', 'suspensions', 'trade_items', 'trade_teams', 'trades', 'draft_picks', 'draft_prospects', 'draft_order', 'drafts', 'list_entries', 'player_lists',
+  for (const t of ['home_dates', 'playoff_series', 'playoff_teams', 'playoffs', 'penalty_reviews', 'suspension_moves', 'suspensions', 'trade_items', 'trade_teams', 'trades', 'draft_picks', 'draft_prospects', 'draft_order', 'drafts', 'list_entries', 'player_lists',
     'goal_onice', 'game_player_stats', 'sessions', 'users', 'sponsors', 'news', 'game_lineups', 'game_shots', 'game_events', 'games', 'staff', 'roster', 'players', 'teams', 'divisions', 'seasons', 'settings']) {
     db.exec(`DELETE FROM ${t}`);
   }
@@ -515,6 +515,7 @@ function seedDemo() {
     out.games = prevGames.length + curGames.length;
   });
   require('./lib/penalties').backfill();   // link the seeded penalties to their lengths
+  seedHomeDates();
   return out;
 }
 
@@ -834,6 +835,24 @@ function seedNews(seasonId, teamIds, rosters, today, champId) {
 
 function isEmpty() {
   return !get('SELECT id FROM seasons LIMIT 1');
+}
+
+// The demo league's home dates: every team's home games this season are its booked ice, plus a few
+// spare dates for two teams, and matchups that match the demo schedule (everyone 4 times).
+function seedHomeDates() {
+  const cur = get('SELECT id FROM seasons WHERE is_current = 1');
+  if (!cur) return;
+  tx(() => {
+    run(`INSERT OR IGNORE INTO home_dates (season_id, team_id, date, time, venue)
+      SELECT season_id, home_team_id, date, time, venue FROM games WHERE season_id = ? AND game_type = 'regular' AND status != 'cancelled'`, cur.id);
+    const teams = all('SELECT id, arena FROM teams WHERE active = 1 ORDER BY id').slice(0, 2);
+    const last = get("SELECT MAX(date) AS d FROM games WHERE season_id = ? AND game_type = 'regular'", cur.id).d;
+    teams.forEach((t, i) => {
+      for (let k = 1; k <= 2 + i; k++) run('INSERT OR IGNORE INTO home_dates (season_id, team_id, date, time, venue, notes) VALUES (?, ?, ?, ?, ?, ?)',
+        cur.id, t.id, addDays(last, -7 * k - 3 + i), '19:00', t.arena, 'Spare ice');
+    });
+  });
+  require('./lib/homedates').saveMatchups({ mode: 'all', all: 4, div: 4, other: 2 });
 }
 
 module.exports = { seedDemo, seedBlank, isEmpty };

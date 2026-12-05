@@ -307,3 +307,14 @@ dialog.sk-dlg::backdrop { background: rgba(2, 6, 23, .7); }
 .po-champ img { width: 54px; height: 54px; object-fit: contain; }
 .po-champ b { font-size: 20px; }
 .po-champ .small { color: #92400e; font-weight: 700; }
+
+/* home dates */
+.hd-chip { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 700; white-space: nowrap; }
+.hd-chip.ok { background: #dcfce7; color: #166534; }
+.hd-chip.short { background: #fee2e2; color: #b91c1c; }
+.hd-chip.extra { background: #fef3c7; color: #92400e; }
+.hd-chip.none { background: #f1f5f9; color: #64748b; }
+.mx-grid th, .mx-grid td { text-align: center; padding: 5px 6px; font-size: 12.5px; white-space: nowrap; }
+.mx-grid td.self { background: #f1f5f9; }
+.mx-grid td.div { background: #eff6ff; }
+.mx-grid td.off { background: #fee2e2; color: #b91c1c; font-weight: 700; }

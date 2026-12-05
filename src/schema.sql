@@ -461,3 +461,19 @@ CREATE TABLE IF NOT EXISTS playoff_series (
   created_at    TEXT DEFAULT CURRENT_TIMESTAMP,
   UNIQUE (season_id, round, slot)
 );
+
+-- Each team's home dates for a season (the ice it has booked). The schedule generator picks an
+-- opponent for each one; an opponent set here is kept.
+CREATE TABLE IF NOT EXISTS home_dates (
+  id           INTEGER PRIMARY KEY,
+  season_id    INTEGER NOT NULL REFERENCES seasons(id) ON DELETE CASCADE,
+  team_id      INTEGER NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+  date         TEXT NOT NULL,
+  time         TEXT,
+  venue        TEXT,
+  opponent_id  INTEGER REFERENCES teams(id) ON DELETE SET NULL,
+  notes        TEXT,
+  created_at   TEXT DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE (season_id, team_id, date)
+);
+CREATE INDEX IF NOT EXISTS home_dates_season ON home_dates(season_id, date);

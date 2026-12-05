@@ -1,4 +1,5 @@
-<%- include('_head', { topActions: isAdmin ? '<a class="btn" href="/admin/schedule/generate' + (sseason ? '?season=' + sseason.id : '') + '">🗓 Generate schedule</a> <a class="btn btn-primary" href="#add">+ Add game</a>' : '' }) %>
+<% const _sq = sseason ? '?season=' + sseason.id : ''; %>
+<%- include('_head', { topActions: isAdmin ? '<a class="btn" href="/admin/schedule/home-dates' + _sq + '">🏠 Home dates</a> <a class="btn" href="/admin/schedule/generate' + _sq + '">🗓 Generate schedule</a> <a class="btn btn-primary" href="#add">+ Add game</a>' : u.role === 'team' ? '<a class="btn" href="/admin/schedule/home-dates' + _sq + '">🏠 Our home dates</a>' : '' }) %>
 <form method="get" class="page-tools" style="margin-bottom:14px;flex-wrap:wrap">
   <select class="select" name="season" data-autosubmit aria-label="Season"><% for (const x of seasons) { %><option value="<%= x.id %>" <%= sseason && x.id === sseason.id ? 'selected' : '' %>><%= x.name %></option><% } %></select>
   <select class="select" name="team" data-autosubmit aria-label="Team"><option value="">All teams</option><% for (const x of navTeams) { %><option value="<%= x.id %>" <%= teamId === x.id ? 'selected' : '' %>><%= x.city %> <%= x.name %></option><% } %></select>

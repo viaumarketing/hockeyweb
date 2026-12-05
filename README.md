@@ -11,7 +11,8 @@ HockeyWeb is a complete platform for running a hockey league:
 - **Player lists**: protected lists, affiliate lists and any other list the league creates, with players from the system or external players.
 - **League rules**: edit penalty types and lengths, the points system and standings tiebreakers, and the playoff format: who qualifies, how they're seeded, byes, re-seeding, rounds and series lengths. The playoffs are built and scheduled from the standings.
 - **Suspensions**: suspend players, coaches and team staff for a number of games, until a date or indefinitely. A suspended person is marked on their profile, the roster and every game sheet they miss.
-- **Admin panel**: manage seasons, divisions, teams, rosters (with CSV import), players, the schedule (with an automatic generator and CSV import), results, news, sponsors, users and branding.
+- **Schedule generator**: enter each team's home dates (the ice it has booked), set how many times teams meet (for example 2 home and 2 away against each division rival, 1 and 1 against the other division), and the generator picks an opponent for every home date. It can also build a schedule on league game nights.
+- **Admin panel**: manage seasons, divisions, teams, rosters (with CSV import), players, the schedule (with the generator and CSV import), results, news, sponsors, users and branding.
 - **Sharing**: embeddable widgets, a public JSON API and calendar (ICS) feeds.
 
 Everything is in one Node.js app with a single SQLite file. No external database or services are needed.
@@ -55,7 +56,7 @@ With an empty database, this creates a blank league with one admin account. If y
 1. **Settings & Branding**: league name, logo, colours, period lengths, time zone.
 2. **Seasons & Divisions**: create the season and your divisions (add conference names if you use them).
 3. **Teams & Rosters**: add teams (logo, colours, arena, social links, ticket info), then players by hand or by CSV.
-4. **Schedule & Results → Generate schedule**: pick game nights, dates, skip dates and how many times teams meet. Preview it, then create it. You can also import a CSV or add games one at a time.
+4. **Schedule & Results → Home dates**: enter the dates each team has its arena booked (or let team managers enter their own). Then **Generate schedule**: set how many times teams meet, preview, and create. See [Schedule](#schedule-home-dates-and-the-generator). You can also import a CSV of games or add games one at a time.
 5. **Standings & Tiebreakers**, **Penalty Types** and **Playoffs**: the points system (2-1-1 by default), tiebreakers, penalty lists and playoff format. The defaults suit most leagues (see [League rules](#league-rules)).
 6. **Users & Access**: invite scorekeepers and team managers.
 
@@ -104,6 +105,53 @@ Each team's website has a home page with the next game and a countdown, a live g
 | Own domain | `https://www.stallionshockey.ca` | Point the domain's DNS (CNAME) here, add it at your host, and enter it under the team's **Custom domain** |
 
 Team managers sign in to edit their own team's profile, website content, roster, news and sponsors.
+
+## Schedule: home dates and the generator
+
+### Matchups: how many times teams meet
+
+On **Schedule & Results → Generate schedule**, under **Matchups**, choose:
+
+- **By division**: games against each team in the same division, and games against each team in the other division(s). The default is **4 and 2**: each division rival twice at home and twice away, and each team in the other division once at home and once away.
+- **The same against everyone**: one number for every pair of teams.
+
+Games against a team are split evenly between home and away. With an odd number (3, for example), one team gets the extra home game, and the generator spreads those extras so every team's home and away totals stay balanced. The page shows how many games and home games that makes for each team. The setting is saved for next time.
+
+### Home dates
+
+**Schedule & Results → Home dates** lists every team with its home dates, the home games it needs under the matchups, and a status: **Ready**, **short** (it can't fit all its home games), **extra** (some dates will stay open), or **None**. Click **Edit dates** for a team to:
+
+- **Add a weekly home date**: every Friday at 7:30 PM from the first to the last date, except holidays.
+- **Add a list of dates**: one per line, with a time after the date if it isn't the usual one (`2026-10-10 7:30 PM`).
+- Edit the date, time, arena or notes in the table, or delete dates.
+- **Set an opponent** on a date when that game is already arranged (a rivalry night, a game moved by agreement). The generator keeps it and counts it. Leave it on **Generator picks** otherwise.
+
+The **On the schedule** column shows the game each date already has, including a red **Away at …** when the team plays away on its own home date.
+
+You can also import a CSV for all teams with the columns `team`, `date`, `time`, `venue` (or `arena`), `opponent` (optional) and `notes`, and download the same file. Teams are matched by abbreviation or name.
+
+**Dates to check** lists days when more teams have home ice than can play: with 12 teams, at most 6 games fit on one day, so a 7th home date that day stays open. Move one of those dates.
+
+**Team managers** see **Our home dates** on their schedule page and can add, edit, import and delete their own team's dates only. They can't run the generator.
+
+### Generating the schedule
+
+Under **Dates**, pick where the games go:
+
+- **Each team's home dates**: every game is played on one of the home team's dates. Nobody plays twice on the same day, each pair meets the number of times the matchups call for, home and away are balanced, and the generator spreads out rematches and avoids back-to-back days, three games in three days, and away games on a team's own home date.
+- **League game nights**: everyone plays on the nights you pick (for example Friday 7:30, Saturday 7:00, Sunday 2:00) between the first and last dates, skipping holidays.
+
+Uncheck any team that sits out, then click **Preview schedule**. Nothing is saved yet. The preview shows:
+
+- **Needs attention**: games that couldn't be placed and why (a team needs more home dates, or no date is left when both teams are free), crowded days, and pairs that already meet more often than the matchups call for.
+- **Balance check**: games, home and away for each team against what it needs, home dates left open, back-to-back games, and away games on a home date.
+- **Games between teams**: a grid with each team's home and away games against every other team. Cells that don't match the matchups are red.
+- **Home dates left open**: dates with no game, so the ice can be released.
+- The first 80 games.
+
+**Replace the games that haven't been played yet**: when ticked, the unplayed games of that type are deleted and the schedule is rebuilt. Played games stay. When not ticked, every game already on the schedule stays. In home-dates mode, games that stay count toward the matchups, so the generator only adds the games still missing (useful when the first half of the season is already set).
+
+**Create games** saves exactly the games in the preview. If you changed a setting after the preview, it shows a new preview instead, so check it and click Create again. The **random seed** gives the same schedule each time; change it for a different one.
 
 ## Player movement
 
@@ -262,7 +310,8 @@ src/schema.sql         database schema
 src/lib/stats.js       standings, skater/goalie/team stats, game summaries
 src/lib/games.js       game operations (events, clock, shots, finals) and live updates
 src/lib/live.js        Server-Sent Events hub
-src/lib/schedule.js    round-robin schedule generator
+src/lib/schedule.js    schedule generator (home dates and game nights)
+src/lib/homedates.js   teams' home dates and the matchups setting
 src/lib/lists.js       player lists (protected, affiliate, custom)
 src/lib/trades.js      trade proposals, approvals and execution
 src/lib/draft.js       draft order, picks, clock and board

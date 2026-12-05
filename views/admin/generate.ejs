@@ -1,60 +1,136 @@
-<%- include('_head', { topActions: '<a class="btn" href="/admin/schedule">← Back to schedule</a>' }) %>
-<% const has = (arr, v) => (arr || []).map(String).includes(String(v)); const dayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']; %>
-<div class="notice small" style="margin-bottom:16px">Builds a balanced round-robin: every team plays every other team the chosen number of times, home and away alternate, nobody plays twice in a day, and games are spread across your game nights. Preview first — nothing is saved until you click <b>Create games</b>.</div>
-<form method="post" action="/admin/schedule/generate?season=<%= gseason ? gseason.id : '' %>">
+<% const sq = gseason ? '?season=' + gseason.id : ''; %>
+<%- include('_head', { topActions: '<a class="btn" href="/admin/schedule/home-dates' + sq + '">🏠 Home dates</a> <a class="btn" href="/admin/schedule' + sq + '">← Back to schedule</a>' }) %>
+<% const has = (arr, v) => (arr || []).map(String).includes(String(v)); const dayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+   const needText = n => n.homeMin === n.homeMax ? String(n.homeMin) : n.homeMin + '–' + n.homeMax;
+   const fromDates = form.source !== 'nights'; %>
+<div class="notice small" style="margin-bottom:16px">Choose how many times teams meet and where the dates come from, then <b>Preview</b>. Nobody plays twice in a day, home and away games are balanced, and games against the same team are spread out. Nothing is saved until you click <b>Create games</b>.</div>
+<form method="post" action="/admin/schedule/generate?season=<%= gseason ? gseason.id : '' %>" id="gen">
   <div class="grid g-2" style="align-items:start">
-    <div class="card"><div class="card-h"><h2>Season &amp; dates</h2></div><div class="card-b">
-      <div class="form-grid">
-        <label class="field"><span>Season</span><input type="text" value="<%= gseason ? gseason.name : '' %>" disabled></label>
-        <label class="field"><span>Game type</span><select name="game_type"><option value="regular">Regular season</option><option value="exhibition" <%= form.game_type === 'exhibition' ? 'selected' : '' %>>Exhibition</option></select></label>
-        <label class="field"><span>First game date</span><input type="date" name="start_date" value="<%= form.start_date || '' %>" required></label>
-        <label class="field"><span>Last possible date</span><input type="date" name="end_date" value="<%= form.end_date || '' %>"></label>
-        <label class="field"><span>Times each pair meets</span><input type="number" name="meetings" value="<%= form.meetings || 4 %>" min="1" max="12"></label>
-        <label class="field"><span>Random seed</span><input type="number" name="seed" value="<%= form.seed || '' %>" placeholder="auto"><small>Same seed = same schedule. Change it to shuffle.</small></label>
-        <label class="field full"><span>Skip dates (holidays, tournaments)</span><textarea name="skip" rows="2" placeholder="2026-12-24, 2026-12-25, 2026-12-31"><%= form.skip || '' %></textarea></label>
+    <div class="card"><div class="card-h"><h2>Matchups</h2><span class="small muted">Games against each opponent</span></div><div class="card-b stack" style="gap:12px">
+      <label class="check"><input type="radio" name="m_mode" value="division" <%= form.m_mode !== 'all' ? 'checked' : '' %>> <b>By division</b></label>
+      <div class="form-grid" data-show-if="m_mode=division" style="margin-left:26px">
+        <label class="field"><span>Each team in the same division</span><input type="number" name="m_div" value="<%= form.m_div %>" min="0" max="12" data-split><small data-split-out></small></label>
+        <label class="field"><span>Each team in the other division(s)</span><input type="number" name="m_other" value="<%= form.m_other %>" min="0" max="12" data-split><small data-split-out></small></label>
+      </div>
+      <label class="check"><input type="radio" name="m_mode" value="all" <%= form.m_mode === 'all' ? 'checked' : '' %>> <b>The same against everyone</b></label>
+      <div class="form-grid" data-show-if="m_mode=all" style="margin-left:26px">
+        <label class="field"><span>Games against each team</span><input type="number" name="m_all" value="<%= form.m_all %>" min="1" max="12" data-split><small data-split-out></small></label>
+      </div>
+      <% const ex = homeSum[0]; if (ex) { %><p class="small muted" style="margin:0">With these matchups <%= ex.team.abbr %> plays <b><%= ex.need.games %> games</b>, <%= needText(ex.need) %> at home<%= homeSum.some(r => r.need.games !== ex.need.games) ? ' (teams in smaller divisions play fewer)' : '' %>. Preview to update.</p><% } %>
+    </div></div>
+
+    <div class="card"><div class="card-h"><h2>Dates</h2></div><div class="card-b stack" style="gap:12px">
+      <label class="check"><input type="radio" name="source" value="home_dates" <%= fromDates ? 'checked' : '' %>> <b>Each team's home dates</b> <span class="small muted">— the generator picks an opponent for every home date</span></label>
+      <div data-show-if="source=home_dates" style="margin-left:26px">
+        <% const totalDates = homeSum.reduce((n, r) => n + r.dates, 0), shortTeams = homeSum.filter(r => r.status === 'short' || r.status === 'none'); %>
+        <p class="small" style="margin:0 0 8px"><b><%= totalDates %></b> home dates entered for <%= homeSum.filter(r => r.dates).length %> of <%= homeSum.length %> teams.
+          <% if (shortTeams.length) { %><span style="color:var(--accent)"><%= shortTeams.map(r => r.team.abbr).join(', ') %> <%= shortTeams.length === 1 ? "doesn't" : "don't" %> have enough.</span><% } %>
+          <a href="/admin/schedule/home-dates<%= sq %>">Manage home dates →</a></p>
+        <div class="tbl-wrap" style="max-height:260px;overflow:auto"><table class="tbl admin-tbl compact">
+          <thead><tr><th class="l">Team</th><th>Home dates</th><th>Needed</th><th></th></tr></thead>
+          <tbody><% for (const r of homeSum) { %><tr><td class="l"><span class="team-cell"><img src="<%= teamLogo(r.team) %>" alt=""><%= r.team.abbr %></span></td><td class="b"><%= r.dates %></td><td><%= needText(r.need) %></td>
+            <td class="l"><% if (r.status === 'ok') { %><span class="hd-chip ok">Ready</span><% } else if (r.status === 'none') { %><span class="hd-chip none">None</span><% } else if (r.status === 'short') { %><span class="hd-chip short"><%= r.short %> short</span><% } else { %><span class="hd-chip extra"><%= r.extra %> extra</span><% } %></td></tr><% } %></tbody>
+        </table></div>
+      </div>
+      <label class="check"><input type="radio" name="source" value="nights" <%= fromDates ? '' : 'checked' %>> <b>League game nights</b> <span class="small muted">— everyone plays on the nights you pick</span></label>
+      <div data-show-if="source=nights" style="margin-left:26px">
+        <div class="form-grid">
+          <label class="field"><span>First game date</span><input type="date" name="start_date" value="<%= form.start_date || '' %>" required></label>
+          <label class="field"><span>Last possible date</span><input type="date" name="end_date" value="<%= form.end_date || '' %>"></label>
+          <label class="field full"><span>Skip dates (holidays, tournaments)</span><textarea name="skip" rows="2" placeholder="2026-12-24, 2026-12-25, 2026-12-31"><%= form.skip || '' %></textarea></label>
+        </div>
+        <% for (const d of [5, 6, 0, 1, 2, 3, 4]) { %>
+          <div style="display:grid;grid-template-columns:150px 1fr;gap:10px;align-items:center;margin-bottom:8px">
+            <label class="check"><input type="checkbox" name="days" value="<%= d %>" <%= has(form.days, d) ? 'checked' : '' %>> <%= dayNames[d] %></label>
+            <input class="input" type="time" name="t<%= d %>" value="<%= form['t' + d] || '19:30' %>" style="max-width:150px" aria-label="<%= dayNames[d] %> start time">
+          </div>
+        <% } %>
       </div>
     </div></div>
-    <div class="card"><div class="card-h"><h2>Game nights</h2></div><div class="card-b">
-      <% for (const d of [5, 6, 0, 1, 2, 3, 4]) { %>
-        <div style="display:grid;grid-template-columns:150px 1fr;gap:10px;align-items:center;margin-bottom:8px">
-          <label class="check"><input type="checkbox" name="days" value="<%= d %>" <%= has(form.days, d) ? 'checked' : '' %>> <%= dayNames[d] %></label>
-          <input class="input" type="time" name="t<%= d %>" value="<%= form['t' + d] || '19:30' %>" style="max-width:150px" aria-label="<%= dayNames[d] %> start time">
-        </div>
-      <% } %>
-    </div></div>
   </div>
+
   <div class="card" style="margin-top:18px"><div class="card-h"><h2>Teams</h2><span class="small muted">Uncheck teams that sit out</span></div><div class="card-b" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px">
     <% for (const x of navTeams) { %><label class="check"><input type="checkbox" name="teams" value="<%= x.id %>" <%= has(form.teams, x.id) ? 'checked' : '' %>> <img src="<%= teamLogo(x) %>" alt="" width="22" height="22"> <%= x.city %> <%= x.name %></label><% } %>
   </div></div>
+
+  <div class="card" style="margin-top:18px"><div class="card-b form-grid">
+    <label class="field"><span>Season</span><input type="text" value="<%= gseason ? gseason.name : '' %>" disabled></label>
+    <label class="field"><span>Game type</span><select name="game_type"><option value="regular">Regular season</option><option value="exhibition" <%= form.game_type === 'exhibition' ? 'selected' : '' %>>Exhibition</option></select></label>
+    <label class="field"><span>Random seed</span><input type="number" name="seed" value="<%= form.seed || (preview && preview.seed) || '' %>" placeholder="auto"><small>Same seed = same schedule. Change it to shuffle.</small></label>
+    <label class="check full"><input type="checkbox" name="replace" value="1" <%= form.replace ? 'checked' : '' %>> Replace the <%= form.game_type === 'exhibition' ? 'exhibition' : 'regular-season' %> games that haven't been played yet <span class="small muted">(otherwise games already on the schedule stay<%= fromDates ? ' and count toward the matchups' : '' %>)</span></label>
+  </div></div>
+
   <div class="form-actions" style="margin-top:16px">
     <button class="btn btn-dark" name="preview" value="1">Preview schedule</button>
     <% if (preview && !preview.error && preview.games.length) { %>
-      <label class="check"><input type="checkbox" name="replace" value="1"> Replace existing unplayed <%= form.game_type === 'exhibition' ? 'exhibition' : 'regular-season' %> games</label>
-      <button class="btn btn-primary" name="commit" value="1" data-confirm="Create <%= preview.games.length %> games in <%= gseason ? gseason.name : 'this season' %>?">✓ Create <%= preview.games.length %> games</button>
+      <input type="hidden" name="sig" value="<%= preview.sig %>"><input type="hidden" name="plan" value="<%= preview.plan %>">
+      <button class="btn btn-primary" name="commit" value="1" data-confirm="Create <%= preview.games.length %> games in <%= gseason ? gseason.name : 'this season' %><%= form.replace ? ', replacing the unplayed games' : '' %>?">✓ Create <%= preview.games.length %> games</button>
     <% } %>
   </div>
 </form>
 
-<% if (preview) { %>
-  <% if (preview.error) { %><div class="alert alert-err" style="margin-top:16px">⚠ <%= preview.error %></div><% } else { %>
+<% if (preview) { const p = preview; %>
+  <% if (p.error) { %><div class="alert alert-err" style="margin-top:16px">⚠ <%= p.error %></div><% } else { %>
   <div class="stat-tiles" style="margin-top:18px">
-    <div class="tile"><b><%= preview.games.length %></b><span>Games</span></div>
-    <div class="tile"><b><%= preview.rounds %></b><span>Rounds</span></div>
-    <div class="tile"><b><%= preview.datesAvailable %></b><span>Game dates available</span></div>
-    <div class="tile <%= preview.unscheduled ? 'live' : '' %>"><b><%= preview.unscheduled %></b><span>Couldn't fit</span></div>
+    <div class="tile"><b><%= p.games.length %></b><span>New games</span></div>
+    <% if (fromDates) { %>
+      <div class="tile"><b><%= p.kept %></b><span>Already on the schedule</span></div>
+      <div class="tile <%= p.unplacedCount ? 'live' : '' %>"><b><%= p.unplacedCount %></b><span>Couldn't place</span></div>
+      <div class="tile"><b><%= p.unused.length %></b><span>Home dates left open</span></div>
+    <% } else { %>
+      <div class="tile"><b><%= p.rounds %></b><span>Rounds</span></div>
+      <div class="tile"><b><%= p.datesAvailable %></b><span>Game dates available</span></div>
+      <div class="tile <%= p.unscheduled ? 'live' : '' %>"><b><%= p.unscheduled %></b><span>Couldn't fit</span></div>
+    <% } %>
   </div>
-  <% if (preview.unscheduled) { %><div class="alert alert-err">⚠ <%= preview.unscheduled %> games didn't fit before the end date. Add game nights, move the end date, or reduce meetings.</div><% } %>
-  <% const per = new Map(); for (const g of preview.games) { for (const [tid, k] of [[g.home_team_id, 'h'], [g.away_team_id, 'a']]) { const r = per.get(tid) || { h: 0, a: 0 }; r[k]++; per.set(tid, r); } } %>
-  <div class="grid g-2" style="align-items:start">
-    <div class="card"><div class="card-h"><h3>Preview</h3><span class="small muted">First 60 games</span></div><div class="tbl-wrap"><table class="tbl admin-tbl">
-      <thead><tr><th>Date</th><th>Time</th><th>Visitor</th><th>Home</th></tr></thead>
-      <tbody><% for (const g of preview.games.slice(0, 60)) { %><tr><td class="nowrap"><%= fmt.fmtDate(g.date, 'short') %></td><td class="small"><%= fmt.fmtTime(g.time) %></td><td><%= g.away ? g.away.abbr : '' %></td><td><%= g.home ? g.home.abbr : '' %></td></tr><% } %></tbody>
-    </table></div></div>
-    <div class="card"><div class="card-h"><h3>Balance check</h3></div><div class="tbl-wrap"><table class="tbl admin-tbl">
-      <thead><tr><th>Team</th><th>Home</th><th>Away</th><th>Total</th></tr></thead>
-      <tbody><% for (const x of navTeams) { const r = per.get(x.id); if (!r) continue; %><tr><td><span class="team-cell"><img src="<%= teamLogo(x) %>" alt=""><%= x.abbr %></span></td><td><%= r.h %></td><td><%= r.a %></td><td class="b"><%= r.h + r.a %></td></tr><% } %></tbody>
-    </table></div></div>
+  <% if (!fromDates && p.unscheduled) { %><div class="alert alert-err">⚠ <%= p.unscheduled %> games didn't fit before the end date. Add game nights, move the end date, or reduce the matchups.</div><% } %>
+  <% if (fromDates && !p.unplacedCount && !p.warnings.length) { %><div class="alert alert-ok">✓ Every game fits on the teams' home dates.</div><% } %>
+  <% if ((p.unplacedCount || (p.warnings || []).length)) { %>
+  <div class="card" style="margin-bottom:18px">
+    <div class="card-h"><h3>Needs attention</h3><span class="small muted"><%= fromDates ? 'Add or move home dates, then preview again' : 'Change the dates, then preview again' %></span></div>
+    <% if ((p.unplaced || []).length) { %>
+    <div class="tbl-wrap"><table class="tbl admin-tbl">
+      <thead><tr><th class="l">Home</th><th class="l">Visitor</th><th>Games</th><th class="l">Why</th></tr></thead>
+      <tbody><% for (const u of p.unplaced) { %><tr><td class="l"><%= u.home.abbr %><%= u.either ? ' or ' + u.away.abbr : '' %></td><td class="l"><%= u.either ? '' : u.away.abbr %></td><td><%= u.count %></td><td class="l small"><%= u.reason %></td></tr><% } %></tbody>
+    </table></div>
+    <% } %>
+    <% if (p.warnings.length) { const nice = w => w.replace(/\d{4}-\d{2}-\d{2}/g, d => fmt.fmtDate(d, 'medium')); %><ul class="small" style="margin:10px 16px 14px;padding-left:18px"><% for (const w of p.warnings.slice(0, 12)) { %><li><%= nice(w) %></li><% } %><% if (p.warnings.length > 12) { %><li class="muted">and <%= p.warnings.length - 12 %> more like these</li><% } %></ul><% } %>
   </div>
   <% } %>
+
+  <div class="card" style="margin-bottom:18px"><div class="card-h"><h3>Balance check</h3><span class="small muted"><%= fromDates ? 'Including games already on the schedule' : 'The new games' %></span></div><div class="tbl-wrap"><table class="tbl admin-tbl">
+    <thead><tr><th class="l">Team</th><th>Games</th><th>Home</th><th>Away</th><% if (fromDates) { %><th title="Home dates entered">Home dates</th><th title="Home dates with no game">Left open</th><th title="Games on back-to-back days">Back-to-back</th><th title="Away games on a day the team has its own home date">Away on a home date</th><% } %></tr></thead>
+    <tbody><% for (const r of p.balance) { const ok = r.games === r.need.games; %><tr>
+      <td class="l"><span class="team-cell"><img src="<%= teamLogo(r.team) %>" alt=""><%= r.team.abbr %></span></td>
+      <td class="b" style="<%= ok ? '' : 'color:var(--accent)' %>"><%= r.games %><span class="muted small"> / <%= r.need.games %></span></td>
+      <td><%= r.home %></td><td><%= r.away %></td>
+      <% if (fromDates) { const x = r.x || {}; %><td><%= x.homeDates || 0 %></td><td><%= x.unusedDates || '—' %></td><td><%= x.backToBack || '—' %></td><td><%= x.awayOnHomeDate || '—' %></td><% } %>
+    </tr><% } %></tbody>
+  </table></div></div>
+
+  <div class="card" style="margin-bottom:18px"><div class="card-h"><h3>Games between teams</h3><span class="small muted">Home games of the row team against the column team, then away</span></div><div class="tbl-wrap"><table class="tbl admin-tbl compact mx-grid">
+    <thead><tr><th></th><% for (const c of p.teams) { %><th title="<%= c.city %> <%= c.name %>"><%= c.abbr %></th><% } %></tr></thead>
+    <tbody><% for (const r of p.teams) { %><tr><th class="l"><%= r.abbr %></th><% for (const c of p.teams) { if (c.id === r.id) { %><td class="self"></td><% continue; } const h = p.grid.get(r.id + ':' + c.id) || 0, a = p.grid.get(c.id + ':' + r.id) || 0, want = matchups.mode === 'all' ? matchups.all : (r.division_id != null && r.division_id === c.division_id ? matchups.div : matchups.other); %><td class="<%= h + a === want ? (r.division_id != null && r.division_id === c.division_id && matchups.mode !== 'all' ? 'div' : '') : 'off' %>"><%= h %>-<%= a %></td><% } %></tr><% } %></tbody>
+  </table></div></div>
+
+  <% if (fromDates && p.unused.length) { const byTeam = new Map(); for (const u of p.unused) byTeam.set(u.team_id, [...(byTeam.get(u.team_id) || []), u]); %>
+  <div class="card" style="margin-bottom:18px"><div class="card-h"><h3>Home dates left open</h3><span class="small muted">No game needed: the ice can be released</span></div><div class="card-b small stack" style="gap:6px">
+    <% for (const [tid, us] of byTeam) { %><div><b><%= us[0].team ? us[0].team.abbr : '' %></b>: <%= us.map(u => fmt.fmtDate(u.date, 'short')).join(', ') %></div><% } %>
+  </div></div>
+  <% } %>
+
+  <div class="card"><div class="card-h"><h3>Preview</h3><span class="small muted"><%= p.games.length > 80 ? 'First 80 of ' + p.games.length + ' games' : p.games.length + ' games' %></span></div><div class="tbl-wrap"><table class="tbl admin-tbl">
+    <thead><tr><th>Date</th><th>Time</th><th>Visitor</th><th>Home</th><th class="l">Arena</th></tr></thead>
+    <tbody><% for (const g of p.games.slice(0, 80)) { %><tr><td class="nowrap"><%= fmt.fmtDate(g.date, 'short') %></td><td class="small"><%= fmt.fmtTime(g.time) %></td><td><%= g.away ? g.away.abbr : '' %></td><td><%= g.home ? g.home.abbr : '' %><%= g.fixed ? ' 📌' : '' %></td><td class="l small muted"><%= g.venue || (g.home && g.home.arena) || '' %></td></tr><% } %></tbody>
+  </table></div></div>
+  <% } %>
 <% } %>
+<script>
+// "4" -> "2 home and 2 away"
+document.querySelectorAll('[data-split]').forEach(function (i) {
+  var out = i.parentNode.querySelector('[data-split-out]');
+  function upd() { var n = Math.max(0, Math.round(Number(i.value) || 0)); out.textContent = !n ? 'No games' : n % 2 ? Math.floor(n / 2) + ' or ' + Math.ceil(n / 2) + ' at home, balanced over the season' : (n / 2) + ' home and ' + (n / 2) + ' away'; }
+  i.addEventListener('input', upd); upd();
+});
+</script>
 <%- include('_foot') %>

@@ -72,6 +72,7 @@ router.use(require('./admin-drafts'));
 router.use(require('./admin-discipline'));
 router.use(require('./admin-rules'));
 router.use(require('./admin-playoffs'));
+router.use(require('./admin-homedates'));
 
 // ---------------------------------------------------------------------------
 // Dashboard
@@ -431,33 +432,122 @@ router.post('/games', adminOnly, (req, res) => {
   } catch (e) { back(res, `/admin/schedule?season=${season.id}`, e.message, true); }
 });
 
+// Schedule generator: from each team's home dates, or league game nights.
+function generatorForm(season) {
+  const hd = require('../lib/homedates');
+  const m = hd.getMatchups();
+  const hasDates = season && get('SELECT 1 FROM home_dates WHERE season_id = ? LIMIT 1', season.id);
+  return {
+    source: hasDates ? 'home_dates' : 'nights', m_mode: m.mode, m_div: m.div, m_other: m.other, m_all: m.all,
+    start_date: season && season.start_date, end_date: season && season.end_date, days: ['5', '6', '0'], t5: '19:30', t6: '19:00', t0: '14:00',
+    teams: st.teamsMap().rows.filter(t => t.active).map(t => String(t.id)),
+  };
+}
+function renderGenerator(res, season, form, preview) {
+  const hd = require('../lib/homedates');
+  const sel = new Set((form.teams || []).map(Number));
+  const matchups = schedule.normalizeMatchups({ mode: form.m_mode, div: form.m_div, other: form.m_other, all: form.m_all });
+  res.render('admin/generate', {
+    title: 'Schedule Generator', gseason: season, form, preview, matchups, splitText: schedule.splitText,
+    homeSum: season ? hd.summary(season.id, matchups).filter(r => sel.has(r.team.id)) : [],
+  });
+}
 router.get('/schedule/generate', adminOnly, (req, res) => {
   const season = seasonParam(req);
-  res.render('admin/generate', { title: 'Schedule Generator', gseason: season, preview: null, form: { start_date: season && season.start_date, end_date: season && season.end_date, meetings: 4, days: ['5', '6', '0'], t5: '19:30', t6: '19:00', t0: '14:00', teams: st.teamsMap().rows.filter(t => t.active).map(t => String(t.id)) } });
+  renderGenerator(res, season, generatorForm(season), null);
 });
 router.post('/schedule/generate', adminOnly, (req, res) => {
+  const hd = require('../lib/homedates');
   const season = seasonParam(req);
+  if (!season) return back(res, '/admin/schedule', 'Create a season first', true);
   const b = req.body;
   const arr = v => (Array.isArray(v) ? v : v == null ? [] : [v]);
-  const form = { ...b, days: arr(b.days), teams: arr(b.teams) };
-  const times = {};
-  for (let d = 0; d < 7; d++) if (b[`t${d}`]) times[d] = str(b[`t${d}`]);
-  const result = schedule.generate({
-    teamIds: form.teams.map(Number), startDate: str(b.start_date), endDate: nul(b.end_date), days: form.days.map(Number),
-    times, meetings: Number(b.meetings) || 1, skip: str(b.skip).split(/[\s,]+/), seed: Number(b.seed) || Date.now() % 100000,
-  });
-  const teams = st.teamsMap().map;
-  if (b.commit && !result.error) {
-    const n = tx(() => {
-      if (b.replace) run("DELETE FROM games WHERE season_id = ? AND status = 'scheduled' AND game_type = ? AND id NOT IN (SELECT DISTINCT game_id FROM game_events)", season.id, b.game_type === 'exhibition' ? 'exhibition' : 'regular');
-      for (const g of result.games) {
-        insert('games', { ...g, season_id: season.id, game_type: b.game_type === 'exhibition' ? 'exhibition' : 'regular', venue: (teams.get(g.home_team_id) || {}).arena || null });
-      }
-      return result.games.length;
-    });
-    return back(res, `/admin/schedule?season=${season.id}`, `${n} games created`);
+  const form = { ...b, days: arr(b.days), teams: arr(b.teams), source: b.source === 'nights' ? 'nights' : 'home_dates' };
+  // fields of the other date source aren't sent while hidden: keep their defaults for switching over
+  const def = generatorForm(season);
+  for (const k of ['start_date', 'end_date', 't0', 't1', 't2', 't3', 't4', 't5', 't6']) if (form[k] == null || form[k] === '') form[k] = def[k] || '';
+  if (form.source !== 'nights' && !form.days.length) form.days = def.days;
+  const matchups = hd.saveMatchups({ mode: b.m_mode, div: b.m_div, other: b.m_other, all: b.m_all });
+  Object.assign(form, { m_mode: matchups.mode, m_div: matchups.div, m_other: matchups.other, m_all: matchups.all });
+  const gameType = b.game_type === 'exhibition' ? 'exhibition' : 'regular';
+  const teamsById = st.teamsMap().map;
+  const teams = form.teams.map(Number).map(id => teamsById.get(id)).filter(Boolean);
+  const seed = Number(b.seed) || 1 + Math.floor(Math.random() * 99999);
+  form.seed = String(seed);
+  const replace = !!b.replace;
+  // what the preview was made from: Create only saves the previewed games if none of it changed
+  const sig = crypto.createHash('sha1').update(JSON.stringify([season.id, form.source, matchups, teams.map(t => t.id).sort((x, y) => x - y), gameType, replace, seed,
+    form.source === 'nights' ? [b.start_date, b.end_date, b.skip, form.days.slice().sort(), [0, 1, 2, 3, 4, 5, 6].map(d => b[`t${d}`])] : []])).digest('hex').slice(0, 16);
+  if (b.commit) {
+    let plan = null;
+    try { plan = b.sig === sig ? JSON.parse(b.plan || 'null') : null; } catch { plan = null; }
+    const ids = new Set(teams.map(t => t.id));
+    const ok = Array.isArray(plan) && plan.length && plan.every(g => Array.isArray(g) && /^\d{4}-\d{2}-\d{2}$/.test(g[0]) && (g[1] == null || /^\d{2}:\d{2}$/.test(g[1]))
+      && ids.has(g[2]) && ids.has(g[3]) && g[2] !== g[3] && (g[4] == null || (typeof g[4] === 'string' && g[4].length <= 120)));
+    if (ok) {
+      const n = tx(() => {
+        if (replace) run("DELETE FROM games WHERE season_id = ? AND status = 'scheduled' AND game_type = ? AND id NOT IN (SELECT DISTINCT game_id FROM game_events)", season.id, gameType);
+        for (const [date, time, home, away, venue] of plan) {
+          insert('games', { season_id: season.id, date, time: time || null, home_team_id: home, away_team_id: away, game_type: gameType, venue: venue || (teamsById.get(home) || {}).arena || null });
+        }
+        return plan.length;
+      });
+      return back(res, `/admin/schedule?season=${season.id}`, `${n} games created`);
+    }
+    res.locals.err = 'The settings changed after the preview. Check this new preview, then click Create games.';
   }
-  res.render('admin/generate', { title: 'Schedule Generator', gseason: season, form, preview: { ...result, seed: Number(b.seed) || 0, games: result.games.map(g => ({ ...g, home: teams.get(g.home_team_id), away: teams.get(g.away_team_id) })) } });
+  // games that stay: everything when adding, only played games (or games with events) when replacing
+  const keepSql = `SELECT id, date, home_team_id, away_team_id, game_type FROM games WHERE season_id = ? AND status != 'cancelled'
+    ${replace ? "AND NOT (status = 'scheduled' AND game_type = ? AND id NOT IN (SELECT DISTINCT game_id FROM game_events))" : ''}`;
+  const kept = all(keepSql, ...(replace ? [season.id, gameType] : [season.id]));
+  let result;
+  if (form.source === 'home_dates') {
+    result = schedule.fromHomeDates({
+      teams, matchups, seed,
+      slots: hd.slotsFor(season.id, teams.map(t => t.id)),
+      existing: kept.filter(g => g.game_type === gameType),
+      blocked: kept.filter(g => g.game_type !== gameType),
+    });
+    if (!result.error && !result.games.length && !result.unplacedCount) {
+      result.error = hd.slotsFor(season.id, teams.map(t => t.id)).length ? 'Every game the matchups call for is already on the schedule.' : 'No home dates have been entered for these teams yet.';
+    }
+  } else {
+    const times = {};
+    for (let d = 0; d < 7; d++) if (b[`t${d}`]) times[d] = str(b[`t${d}`]);
+    result = schedule.generate({
+      teams, matchups, startDate: str(b.start_date), endDate: nul(b.end_date), days: form.days.map(Number),
+      times, skip: str(b.skip).split(/[\s,]+/), seed,
+    });
+    // game nights don't look at the games that stay: say so when a new game lands on a team's game day
+    const sel0 = new Set(teams.map(t => t.id));
+    const busy = new Set(), mine = kept.filter(g => sel0.has(g.home_team_id) || sel0.has(g.away_team_id));
+    for (const g of mine) busy.add(`${g.home_team_id}:${g.date}`).add(`${g.away_team_id}:${g.date}`);
+    const clash = (result.games || []).filter(g => busy.has(`${g.home_team_id}:${g.date}`) || busy.has(`${g.away_team_id}:${g.date}`));
+    result.warnings = [];
+    if (clash.length) {
+      const last = mine.reduce((d, g) => (g.date > d ? g.date : d), '');
+      result.warnings.push(`${clash.length} new game${clash.length === 1 ? ' falls' : 's fall'} on a day when one of the teams already has a game on the schedule (the first on ${clash[0].date}). `
+        + `Set the first game date after ${last}${replace ? ', the last game that stays' : ", or tick Replace to drop the games that haven't been played"}.`);
+    }
+  }
+  // per team: games, home and away, against the matchups (counting games that stay on the schedule)
+  const needs = schedule.teamNeeds(teams, matchups);
+  const sel = new Set(teams.map(t => t.id));
+  const all2 = [...result.games, ...(form.source === 'home_dates' ? kept.filter(g => g.game_type === gameType && sel.has(g.home_team_id) && sel.has(g.away_team_id)) : [])];
+  const grid = new Map();   // "home:away" -> games
+  for (const g of all2) grid.set(`${g.home_team_id}:${g.away_team_id}`, (grid.get(`${g.home_team_id}:${g.away_team_id}`) || 0) + 1);
+  const extra = new Map((result.perTeam || []).map(p => [p.team_id, p]));
+  const balance = teams.map(t => {
+    let home = 0, away = 0;
+    for (const g of all2) { if (g.home_team_id === t.id) home++; else if (g.away_team_id === t.id) away++; }
+    return { team: t, home, away, games: home + away, need: needs.get(t.id), x: extra.get(t.id) || null };
+  });
+  const decorate = g => ({ ...g, home: teamsById.get(g.home_team_id), away: teamsById.get(g.away_team_id) });
+  renderGenerator(res, season, form, {
+    ...result, seed, games: result.games.map(decorate), unplaced: (result.unplaced || []).map(decorate),
+    unused: (result.unused || []).map(u => ({ ...u, team: teamsById.get(u.team_id) })), balance, grid, teams, kept: form.source === 'home_dates' ? result.existing : 0,
+    sig, plan: JSON.stringify(result.games.map(g => [g.date, g.time || null, g.home_team_id, g.away_team_id, g.venue || null])),
+  });
 });
 
 router.post('/schedule/import', adminOnly, csvUpload.single('file'), (req, res) => {

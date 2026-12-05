@@ -1,0 +1,145 @@
+<% const sq = hseason ? '?season=' + hseason.id : ''; %>
+<%- include('_head', { topActions: (isAdmin ? '<a class="btn" href="/admin/schedule/generate' + sq + '">🗓 Schedule generator</a> ' : '') + '<a class="btn" href="/admin/schedule' + sq + '">← Schedule</a>' }) %>
+<% if (!hseason) { %>
+  <div class="card"><div class="empty">Create a season first under Seasons &amp; Divisions.</div></div>
+<% } else { %>
+<% const teamName = t => t.city + ' ' + t.name;
+   const dayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+   const needText = n => n.homeMin === n.homeMax ? String(n.homeMin) : n.homeMin + '–' + n.homeMax;
+   const statusChip = r => r.status === 'ok' ? '<span class="hd-chip ok">Ready</span>' : r.status === 'none' ? '<span class="hd-chip none">No dates yet</span>' : r.status === 'short' ? `<span class="hd-chip short">${r.short} short</span>` : `<span class="hd-chip extra">${r.extra} extra</span>`;
+   const mText = matchups.mode === 'all' ? `every team ${matchups.all} time${matchups.all === 1 ? '' : 's'} (${splitText(matchups.all)})` : `each division rival ${matchups.div} time${matchups.div === 1 ? '' : 's'} (${splitText(matchups.div)}) and each team in the other division${matchups.other === 1 ? '' : 's'} ${matchups.other} time${matchups.other === 1 ? '' : 's'} (${splitText(matchups.other)})`; %>
+
+<form method="get" class="page-tools" style="margin-bottom:14px;flex-wrap:wrap">
+  <select class="select" name="season" data-autosubmit aria-label="Season"><% for (const x of seasons) { %><option value="<%= x.id %>" <%= x.id === hseason.id ? 'selected' : '' %>><%= x.name %></option><% } %></select>
+  <% if (isAdmin) { %><select class="select" name="team" data-autosubmit aria-label="Team"><option value="">All teams</option><% for (const x of navTeams) { %><option value="<%= x.id %>" <%= team && team.id === x.id ? 'selected' : '' %>><%= teamName(x) %></option><% } %></select><% } %>
+</form>
+
+<p class="muted" style="margin-top:0;max-width:900px">Enter the dates each team has ice booked at home. The <b>schedule generator</b> then picks an opponent for every home date, so each team plays <%= mText %>. Set an opponent on a date only if that game is already arranged.</p>
+
+<% if (!team) { %>
+  <%# ---------------- league office: every team ---------------- %>
+  <div class="card" style="margin-bottom:18px">
+    <div class="card-h"><h2>Home dates by team</h2><span class="small muted"><%= sum.reduce((n, r) => n + r.dates, 0) %> home dates entered</span></div>
+    <div class="tbl-wrap"><table class="tbl admin-tbl">
+      <thead><tr><th class="l">Team</th><th>Home dates</th><th title="Home games each team plays with the current matchups">Home games needed</th><th>Opponent set</th><th>On the schedule</th><th class="l">First</th><th class="l">Last</th><th class="l">Status</th><th></th></tr></thead>
+      <tbody><% for (const r of sum) { %>
+        <tr>
+          <td class="l"><span class="team-cell"><img src="<%= teamLogo(r.team) %>" alt=""><%= teamName(r.team) %></span></td>
+          <td class="b"><%= r.dates %></td>
+          <td><%= needText(r.need) %></td>
+          <td><%= r.fixed || '—' %></td>
+          <td><%= r.scheduled || '—' %></td>
+          <td class="l small nowrap"><%= r.first ? fmt.fmtDate(r.first, 'short') : '—' %></td>
+          <td class="l small nowrap"><%= r.last ? fmt.fmtDate(r.last, 'short') : '—' %></td>
+          <td class="l"><%- statusChip(r) %></td>
+          <td style="text-align:right"><a class="btn btn-sm btn-dark" href="/admin/schedule/home-dates?season=<%= hseason.id %>&team=<%= r.team.id %>"><%= r.dates ? 'Edit dates' : 'Add dates' %></a></td>
+        </tr>
+      <% } %></tbody>
+    </table></div>
+    <div class="card-b small muted" style="border-top:1px solid var(--line-2)">A team with more home dates than it needs keeps the extra dates open; the generator lists them so the ice can be released. A team that is short can't fit all its home games.</div>
+  </div>
+
+  <% if (crowded.length) { %>
+  <div class="card" style="margin-bottom:18px">
+    <div class="card-h"><h2>Dates to check</h2><span class="small muted">More teams at home than can play that day</span></div>
+    <div class="tbl-wrap"><table class="tbl admin-tbl">
+      <thead><tr><th class="l">Date</th><th>Home dates</th><th>Games possible</th><th class="l">Teams at home</th></tr></thead>
+      <tbody><% for (const c of crowded) { %><tr><td class="l nowrap"><%= fmt.fmtDate(c.date, 'medium') %></td><td class="b"><%= c.teams.length %></td><td><%= c.most %></td><td class="l small"><%= c.teams.map(t => t.abbr).join(', ') %></td></tr><% } %></tbody>
+    </table></div>
+    <div class="card-b small muted" style="border-top:1px solid var(--line-2)">Every game needs a home team and a visitor, so with <%= sum.length %> teams at most <%= Math.floor(sum.length / 2) %> games can be played on one day. Move some of these home dates, or some will stay open.</div>
+  </div>
+  <% } %>
+
+  <div class="grid g-2" style="align-items:start">
+    <div class="card"><div class="card-h"><h2>Import from a spreadsheet</h2></div><div class="card-b">
+      <form method="post" action="/admin/schedule/home-dates/import?season=<%= hseason.id %>" enctype="multipart/form-data" class="stack" style="gap:10px">
+        <p class="small muted" style="margin:0">A CSV file with the columns <code>team</code>, <code>date</code>, <code>time</code>, <code>venue</code>, <code>opponent</code> (optional) and <code>notes</code>. Teams by abbreviation or name; dates as 2026-10-03; times as 19:30 or 7:30 PM. Dates already entered are updated.</p>
+        <input type="file" name="file" accept=".csv,text/csv">
+        <textarea class="input" name="csv" rows="4" placeholder="team,date,time,venue,opponent&#10;PHL,2026-10-03,7:30 PM,,&#10;PHL,2026-10-10,19:30,,NFH"></textarea>
+        <div><button class="btn btn-primary">Import home dates</button></div>
+      </form>
+    </div></div>
+    <div class="card"><div class="card-h"><h2>Export</h2></div><div class="card-b">
+      <p class="small muted" style="margin-top:0">Every team's home dates in the same format, with the game scheduled on each one.</p>
+      <a class="btn" href="/admin/schedule/home-dates.csv?season=<%= hseason.id %>">⬇ Download CSV</a>
+      <p class="small muted">Team managers can enter their own team's home dates: they find this page under <b>Schedule &amp; Results → Home dates</b>.</p>
+    </div></div>
+  </div>
+
+<% } else { %>
+  <%# ---------------- one team ---------------- %>
+  <div class="stat-tiles" style="margin-bottom:16px">
+    <div class="tile"><b><%= mine ? mine.dates : rows.length %></b><span>Home dates</span></div>
+    <div class="tile"><b><%= mine ? needText(mine.need) : '—' %></b><span>Home games needed</span></div>
+    <div class="tile"><b><%= mine ? mine.need.games : '—' %></b><span>Games in the season</span></div>
+    <div class="tile <%= mine && mine.status === 'short' ? 'live' : '' %>"><b><%= mine ? (mine.status === 'short' ? mine.short + ' short' : mine.status === 'extra' ? mine.extra + ' extra' : mine.status === 'ok' ? 'Ready' : '—') : '—' %></b><span>Status</span></div>
+  </div>
+
+  <div class="grid g-2" style="align-items:start;margin-bottom:18px">
+    <div class="card"><div class="card-h"><h2>Add a weekly home date</h2></div><div class="card-b">
+      <form method="post" action="/admin/schedule/home-dates/add?season=<%= hseason.id %>&team=<%= team.id %>" class="form-grid">
+        <input type="hidden" name="how" value="weekly">
+        <label class="field"><span>Every</span><select name="weekday"><% for (const d of [5, 6, 0, 1, 2, 3, 4]) { %><option value="<%= d %>"><%= dayNames[d] %></option><% } %></select></label>
+        <label class="field"><span>Time</span><input type="time" name="time" value="19:30"></label>
+        <label class="field"><span>From</span><input type="date" name="from" value="<%= hseason.start_date || '' %>" required></label>
+        <label class="field"><span>To</span><input type="date" name="to" value="<%= hseason.end_date || '' %>" required></label>
+        <label class="field full"><span>Except</span><input type="text" name="skip" placeholder="2026-12-25, 2027-01-01"><small>Dates the team doesn't have the ice.</small></label>
+        <label class="field full"><span>Arena</span><input type="text" name="venue" placeholder="<%= team.arena || 'Home arena' %>"><small>Leave empty for the team's home arena.</small></label>
+        <div class="full"><button class="btn btn-primary">Add dates</button></div>
+      </form>
+    </div></div>
+    <div class="card"><div class="card-h"><h2>Add a list of dates</h2></div><div class="card-b">
+      <form method="post" action="/admin/schedule/home-dates/add?season=<%= hseason.id %>&team=<%= team.id %>" class="form-grid">
+        <input type="hidden" name="how" value="list">
+        <label class="field full"><span>Dates</span><textarea name="dates" rows="5" placeholder="2026-10-03&#10;2026-10-10 7:30 PM&#10;2026-10-18 14:00"></textarea><small>One per line. Add a time after the date if it isn't the usual one.</small></label>
+        <label class="field"><span>Usual time</span><input type="time" name="time" value="19:30"></label>
+        <label class="field"><span>Arena</span><input type="text" name="venue" placeholder="<%= team.arena || 'Home arena' %>"></label>
+        <div class="full"><button class="btn btn-primary">Add dates</button></div>
+      </form>
+    </div></div>
+  </div>
+
+  <div class="card">
+    <div class="card-h"><h2><%= team.abbr %> home dates</h2><span class="small muted"><%= rows.length %> in <%= hseason.name %></span></div>
+    <% if (!rows.length) { %>
+      <div class="empty">No home dates yet. Add them above<%= isAdmin ? ', or import a spreadsheet for every team from the All teams page' : '' %>.</div>
+    <% } else { %>
+    <form method="post" action="/admin/schedule/home-dates/save?season=<%= hseason.id %>&team=<%= team.id %>">
+      <div class="tbl-wrap"><table class="tbl admin-tbl edit-tbl">
+        <thead><tr><th class="l">Date</th><th class="l">Day</th><th>Time</th><th class="l">Arena</th><th class="l" title="Leave as 'Generator picks' unless the game is already arranged">Opponent</th><th class="l">Notes</th><th class="l">On the schedule</th><th></th></tr></thead>
+        <tbody><% for (const r of rows) { const n = 'd_' + r.id + '_'; %>
+          <tr>
+            <td class="l"><input class="input" type="date" name="<%= n %>date" value="<%= r.date %>" required style="min-width:150px" aria-label="Date"></td>
+            <td class="l small muted nowrap"><%= dayNames[fmt.dayOfWeek(r.date)].slice(0, 3) %></td>
+            <td><input class="input" type="time" name="<%= n %>time" value="<%= r.time || '' %>" style="min-width:120px" aria-label="Time"></td>
+            <td class="l"><input class="input" name="<%= n %>venue" value="<%= r.venue || '' %>" placeholder="<%= team.arena || '' %>" maxlength="120" aria-label="Arena"></td>
+            <td class="l"><select name="<%= n %>opp" aria-label="Opponent"><option value="">Generator picks</option><% for (const x of navTeams) { if (x.id === team.id) continue; %><option value="<%= x.id %>" <%= r.opponent_id === x.id ? 'selected' : '' %>><%= x.abbr %> · <%= x.name %></option><% } %></select></td>
+            <td class="l"><input class="input" name="<%= n %>notes" value="<%= r.notes || '' %>" maxlength="200" style="min-width:120px" aria-label="Notes"></td>
+            <td class="l small nowrap"><% if (!r.game) { %><span class="muted">Open</span><% } else if (r.game.home) { %><a href="/admin/games/<%= r.game.id %>">vs <%= r.game.opp ? r.game.opp.abbr : '' %></a><% } else { %><span class="hd-chip short" title="This team plays away on its own home date">Away at <%= r.game.opp ? r.game.opp.abbr : '' %></span><% } %></td>
+            <td style="text-align:right"><button class="btn btn-sm btn-danger" form="del-<%= r.id %>" data-confirm="Delete the home date on <%= fmt.fmtDate(r.date, 'medium') %>?">Delete</button></td>
+          </tr>
+        <% } %></tbody>
+      </table></div>
+      <div class="card-b" style="display:flex;gap:14px;align-items:center;flex-wrap:wrap;border-top:1px solid var(--line-2)">
+        <button class="btn btn-primary">Save changes</button>
+        <span class="small muted">Changing a date here doesn't move a game that's already on the schedule.</span>
+        <button class="btn btn-sm btn-danger" form="clear-all" style="margin-left:auto" data-confirm="Delete all <%= rows.length %> home dates for <%= team.abbr %>?">Delete all</button>
+      </div>
+    </form>
+    <% for (const r of rows) { %><form id="del-<%= r.id %>" method="post" action="/admin/schedule/home-dates/<%= r.id %>/delete?season=<%= hseason.id %>&team=<%= team.id %>" hidden></form><% } %>
+    <form id="clear-all" method="post" action="/admin/schedule/home-dates/clear?season=<%= hseason.id %>&team=<%= team.id %>" hidden></form>
+    <% } %>
+  </div>
+
+  <% if (!isAdmin) { %>
+  <div class="card" style="margin-top:18px"><div class="card-h"><h2>Import from a spreadsheet</h2></div><div class="card-b">
+    <form method="post" action="/admin/schedule/home-dates/import?season=<%= hseason.id %>" enctype="multipart/form-data" class="stack" style="gap:10px">
+      <p class="small muted" style="margin:0">A CSV file with the columns <code>date</code>, <code>time</code>, <code>venue</code>, <code>opponent</code> (optional) and <code>notes</code>.</p>
+      <input type="file" name="file" accept=".csv,text/csv">
+      <div><button class="btn btn-primary">Import</button> <a class="btn" href="/admin/schedule/home-dates.csv?season=<%= hseason.id %>">⬇ Download CSV</a></div>
+    </form>
+  </div></div>
+  <% } %>
+<% } %>
+<% } %>
+<%- include('_foot') %>
