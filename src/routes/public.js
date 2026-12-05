@@ -10,6 +10,7 @@ const csv = require('../lib/csv');
 const { getSettings } = require('../lib/settings');
 const video = require('../lib/video');
 const passes = require('../lib/passes');
+const clinch = require('../lib/clinch');
 
 const router = express.Router();
 
@@ -175,7 +176,8 @@ router.get('/standings', (req, res) => {
   const po = require('../lib/playoffs');
   const fmtP = po.getFormat();
   const cut = po.cutFor(view === 'conference' && !sd.hasConferences ? 'division' : view, sd.hasConferences, fmtP);
-  res.render('public/standings', { title: 'Standings', sd, groups, view, cut, playoffRule: po.describe(fmtP) });
+  const marks = clinch.marks(sid);
+  res.render('public/standings', { title: 'Standings', sd, groups, view, cut, playoffRule: po.describe(fmtP), marks, clinchKey: clinch.legend(marks) });
 });
 
 // ---------- stats ----------
@@ -256,7 +258,10 @@ function teamPageData(team, seasonId, today) {
   };
   const staff = suspensions.decorateStaff(all('SELECT * FROM staff WHERE team_id = ? ORDER BY sort_order, id', team.id), { publicOnly: true });
   const ts = st.teamStats(seasonId).find(r => r.team.id === team.id) || null;
-  return { rec, games, next, liveGame, recent, roster, skaters, goalies, pstat, gstat, leaders, staff, ts };
+  // clinched a playoff spot or first place (an elimination isn't shown on the team's own page)
+  const cm = clinch.marks(seasonId).get(team.id);
+  const clinched = cm && cm.mark !== 'e' ? { ...cm, what: cm.mark === 'x' ? 'Playoff spot' : cm.mark === 'z' ? `First in ${team.conference || 'the conference'}` : cm.title === clinch.FIRST || !rec || !rec.divName ? 'First place' : `First in ${rec.divName}` } : null;
+  return { rec, games, next, liveGame, recent, roster, skaters, goalies, pstat, gstat, leaders, staff, ts, clinched };
 }
 helpers.teamPageData = teamPageData;
 
@@ -464,7 +469,7 @@ router.get('/playoffs', (req, res) => {
   if (rounds.length) return res.render('public/playoffs', { title: 'Playoffs', rounds, champion: handChampion(rounds) });
   // not started: the playoff picture from today's standings
   const plan = po.plan(sid);
-  res.render('public/playoffs', { title: 'Playoffs', plan, first: plan.totalRounds ? po.firstRound(plan) : [], describe: po.describe });
+  res.render('public/playoffs', { title: 'Playoffs', plan, first: plan.totalRounds ? po.firstRound(plan) : [], describe: po.describe, marks: clinch.marks(sid) });
 });
 
 // The champion of playoff games entered by hand: the winner of a lone last series.

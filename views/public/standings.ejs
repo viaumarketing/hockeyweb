@@ -16,13 +16,14 @@
   <% for (const grp of groups) { %>
   <div class="card">
     <div class="card-h"><h2><%= grp.name %></h2></div>
-    <%- include('../partials/standings-table', { rows: grp.rows, sd, compact: false, cut: cut && grp.rows.length > cut ? cut : 0 }) %>
+    <%- include('../partials/standings-table', { rows: grp.rows, sd, compact: false, cut: cut && grp.rows.length > cut ? cut : 0, marks, legend: false }) %>
   </div>
   <% } %>
   <div class="card legend">
     <b>GP</b> Games played · <b>W</b> Wins (<%= s.points_win %> pts) · <b>L</b> Regulation losses · <b>OTL</b> Overtime losses (<%= s.points_otl %> pt) · <b>SOL</b> Shootout losses (<%= s.points_sol %> pt) · <b>PTS</b> Points · <b>P%</b> Points percentage · <b>RW</b> Regulation wins · <b>GF/GA</b> Goals for/against · <b>L10</b> Record in last 10 (W-L-OTL-SOL) · <b>STRK</b> Current streak.
     <br>Ranked by <%= sd.tiebreakers.map(t => t.label.toLowerCase()).join(', then ') %>.<% if (sd.tiebreakers.some(t => t.h2h)) { %> Head-to-head counts only the games between the tied teams.<% } %>
     <%= playoffRule %>.<% if (cut) { %> The dashed line marks the playoff cut.<% } %> <a href="/playoffs">Playoff picture →</a>
+    <%- include('../partials/clinch-key', { key: clinchKey }) %>
   </div>
 </div></main>
 <%- include('../partials/foot') %>

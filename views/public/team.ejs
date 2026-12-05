@@ -10,6 +10,7 @@
         <div><b><%= rec ? rec.pts : 0 %></b>Points</div>
         <% if (rec && rec.divRank) { %><div><b><%= rec.divRank %><%= ['th', 'st', 'nd', 'rd'][rec.divRank % 10 > 3 || [11, 12, 13].includes(rec.divRank % 100) ? 0 : rec.divRank % 10] %></b><%= rec.divName %></div><% } %>
         <% if (rec && rec.streak) { %><div><b><%= rec.streak %></b>Streak</div><% } %>
+        <% if (locals.clinched) { %><div class="hero-clinch" title="<%= clinched.title %>"><b>Clinched</b><%= clinched.what %></div><% } %>
       </div>
     </div>
     <div class="hero-actions">

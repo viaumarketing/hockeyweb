@@ -1,4 +1,6 @@
-<% const _compact = !!locals.compact; const _hl = locals.hlTeam || null; const _cut = locals.cut || 0; const _byPct = sd.primary === 'pct' && !_compact; %>
+<% const _compact = !!locals.compact; const _hl = locals.hlTeam || null; const _cut = locals.cut || 0; const _byPct = sd.primary === 'pct' && !_compact;
+   // clinched and eliminated (clinch.js): given, or the season's
+   const _mk = locals.marks !== undefined ? locals.marks : locals.clinchMarks ? locals.clinchMarks(sd.seasonId) : null; const _key = new Map(); %>
 <div class="tbl-wrap">
 <table class="tbl<%= _compact ? ' compact' : '' %>" data-sortable>
   <thead><tr>
@@ -11,7 +13,7 @@
   <% rows.forEach((r, i) => { %>
     <tr class="<%= _hl && _hl === r.team.id ? 'hl' : '' %><%= _cut && i === _cut - 1 && i < rows.length - 1 ? ' cut' : '' %>"<%- _hl && _hl === r.team.id ? ' style="background:#fffbeb"' : '' %>>
       <td class="rank"><%= i + 1 %></td>
-      <td class="l sticky"><a class="team-cell" href="<%= LG %>/teams/<%= r.team.slug %>"><img src="<%= teamLogo(r.team) %>" alt="" loading="lazy"><span class="full"><%= _compact ? r.team.city : r.team.city + ' ' + r.team.name %></span><span class="abbr"><%= r.team.abbr %></span></a></td>
+      <td class="l sticky"><a class="team-cell" href="<%= LG %>/teams/<%= r.team.slug %>"><img src="<%= teamLogo(r.team) %>" alt="" loading="lazy"><span class="full"><%= _compact ? r.team.city : r.team.city + ' ' + r.team.name %></span><span class="abbr"><%= r.team.abbr %></span><% const _m = _mk && _mk.get(r.team.id); if (_m) { _key.set(_m.mark, _m.title); %><%- include('clinch-mark', { m: _m }) %><% } %></a></td>
       <td><%= r.gp %></td><td><%= r.w %></td><td><%= r.l %></td><td><%= r.otl %></td>
       <% if (!_compact) { %><td><%= r.sol %></td><% if (sd.hasTies) { %><td><%= r.t %></td><% } %><% } %>
       <td class="b<%= _byPct ? '' : ' sorted' %>"><%= r.pts %></td>
@@ -26,3 +28,4 @@
   </tbody>
 </table>
 </div>
+<% if (locals.legend !== false) { %><%- include('clinch-key', { key: ['z', 'y', 'x', 'e'].filter(k => _key.has(k)).map(k => [k, _key.get(k)]) }) %><% } %>

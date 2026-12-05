@@ -9,7 +9,7 @@ HockeyWeb is a complete platform for running a hockey league:
 - **Live draft**: teams sign in to a draft room and make their pick when they're on the clock. Fans follow the board live on the website.
 - **Trades**: teams propose trades; every team involved accepts, then the league approves. Players, draft picks and list rights move automatically.
 - **Player lists**: protected lists, affiliate lists and any other list the league creates, with players from the system or external players.
-- **League rules**: edit penalty types and lengths, the points system and standings tiebreakers, and the playoff format: who qualifies, how they're seeded, byes, re-seeding, rounds and series lengths. The playoffs are built and scheduled from the standings.
+- **League rules**: edit penalty types and lengths, the points system and standings tiebreakers, and the playoff format: who qualifies, how they're seeded, byes, re-seeding, rounds and series lengths. The playoffs are built and scheduled from the standings, and the standings mark who has clinched a spot or first place and who is out.
 - **Suspensions**: suspend players, coaches and team staff for a number of games, until a date or indefinitely. A suspended person is marked on their profile, the roster and every game sheet they miss.
 - **Schedule generator**: enter each team's home dates (the ice it has booked), set how many times teams meet (for example 2 home and 2 away against each division rival, 1 and 1 against the other division), and the generator picks an opponent for every home date. It can also build a schedule on league game nights.
 - **Admin panel**: manage seasons, divisions, teams, rosters (edit the whole roster at once, or import a spreadsheet with a preview), players, the schedule (with the generator and CSV import), results, news (drafts, scheduled stories and previews), sponsors, users and branding. Nightly backups can be downloaded.
@@ -336,9 +336,30 @@ Penalty minutes, power-play opportunities, the console's penalty clock (who is s
 **Admin → Standings & Tiebreakers** sets:
 
 - **Points** for a win, an overtime loss, a shootout loss and a tie (any can be 0).
+- **Clinched and eliminated**: show the marks (on by default) and, while the season's schedule isn't all entered, how many games each team plays (see below).
 - **Ranking order**: up to 8 criteria, in order. Teams are ranked on the first. Teams still level move on to the next, and so on. If they're tied on everything, they're listed by name. The choices are points, points percentage, fewest games played, wins, regulation wins (RW), regulation + overtime wins (ROW), head-to-head points, head-to-head goal differential, goal differential, goals for, fewest goals against, fewest regulation losses and fewest penalty minutes.
 
 Head-to-head counts only the games between the teams that are still tied, whether that's two teams or more. Each division and conference is ranked on its own. The page previews the current standings and shows, for every team, which criterion put it ahead of the team below. The rules apply right away, including to past seasons, and drive the website standings, playoff seeds and the draft order. The public standings page explains the order in its legend.
+
+#### Clinched and eliminated
+
+The standings mark each team once its place is certain:
+
+| Mark | Meaning |
+|---|---|
+| **x** | Clinched a playoff spot |
+| **y** | Clinched first place in the division ("first place" in a league of one division) |
+| **z** | Clinched first place in the conference |
+| **e** | Eliminated from the playoffs |
+
+A team has clinched when it still makes the playoffs after losing every game it has left while every other team wins all of theirs. It's out when winning every game it has left isn't enough, even if every other team loses all of theirs. A team that could finish level with it counts against it, because who wins a tiebreaker isn't known until the games are played. So a mark is never taken back. It can come a game later than a full calculation would find it (two teams that play each other can't both win), but it's never early.
+
+- **Games left** are the regular-season games on the schedule that aren't final or cancelled. Postponed games count. If the schedule isn't all entered yet, enter the season's **games per team** on **Admin → Standings & Tiebreakers**, so no team is marked too early.
+- Marks follow the playoff format: who qualifies by division, conference, league or wild card. When every team makes the playoffs there are no x or e marks, only first places.
+- Before the season ends, the standings must be ranked first by something games left can be counted for: points, points percentage, wins, RW, ROW or fewest regulation losses. Ranked by goal differential first, for example, the marks wait for the end of the season.
+- Once the regular season is over, the final standings and their tiebreakers decide. Once the playoffs start, the teams in the bracket do, including a team the league put in.
+- The marks show on the standings (with a key in the legend), the home page, team websites, widgets, the playoff picture (where an eliminated team is no longer "chasing a spot") and the API (`clinch` on each team in `/api/v1/standings`). A team's own page says **Clinched** and what, never that it's out.
+- **Admin → Standings & Tiebreakers** can turn the marks off. Its preview shows each team's games left and mark either way.
 
 ### Playoffs
 
@@ -396,7 +417,7 @@ Team managers see their own team's suspensions under **Suspensions**; only the l
 ## Widgets, API and calendars
 
 - **Widgets** (`/embed/scoreboard`, `/embed/standings`, `/embed/schedule`, `/embed/leaders`, `/embed/news`): copy the iframe code from **Admin → Widgets & API** and paste it into any site (WordPress, Wix, Squarespace). Widgets update live.
-- **JSON API** (`/api/v1/...`): read-only and CORS-enabled. Covers league, teams, standings, schedule, scoreboard, games, stats, players, news, playoffs (format, seeds and bracket), drafts, transactions, public lists, suspensions and roster moves (`/api/v1/roster-moves?team=<slug>`). Games carry their `stream_url`. Live streams (Server-Sent Events) are at `/api/live?games=1,2` for games and `/api/live?draft=1` for a draft.
+- **JSON API** (`/api/v1/...`): read-only and CORS-enabled. Covers league, teams, standings (with each team's clinched or eliminated mark), schedule, scoreboard, games, stats, players, news, playoffs (format, seeds and bracket), drafts, transactions, public lists, suspensions and roster moves (`/api/v1/roster-moves?team=<slug>`). Games carry their `stream_url`. Live streams (Server-Sent Events) are at `/api/live?games=1,2` for games and `/api/live?draft=1` for a draft.
 - **Calendars**: `/schedule.ics` and `/teams/<slug>/schedule.ics` can be subscribed to in Google, Apple or Outlook calendars. Events use team names, the rink's address and the stream link. Times are written in UTC, so every calendar shows them in its own time zone. A game with no time yet is an all-day event. Calendars check for changes every 6 hours.
 - **CSV export**: on the schedule and stats pages.
 
@@ -462,12 +483,13 @@ npm run dev
 npm test
 ```
 
-`npm run dev` restarts the server when its code changes, and reads page templates fresh on every request (`npm start` keeps them in memory). `npm test` runs the stats engine, schedule generator, lists, trades, draft, routes, permissions, security, speed, fan account, video and video pass tests. The video tests talk to a stand-in for Cloudflare Stream on the same machine (`CLOUDFLARE_API_BASE` points the site at it), and the pass tests to a stand-in for Stripe (`STRIPE_API_BASE`).
+`npm run dev` restarts the server when its code changes, and reads page templates fresh on every request (`npm start` keeps them in memory). `npm test` runs the stats engine, clinched and eliminated, schedule generator, lists, trades, draft, routes, permissions, security, speed, fan account, video and video pass tests. The video tests talk to a stand-in for Cloudflare Stream on the same machine (`CLOUDFLARE_API_BASE` points the site at it), and the pass tests to a stand-in for Stripe (`STRIPE_API_BASE`).
 
 ```
 server.js              app setup, team-domain routing, error pages
 src/schema.sql         database schema
 src/lib/stats.js       standings, skater/goalie/team stats, game summaries
+src/lib/clinch.js      clinched and eliminated: who is sure of a playoff spot or first place, and who is out
 src/lib/games.js       game operations (events, clock, shots, finals) and live updates
 src/lib/live.js        Server-Sent Events hub
 src/lib/schedule.js    schedule generator (home dates and game nights)

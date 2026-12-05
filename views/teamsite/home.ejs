@@ -10,6 +10,7 @@
         <div><b><%= rec ? rec.pts : 0 %></b>Points</div>
         <% if (rec && rec.divRank) { %><div><b>#<%= rec.divRank %></b><%= rec.divName %></div><% } %>
         <% if (rec && rec.streak) { %><div><b><%= rec.streak %></b>Streak</div><% } %>
+        <% if (locals.clinched) { %><div class="hero-clinch" title="<%= clinched.title %>"><b>Clinched</b><%= clinched.what %></div><% } %>
       </div>
       <div style="display:flex;gap:10px;flex-wrap:wrap">
         <a class="btn btn-ghost" href="<%= base %>/schedule">Full schedule</a>

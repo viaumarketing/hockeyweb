@@ -394,7 +394,7 @@ function standings(seasonId) {
     const byDivision = groups(t => t.division_id || 0, t => t.division_name || 'League');
     const byConference = groups(t => t.conference || '', t => t.conference || 'League');
     return {
-      rows: ranked, byDivision, byConference, hasTies, h2h: H, tiebreakers: keys.map(k => TB.get(k)), primary: keys[0],
+      seasonId: Number(seasonId) || 0, rows: ranked, byDivision, byConference, hasTies, h2h: H, tiebreakers: keys.map(k => TB.get(k)), primary: keys[0],
       hasConferences: byConference.length > 1 && byConference.some(c => c.name !== 'League'),
     };
   }, resultsVersion(seasonId));

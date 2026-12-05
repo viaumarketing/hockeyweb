@@ -12,6 +12,7 @@ const { loadUser, sameOrigin, parseCookies, isStaff } = require('./src/lib/auth'
 const stats = require('./src/lib/stats');
 const video = require('./src/lib/video');
 const passes = require('./src/lib/passes');
+const clinch = require('./src/lib/clinch');
 const { get } = require('./src/db');
 const seed = require('./src/seed');
 
@@ -131,6 +132,8 @@ app.use((req, res, next) => {
     today: fmt.todayISO(s.timezone), path: req.path, query: req.query,
     navTeams: stats.teamsMap().rows.filter(t => t.active),
     L: '', LG: '', ticker: () => [], isStaffUser: isStaff(req.user), videoNav: video.enabled(),
+    clinchMarks: sid => clinch.marks(sid),   // clinched and eliminated, for the standings tables
+    clinchKey: sid => clinch.legend(clinch.marks(sid)),   // what the marks shown mean: [[letter, meaning]]
     title: '', msg: '', err: '',
   });
   // a message left by the last change (see back() in the admin routes), shown once

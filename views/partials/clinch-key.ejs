@@ -1,0 +1,2 @@
+<%# what the clinched and eliminated marks mean: key = [[letter, meaning]] %>
+<% if (key.length) { %><p class="clinch-key"><% for (const [k, t] of key) { %><span><span class="clinch clinch-<%= k %>" aria-hidden="true"><%= k %></span> <%= t %></span><% } %></p><% } %>

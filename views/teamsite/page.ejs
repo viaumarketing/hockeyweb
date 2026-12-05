@@ -31,8 +31,9 @@
   <% } else if (view === 'standings') { %>
     <div class="stack">
     <% for (const grp of sd.byDivision) { %>
-      <div class="card"><div class="card-h"><h2><%= grp.name %></h2></div><%- include('../partials/standings-table', { rows: grp.rows, sd, compact: false, hlTeam: T.id, cut: locals.cut && grp.rows.length > cut ? cut : 0 }) %></div>
+      <div class="card"><div class="card-h"><h2><%= grp.name %></h2></div><%- include('../partials/standings-table', { rows: grp.rows, sd, compact: false, hlTeam: T.id, cut: locals.cut && grp.rows.length > cut ? cut : 0, legend: false }) %></div>
     <% } %>
+    <%- include('../partials/clinch-key', { key: clinchKey(sd.seasonId) }) %>
     </div>
   <% } else if (view === 'news') { %>
     <div class="news-grid"><% for (const n of items) { %><%- include('../partials/news-card', { n, hl: 2 }) %><% } %></div>

@@ -15,6 +15,7 @@ const DEFAULTS = {
   points_tie: '1',
   tiebreakers: 'pts,gp,rw,row,w,diff,gf',   // standings order, see TIEBREAKERS in stats.js
   playoff_format: '',                       // JSON, see playoffs.js
+  clinch_marks: '1',                        // show x / y / z / e (clinched, eliminated) in the standings, see clinch.js
   schedule_matchups: '',                    // JSON, see schedule.js (normalizeMatchups)
   period_minutes: '20',
   ot_minutes: '5',

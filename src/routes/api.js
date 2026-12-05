@@ -105,8 +105,10 @@ v1.get('/teams/:slug', (req, res) => {
 v1.get('/standings', (req, res) => {
   const season = seasonOf(req);
   const sd = st.standings(season ? season.id : 0);
-  const row = r => ({ rank: r.rank, team: team(req, r.team), gp: r.gp, w: r.w, l: r.l, otl: r.otl, sol: r.sol, t: r.t, pts: r.pts, pct: Number(r.pct.toFixed(3)), rw: r.rw, row: r.row, gf: r.gf, ga: r.ga, diff: r.diff, home: r.homeRec, away: r.awayRec, l10: r.l10, streak: r.streak });
-  res.json({ season, tiebreakers: sd.tiebreakers.map(t => t.label), league: sd.rows.map(row), divisions: sd.byDivision.map(d => ({ name: d.name, teams: d.rows.map(row) })) });
+  // clinch: x (playoff spot), y (first in the division), z (first in the conference), e (eliminated)
+  const marks = require('../lib/clinch').marks(sd.seasonId);
+  const row = r => ({ rank: r.rank, team: team(req, r.team), gp: r.gp, w: r.w, l: r.l, otl: r.otl, sol: r.sol, t: r.t, pts: r.pts, pct: Number(r.pct.toFixed(3)), rw: r.rw, row: r.row, gf: r.gf, ga: r.ga, diff: r.diff, home: r.homeRec, away: r.awayRec, l10: r.l10, streak: r.streak, clinch: (marks.get(r.team.id) || {}).mark || null });
+  res.json({ season, tiebreakers: sd.tiebreakers.map(t => t.label), clinch_marks: Object.fromEntries(require('../lib/clinch').legend(marks)), league: sd.rows.map(row), divisions: sd.byDivision.map(d => ({ name: d.name, teams: d.rows.map(row) })) });
 });
 
 // The bracket once the playoffs have started; before that, the picture from today's standings.

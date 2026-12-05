@@ -98,20 +98,23 @@
       <% } %>
     </div>
     <div class="stack">
+      <% const _key = new Map(); %>
       <% for (const grp of plan.groups) { %>
       <div class="card">
         <div class="card-h"><h2><%= grp.name || 'Seeds' %></h2></div>
         <div class="tbl-wrap"><table class="tbl compact">
           <thead><tr><th>Seed</th><th class="l">Team</th><th class="l">In as</th><th>PTS</th></tr></thead>
-          <tbody><% for (const t of grp.teams) { %><tr><td class="b"><%= t.seed %></td><td class="l"><a class="pl-cell" href="/teams/<%= t.team.slug %>"><img src="<%= teamLogo(t.team) %>" alt=""><%= t.team.abbr %></a></td><td class="l small muted"><%= t.how %></td><td><%= t.row.pts %></td></tr><% } %></tbody>
+          <tbody><% for (const t of grp.teams) { const _m = marks.get(t.team.id); if (_m) _key.set(_m.mark, _m.title); %><tr><td class="b"><%= t.seed %></td><td class="l"><a class="pl-cell" href="/teams/<%= t.team.slug %>"><img src="<%= teamLogo(t.team) %>" alt=""><%= t.team.abbr %><% if (_m) { %><%- include('../partials/clinch-mark', { m: _m }) %><% } %></a></td><td class="l small muted"><%= t.how %></td><td><%= t.row.pts %></td></tr><% } %></tbody>
         </table></div>
       </div>
       <% } %>
-      <% if (plan.out.length) { %>
+      <%- include('../partials/clinch-key', { key: ['z', 'y', 'x'].filter(k => _key.has(k)).map(k => [k, _key.get(k)]) }) %>
+      <% const _chasing = plan.out.filter(o => !(marks.get(o.team.id) || {}).mark); %>
+      <% if (_chasing.length) { %>
       <div class="card">
         <div class="card-h"><h2>Chasing a spot</h2></div>
         <div class="tbl-wrap"><table class="tbl compact">
-          <tbody><% for (const o of plan.out.slice(0, 4)) { %><tr><td class="l"><a class="pl-cell" href="/teams/<%= o.team.slug %>"><img src="<%= teamLogo(o.team) %>" alt=""><%= teamName(o.team) %></a></td><td class="l small muted"><%= o.group ? o.group.name : '' %></td><td><%= o.row.pts %> pts</td></tr><% } %></tbody>
+          <tbody><% for (const o of _chasing.slice(0, 4)) { %><tr><td class="l"><a class="pl-cell" href="/teams/<%= o.team.slug %>"><img src="<%= teamLogo(o.team) %>" alt=""><%= teamName(o.team) %></a></td><td class="l small muted"><%= o.group ? o.group.name : '' %></td><td><%= o.row.pts %> pts</td></tr><% } %></tbody>
         </table></div>
       </div>
       <% } %>

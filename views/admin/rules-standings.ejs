@@ -30,6 +30,13 @@
       </div>
     </div>
   </div>
+  <div class="card" id="clinch" style="margin:-6px 0 22px">
+    <div class="card-h"><h2>Clinched and eliminated</h2></div>
+    <div class="card-b form-grid" style="grid-template-columns:1fr 1fr;align-items:start">
+      <label class="check top"><input type="checkbox" name="clinch_marks" value="1" <%= s.clinch_marks !== '0' ? 'checked' : '' %>> <span>Show who has clinched and who is out<br><span class="small muted" style="font-weight:400">In the standings: <b>x</b> a playoff spot, <b>y</b> first in the division, <b>z</b> first in the conference, <b>e</b> eliminated. A team is marked only once it's certain, from the games every team has left on the schedule<%= race && !race.exact ? ' (when teams are ranked by something games left can be counted for, like points or wins; otherwise once the season is over)' : '' %>.</span></span></label>
+      <% if (pseason) { %><label class="field"><span>Games per team in the <%= pseason.name %> regular season <span class="hint">(optional)</span></span><input type="number" name="games_per_team" min="1" max="999" value="<%= pseason.games_per_team || '' %>"><small>Leave empty when the whole regular season is on the schedule. If games are still to be added, enter how many each team plays, so no team is marked too early.</small></label><% } %>
+    </div>
+  </div>
   <div class="form-actions" style="margin:-6px 0 22px"><button class="btn btn-primary">Save standings rules</button></div>
 </form>
 
@@ -40,13 +47,13 @@
   <div class="card">
     <div class="card-h"><h3><%= g.name %></h3></div>
     <div class="tbl-wrap"><table class="tbl admin-tbl">
-      <thead><tr><th>#</th><th class="l">Team</th><th>GP</th><% for (const tb of tbs.filter(t => t.field && t.field !== 'gp')) { %><th title="<%= tb.label %>"><%= tb.col %></th><% } %><th class="l">Ahead of next on</th></tr></thead>
+      <thead><tr><th>#</th><th class="l">Team</th><th>GP</th><% if (race) { %><th title="Games left">Left</th><% } %><% for (const tb of tbs.filter(t => t.field && t.field !== 'gp')) { %><th title="<%= tb.label %>"><%= tb.col %></th><% } %><th class="l">Ahead of next on</th></tr></thead>
       <tbody>
       <% g.rows.forEach(({ r, ahead }, i) => { %>
         <tr>
           <td class="small muted"><%= i + 1 %></td>
-          <td class="l nowrap"><span class="team-cell"><img src="<%= teamLogo(r.team) %>" alt=""><%= r.team.abbr %></span></td>
-          <td><%= r.gp %></td>
+          <td class="l nowrap"><span class="team-cell"><img src="<%= teamLogo(r.team) %>" alt=""><%= r.team.abbr %><% const _m = race && race.marks.get(r.team.id); if (_m) { %><%- include('../partials/clinch-mark', { m: _m }) %><% } %></span></td>
+          <td><%= r.gp %></td><% if (race) { %><td class="muted"><%= race.left.get(r.team.id) || 0 %></td><% } %>
           <% for (const tb of tbs.filter(t => t.field && t.field !== 'gp')) { %><td class="<%= tb === tbs[0] ? 'b' : '' %>"><%= tb.field === 'pct' ? fmt.pct(r.pct) : tb.field === 'diff' && r.diff > 0 ? '+' + r.diff : r[tb.field] %></td><% } %>
           <td class="l small"><%= ahead %></td>
         </tr>

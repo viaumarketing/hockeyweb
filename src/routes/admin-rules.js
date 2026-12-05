@@ -6,6 +6,8 @@ const { requireRole } = require('../lib/auth');
 const { setSettings, currentSeason } = require('../lib/settings');
 const pen = require('../lib/penalties');
 const st = require('../lib/stats');
+const clinch = require('../lib/clinch');
+const { update } = require('../db');
 const { back, str, attempt } = require('./admin-util');
 
 const router = express.Router();
@@ -97,7 +99,9 @@ router.get('/rules/standings', adminOnly, (req, res) => {
       return { r, ahead };
     }),
   }));
-  res.render('admin/rules-standings', { title: 'Standings & Tiebreakers', keys, all: st.TIEBREAKERS, tbs, groups, pseason: season });
+  // clinched and eliminated, as they are now (shown here even while the public site hides them)
+  const race = season ? clinch.status(season.id) : null;
+  res.render('admin/rules-standings', { title: 'Standings & Tiebreakers', keys, all: st.TIEBREAKERS, tbs, groups, pseason: season, race });
 });
 
 router.post('/rules/standings', adminOnly, (req, res) => {
@@ -111,7 +115,10 @@ router.post('/rules/standings', adminOnly, (req, res) => {
     if (valid.has(k) && !keys.includes(k)) keys.push(k);
   }
   if (!keys.length) return back(res, url, 'Choose at least one way to rank the teams', true);
-  setSettings({ points_win: pts('points_win'), points_otl: pts('points_otl'), points_sol: pts('points_sol'), points_tie: pts('points_tie'), tiebreakers: keys.join(',') });
+  const season = currentSeason(), gpt = str(b.games_per_team);
+  if (gpt && !/^\d{1,3}$/.test(gpt)) return back(res, url, 'Games per team: a whole number, or leave it empty', true);
+  setSettings({ points_win: pts('points_win'), points_otl: pts('points_otl'), points_sol: pts('points_sol'), points_tie: pts('points_tie'), tiebreakers: keys.join(','), clinch_marks: b.clinch_marks ? '1' : '0' });
+  if (season && 'games_per_team' in b) update('seasons', season.id, { games_per_team: Number(gpt) > 0 ? Number(gpt) : null });
   back(res, url, 'Standings rules saved. Standings, playoff seeding and the draft order now use them.');
 });
 
