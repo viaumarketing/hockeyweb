@@ -20,6 +20,7 @@
       <li><a class="<%= _p === '/admin' ? 'on' : '' %>" href="/admin"><span class="ic">🏠</span>Dashboard</a></li>
       <li><a class="<%= _p.startsWith('/admin/schedule') || _p.startsWith('/admin/games') ? 'on' : '' %>" href="/admin/schedule"><span class="ic">📅</span>Schedule &amp; Results</a></li>
       <% if (isAdmin) { %>
+        <li><a class="<%= _p.startsWith('/admin/playoffs') ? 'on' : '' %>" href="/admin/playoffs"><span class="ic">🏆</span>Playoffs<% if (locals.playoffBadge) { %><span class="nav-badge" title="Ready for the next round">!</span><% } %></a></li>
         <li><a class="<%= _p.startsWith('/admin/teams') ? 'on' : '' %>" href="/admin/teams"><span class="ic">🛡</span>Teams &amp; Rosters</a></li>
       <% } else if (u.role === 'team' && myTeam) { %>
         <li><a class="<%= _p === '/admin/teams/' + myTeam.id ? 'on' : '' %>" href="/admin/teams/<%= myTeam.id %>"><span class="ic">🛡</span>Team Profile &amp; Website</a></li>
@@ -38,6 +39,8 @@
       <% if (isAdmin) { %>
         <li class="hd">League</li>
         <li><a class="<%= _p.startsWith('/admin/league') ? 'on' : '' %>" href="/admin/league"><span class="ic">🗂</span>Seasons &amp; Divisions</a></li>
+        <li><a class="<%= _p.startsWith('/admin/rules/standings') ? 'on' : '' %>" href="/admin/rules/standings"><span class="ic">📊</span>Standings &amp; Tiebreakers</a></li>
+        <li><a class="<%= _p.startsWith('/admin/rules/penalties') ? 'on' : '' %>" href="/admin/rules/penalties"><span class="ic">🟨</span>Penalty Types</a></li>
         <li><a class="<%= _p.startsWith('/admin/settings') ? 'on' : '' %>" href="/admin/settings"><span class="ic">⚙️</span>Settings &amp; Branding</a></li>
         <li><a class="<%= _p.startsWith('/admin/users') ? 'on' : '' %>" href="/admin/users"><span class="ic">🔑</span>Users &amp; Access</a></li>
       <% } %>

@@ -12,6 +12,15 @@ const db = new DatabaseSync(DB_PATH);
 db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
 db.exec(fs.readFileSync(path.join(__dirname, 'schema.sql'), 'utf8'));
 
+// Columns added after the first release: add them to databases created before.
+function addColumn(table, col, def) {
+  if (!db.prepare(`PRAGMA table_info(${table})`).all().some(c => c.name === col)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`);
+}
+addColumn('games', 'series_id', 'INTEGER REFERENCES playoff_series(id) ON DELETE SET NULL');
+addColumn('games', 'auto_cancelled', 'INTEGER NOT NULL DEFAULT 0');   // "if necessary" game not needed: series already decided
+addColumn('game_events', 'penalty_class_id', 'INTEGER REFERENCES penalty_classes(id) ON DELETE SET NULL');
+db.exec('CREATE INDEX IF NOT EXISTS games_series ON games(series_id)');
+
 // Data version: bumped on every write so computed stats can be cached safely.
 let version = 1;
 const getVersion = () => version;

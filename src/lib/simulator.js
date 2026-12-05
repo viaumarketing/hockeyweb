@@ -69,11 +69,20 @@ function scoreGoal(g, teamId, elapsed) {
 }
 
 const INFRACTIONS = ['Tripping', 'Hooking', 'Slashing', 'Interference', 'Holding', 'Roughing', 'High-Sticking', 'Cross-Checking', 'Boarding', 'Delay of Game'];
+// Mostly minors from the league's own infraction list; the length comes from the infraction.
+function simInfraction() {
+  const list = require('./penalties').types({ activeOnly: true }).filter(t => t.cls && t.cls.active);
+  const majors = list.filter(t => t.cls.minutes === 5);
+  const minors = list.filter(t => t.cls.power_play && t.cls.minutes <= 2);
+  if (majors.length && rand() < 0.07) return { infraction: pick(majors).name };
+  if (minors.length) return { infraction: pick(minors).name };
+  return { infraction: pick(INFRACTIONS), pim: rand() < 0.93 ? 2 : 5 };
+}
 function takePenalty(g, teamId, elapsed) {
   const sk = skaters(g, teamId);
   if (!sk.length) return;
   const p = pick(sk);
-  games.addEvent(g.id, { type: 'penalty', team_id: teamId, period: g.period, elapsed, player_id: p.id, infraction: pick(INFRACTIONS), pim: rand() < 0.93 ? 2 : 5 });
+  games.addEvent(g.id, { type: 'penalty', team_id: teamId, period: g.period, elapsed, player_id: p.id, ...simInfraction() });
   lastPenalty.set(g.id, { teamId, period: g.period, elapsed });
 }
 

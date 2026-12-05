@@ -12,6 +12,9 @@ const DEFAULTS = {
   points_win: '2',
   points_otl: '1',
   points_sol: '1',
+  points_tie: '1',
+  tiebreakers: 'pts,gp,rw,row,w,diff,gf',   // standings order, see TIEBREAKERS in stats.js
+  playoff_format: '',                       // JSON, see playoffs.js
   period_minutes: '20',
   ot_minutes: '5',
   playoff_ot_minutes: '20',
@@ -29,7 +32,8 @@ const DEFAULTS = {
   review_pim: '20',
 };
 
-const NUMERIC = ['points_win', 'points_otl', 'points_sol', 'period_minutes', 'ot_minutes', 'playoff_ot_minutes'];
+const NUMERIC = ['period_minutes', 'ot_minutes', 'playoff_ot_minutes'];
+const ZERO_OK = ['points_win', 'points_otl', 'points_sol', 'points_tie'];
 
 let cache = null;
 let cacheV = 0;
@@ -40,6 +44,7 @@ function getSettings() {
   const s = { ...DEFAULTS };
   for (const row of all('SELECT key, value FROM settings')) s[row.key] = row.value ?? '';
   for (const k of NUMERIC) s[k] = Number(s[k]) || Number(DEFAULTS[k]);
+  for (const k of ZERO_OK) s[k] = s[k] === '' || s[k] == null || Number.isNaN(Number(s[k])) ? Number(DEFAULTS[k]) : Math.max(0, Number(s[k]));   // 0 points is allowed
   s.ap_game_limit = Math.max(0, Math.floor(Number(s.ap_game_limit) || 0));
   s.review_pim = Math.max(0, Math.floor(Number(s.review_pim) || 0));
   cache = s;

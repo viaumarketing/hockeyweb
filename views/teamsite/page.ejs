@@ -31,7 +31,7 @@
   <% } else if (view === 'standings') { %>
     <div class="stack">
     <% for (const grp of sd.byDivision) { %>
-      <div class="card"><div class="card-h"><h2><%= grp.name %></h2></div><%- include('../partials/standings-table', { rows: grp.rows, sd, compact: false, hlTeam: T.id, cut: grp.rows.length > 4 ? 4 : 0 }) %></div>
+      <div class="card"><div class="card-h"><h2><%= grp.name %></h2></div><%- include('../partials/standings-table', { rows: grp.rows, sd, compact: false, hlTeam: T.id, cut: locals.cut && grp.rows.length > cut ? cut : 0 }) %></div>
     <% } %>
     </div>
   <% } else if (view === 'news') { %>

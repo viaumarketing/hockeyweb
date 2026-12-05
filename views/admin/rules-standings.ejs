@@ -1,0 +1,60 @@
+<%- include('_head', { topActions: '<a class="btn" href="/standings" target="_blank">Public standings ↗</a>' }) %>
+<p class="muted" style="margin-top:-6px;max-width:860px">
+  How teams earn points and how they are ranked. These rules decide the standings on the website, who makes the playoffs and their seeds, and the draft order. Changes apply right away, including to past seasons.
+</p>
+<form method="post" action="/admin/rules/standings">
+  <div class="grid g-2" style="align-items:start;margin-bottom:22px">
+    <div class="card">
+      <div class="card-h"><h2>Points</h2></div>
+      <div class="card-b form-grid" style="grid-template-columns:1fr 1fr">
+        <label class="field"><span>Win</span><input type="number" name="points_win" value="<%= s.points_win %>" min="0" max="10" required></label>
+        <label class="field"><span>Overtime loss</span><input type="number" name="points_otl" value="<%= s.points_otl %>" min="0" max="10" required></label>
+        <label class="field"><span>Shootout loss</span><input type="number" name="points_sol" value="<%= s.points_sol %>" min="0" max="10" required></label>
+        <label class="field"><span>Tie</span><input type="number" name="points_tie" value="<%= s.points_tie %>" min="0" max="10" required><small>Only for games entered as a tie.</small></label>
+        <p class="small muted full" style="margin:0">Regulation losses are worth 0. <b>Points percentage</b> is points ÷ the most points the team could have earned (games × points for a win).</p>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-h"><h2>Ranking order</h2></div>
+      <div class="card-b">
+        <p class="small muted" style="margin-top:0">Teams are ranked on the first item. Teams still level move on to the next one, and so on. If teams are tied on everything, they're listed by name.</p>
+        <ol class="tb-list">
+          <% for (let i = 0; i < 8; i++) { const cur = keys[i] || ''; %>
+            <li><select name="tb<%= i + 1 %>" aria-label="<%= i === 0 ? 'Rank teams by' : 'Tiebreaker ' + i %>">
+              <option value=""><%= i === 0 ? 'Choose…' : '— none —' %></option>
+              <% for (const t of all) { %><option value="<%= t.key %>" <%= cur === t.key ? 'selected' : '' %>><%= t.label %></option><% } %>
+            </select><% if (i === 0) { %> <span class="small muted">ranks the teams</span><% } else if (i === 1) { %> <span class="small muted">first tiebreaker</span><% } %></li>
+          <% } %>
+        </ol>
+        <p class="small muted" style="margin:14px 0 0"><b>Head-to-head</b> counts only the games between the teams that are still tied, whether that's two teams or more. Divisions and conferences are each ranked on their own.</p>
+      </div>
+    </div>
+  </div>
+  <div class="form-actions" style="margin:-6px 0 22px"><button class="btn btn-primary">Save standings rules</button></div>
+</form>
+
+<% if (groups.length) { %>
+<div class="section-title"><h2 style="font-size:20px">Current standings with these rules</h2><span class="small muted"><%= pseason ? pseason.name : '' %> · saved rules</span></div>
+<div class="grid <%= groups.length > 1 ? 'g-2' : '' %>" style="align-items:start">
+  <% for (const g of groups) { %>
+  <div class="card">
+    <div class="card-h"><h3><%= g.name %></h3></div>
+    <div class="tbl-wrap"><table class="tbl admin-tbl">
+      <thead><tr><th>#</th><th class="l">Team</th><th>GP</th><% for (const tb of tbs.filter(t => t.field && t.field !== 'gp')) { %><th title="<%= tb.label %>"><%= tb.col %></th><% } %><th class="l">Ahead of next on</th></tr></thead>
+      <tbody>
+      <% g.rows.forEach(({ r, ahead }, i) => { %>
+        <tr>
+          <td class="small muted"><%= i + 1 %></td>
+          <td class="l nowrap"><span class="team-cell"><img src="<%= teamLogo(r.team) %>" alt=""><%= r.team.abbr %></span></td>
+          <td><%= r.gp %></td>
+          <% for (const tb of tbs.filter(t => t.field && t.field !== 'gp')) { %><td class="<%= tb === tbs[0] ? 'b' : '' %>"><%= tb.field === 'pct' ? fmt.pct(r.pct) : tb.field === 'diff' && r.diff > 0 ? '+' + r.diff : r[tb.field] %></td><% } %>
+          <td class="l small"><%= ahead %></td>
+        </tr>
+      <% }) %>
+      </tbody>
+    </table></div>
+  </div>
+  <% } %>
+</div>
+<% } %>
+<%- include('_foot') %>

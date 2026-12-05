@@ -18,6 +18,7 @@ function getGame(id) {
 
 function touch(gameId) {
   run("UPDATE games SET updated_at = datetime('now') WHERE id = ?", gameId);
+  require('./playoffs').syncGame(gameId);
 }
 
 function recomputeScore(gameId) {
@@ -49,12 +50,12 @@ function validateEvent(g, d) {
     if (ev.assist1_id && ev.assist1_id === ev.assist2_id) throw badReq('Assists must be different players');
     ev.strength = STRENGTHS.includes(d.strength) ? d.strength : 'EV';
     ev.pim = null; ev.infraction = null;
+    ev.penalty_class_id = null;
   } else if (type === 'penalty') {
-    ev.pim = Math.max(0, Math.min(25, Number(d.pim) || 2));
-    ev.infraction = clean(d.infraction) || 'Penalty';
+    Object.assign(ev, require('./penalties').resolve(d));
     ev.assist1_id = null; ev.assist2_id = null; ev.strength = null;
   } else {
-    ev.assist1_id = null; ev.assist2_id = null; ev.strength = null; ev.pim = null; ev.infraction = null;
+    ev.assist1_id = null; ev.assist2_id = null; ev.strength = null; ev.pim = null; ev.infraction = null; ev.penalty_class_id = null;
   }
   return ev;
 }
@@ -111,7 +112,9 @@ function updateEvent(gameId, eventId, d) {
   const g = getGame(gameId);
   const existing = get('SELECT * FROM game_events WHERE id = ? AND game_id = ?', Number(eventId), g.id);
   if (!existing) throw badReq('Event not found');
-  const ev = validateEvent(g, { ...existing, ...d, type: existing.type });
+  const merged = { ...existing, ...d, type: existing.type };
+  if ('pim' in d && !('penalty_class_id' in d)) merged.penalty_class_id = null;   // new minutes without a length: match on minutes
+  const ev = validateEvent(g, merged);
   tx(() => {
     update('game_events', existing.id, ev);
     if (ev.type === 'goal') saveOnIce(g, existing.id, ev, d);

@@ -1,0 +1,166 @@
+<%- include('_head', { topActions: '<a class="btn" href="/playoffs' + (pseason ? '?season=' + pseason.id : '') + '" target="_blank">Public playoffs page ↗</a>' }) %>
+<% const teamName = t => t ? t.city + ' ' + t.name : ''; const hasConf = p && p.sd.hasConferences; %>
+<form method="get" class="page-tools" style="margin:-4px 0 16px">
+  <label class="small muted">Season <select class="select" name="season" data-autosubmit><% for (const x of seasons) { %><option value="<%= x.id %>" <%= pseason && x.id === pseason.id ? 'selected' : '' %>><%= x.name %></option><% } %></select></label>
+</form>
+
+<% if (!pseason) { %>
+  <div class="card"><div class="empty">Create a season first under Seasons &amp; Divisions.</div></div>
+<% } else if (b) { %>
+  <%# ---------------- playoffs under way ---------------- %>
+  <% if (b.champion) { %>
+    <div class="po-champ"><img src="<%= teamLogo(b.champion) %>" alt=""><div><div class="small">🏆 <%= pseason.name %> champions</div><b><%= teamName(b.champion) %></b></div></div>
+  <% } %>
+  <div class="po-rounds">
+    <% for (const rd of b.rounds) { %>
+    <div class="card po-round">
+      <div class="card-h"><h3><%= rd.name %></h3><span class="small muted">Best of <%= rd.best_of %></span></div>
+      <div class="card-b stack" style="gap:10px">
+        <% for (const sr of rd.series) { %>
+          <div class="po-series<%= sr.bye ? ' bye' : '' %>">
+            <% if (sr.group_name && b.rounds.length > 1) { %><div class="po-grp"><%= sr.group_name %></div><% } %>
+            <% for (const x of [sr.high, sr.low]) { if (!x) continue; const won = sr.winner === x.id, lost = sr.winner && !won; %>
+              <div class="po-team<%= won ? ' win' : '' %><%= lost ? ' out' : '' %>">
+                <span class="seed"><%= x.seed || '' %></span><img src="<%= teamLogo(x.team) %>" alt=""><span class="nm"><%= teamName(x.team) %></span>
+                <% if (!sr.bye) { %><b><%= x.wins %></b><% } %>
+              </div>
+            <% } %>
+            <div class="po-meta">
+              <span class="<%= sr.done ? 'b' : '' %>"><%= sr.status %></span>
+              <% if (sr.games.length) { %>
+                <span class="po-games"><% for (const g of sr.games) { %><a href="/admin/games/<%= g.id %>" class="po-g<%= g.status === 'cancelled' ? ' x' : '' %><%= g.status === 'live' ? ' live' : '' %>" title="<%= g.away.abbr %> @ <%= g.home.abbr %> · <%= fmt.fmtDate(g.date, 'medium') %><%= g.ifNecessary ? ' (if necessary)' : '' %><%= g.auto_cancelled ? ' — not needed' : '' %>"><%= g.game_number %> <%= g.status === 'final' ? `${g.away.abbr} ${g.away_score}–${g.home_score} ${g.home.abbr}` : g.status === 'cancelled' ? '—' : fmt.fmtDate(g.date, 'short') %><%= g.ifNecessary ? '*' : '' %></a><% } %></span>
+              <% } else if (!sr.bye) { %><span class="small muted">No games yet: add them under Schedule (type Playoff).</span><% } %>
+            </div>
+          </div>
+        <% } %>
+      </div>
+    </div>
+    <% } %>
+  </div>
+  <p class="small muted" style="margin:6px 0 18px">* if necessary. Games a series doesn't need are cancelled automatically, and come back if a result is changed. Click a game to change its date, time or result.</p>
+
+  <% if (b.nextRound) { %>
+  <div class="card" style="margin-bottom:18px;max-width:920px">
+    <div class="card-h"><h2>Create the next round</h2><span class="small muted">Round <%= b.nextRound %> of <%= b.plannedRounds %></span></div>
+    <form method="post" action="/admin/playoffs/next?season=<%= pseason.id %>" class="card-b form-grid">
+      <label class="field"><span>Round name</span><input type="text" name="name" value="<%= b.nextInfo.name %>" maxlength="40" required></label>
+      <label class="field"><span>Series length</span><select name="best_of"><% for (const n of po.BEST_OF) { %><option value="<%= n %>" <%= n === b.nextInfo.best_of ? 'selected' : '' %>>Best of <%= n %></option><% } %></select></label>
+      <%- include('_playoff-dates', { startDate: b.rounds.flatMap(r => r.series.flatMap(s => s.games)).reduce((m, g) => (g.status === 'final' && g.date > m ? g.date : m), startDate) }) %>
+      <p class="small muted full" style="margin:0"><%= b.format.reseed ? 'Teams are re-seeded: the best team left plays the lowest.' : 'Winners meet as the bracket shows.' %> The higher seed has home ice (<%= (po.HOME[b.format.home] || {}).label || b.format.home %>).</p>
+      <div class="full form-actions" style="margin:0"><button class="btn btn-primary">Create round <%= b.nextRound %></button></div>
+    </form>
+  </div>
+  <% } %>
+
+  <div class="card" style="margin-bottom:22px;max-width:920px">
+    <div class="card-h"><h3>Seeds</h3><span class="small muted"><%= describe(b.format) %><%= b.format.reseed ? ' · re-seeded each round' : '' %></span></div>
+    <div class="tbl-wrap"><table class="tbl admin-tbl">
+      <thead><tr><th>Seed</th><th class="l">Team</th><th class="l">Bracket</th><th class="l">How they got in</th></tr></thead>
+      <tbody><% for (const sd of b.seeds) { %><tr><td class="b"><%= sd.seed %></td><td class="l"><span class="team-cell"><img src="<%= teamLogo(sd.team) %>" alt=""><%= teamName(sd.team) %></span></td><td class="l small"><%= sd.group_name || 'League' %></td><td class="l small muted"><%= sd.how %></td></tr><% } %></tbody>
+    </table></div>
+    <% const lastPlayed = b.rounds[b.rounds.length - 1].series.some(sr => sr.games.some(g => g.status === 'final' || g.status === 'live')); %>
+    <% if (lastPlayed) { %>
+    <div class="card-b small muted" style="border-top:1px solid var(--line-2)">Games in the <%= b.rounds[b.rounds.length - 1].name %> have been played, so the bracket is locked. A round can be removed only while none of its games has been played.</div>
+    <% } else { %>
+    <form method="post" action="/admin/playoffs/undo?season=<%= pseason.id %>" class="card-b" style="border-top:1px solid var(--line-2);display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+      <button class="btn btn-danger btn-sm" data-confirm="<%= b.rounds.length === 1 ? 'Reset the playoffs? The first round and its unplayed games are deleted, and you can start again.' : 'Remove the last round and its unplayed games?' %>"><%= b.rounds.length === 1 ? 'Reset the playoffs' : 'Remove the last round' %></button>
+      <span class="small muted">Only possible while none of that round's games has been played.</span>
+    </form>
+    <% } %>
+  </div>
+<% } else { %>
+  <%# ---------------- not started: who's in, and start ---------------- %>
+  <% if (legacy) { %><div class="notice" style="margin-bottom:14px"><%= legacy %> playoff game<%= legacy === 1 ? ' was' : 's were' %> added to this season by hand. They stay on the schedule; the bracket below replaces them on the Playoffs page once you start.</div><% } %>
+  <% if (remaining) { %><div class="notice" style="margin-bottom:14px"><b><%= remaining %> regular-season game<%= remaining === 1 ? ' is' : 's are' %> still to be played.</b> This is the playoff picture from today's standings. Start the playoffs once the season is over.</div><% } %>
+  <form method="post" action="/admin/playoffs/start?season=<%= pseason.id %>">
+    <div class="section-title"><h2 style="font-size:20px">Who's in</h2><span class="small muted"><%= describe(format) %> · <%= p.totalRounds %> round<%= p.totalRounds === 1 ? '' : 's' %></span></div>
+    <% if (!p.groups.length || p.totalRounds < 1) { %>
+      <div class="card" style="margin-bottom:18px"><div class="empty">Not enough teams make the playoffs with this format. Change it below.</div></div>
+    <% } else { %>
+    <div class="grid <%= p.groups.length > 1 ? 'g-2' : '' %>" style="align-items:start;margin-bottom:18px">
+      <% p.groups.forEach((grp, gi) => { %>
+      <div class="card">
+        <div class="card-h"><h3><%= grp.name || 'League' %></h3><span class="small muted"><%= grp.teams.length %> teams</span></div>
+        <div class="tbl-wrap"><table class="tbl admin-tbl">
+          <thead><tr><th>Seed</th><th class="l">Team</th><th class="l">How</th><th>PTS</th></tr></thead>
+          <tbody>
+          <% for (const t of grp.teams) { %>
+            <tr>
+              <td class="b"><%= t.seed %></td>
+              <td class="l"><select name="seed_<%= gi %>_<%= t.seed %>" aria-label="Seed <%= t.seed %>"><% for (const x of teamsByRank) { %><option value="<%= x.id %>" <%= x.id === t.team.id ? 'selected' : '' %>><%= teamName(x) %></option><% } %></select></td>
+              <td class="l small muted"><%= t.how %></td>
+              <td><%= t.row.pts %></td>
+            </tr>
+          <% } %>
+          </tbody>
+        </table></div>
+      </div>
+      <% }) %>
+    </div>
+
+    <div class="grid g-2" style="align-items:start;margin-bottom:18px">
+      <div class="card">
+        <div class="card-h"><h3><%= p.rounds[0].name %></h3><span class="small muted">Best of <%= p.rounds[0].best_of %></span></div>
+        <div class="card-b stack" style="gap:8px">
+          <% for (const m of first) { %>
+            <div class="po-series<%= m.low ? '' : ' bye' %>">
+              <% if (m.group && p.groupRounds > 0) { %><div class="po-grp"><%= m.group %></div><% } %>
+              <% for (const x of [m.high, m.low]) { if (!x) continue; %><div class="po-team"><span class="seed"><%= x.seed %></span><img src="<%= teamLogo(x.team) %>" alt=""><span class="nm"><%= teamName(x.team) %></span></div><% } %>
+              <% if (!m.low) { %><div class="po-meta"><span>Bye to the next round</span></div><% } %>
+            </div>
+          <% } %>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-h"><h3>Next teams out</h3></div>
+        <div class="tbl-wrap"><table class="tbl admin-tbl">
+          <tbody><% for (const o of p.out.slice(0, 6)) { %><tr><td class="l"><span class="team-cell"><img src="<%= teamLogo(o.team) %>" alt=""><%= teamName(o.team) %></span></td><td class="small muted l"><%= o.group ? o.group.name : '' %></td><td><%= o.row.pts %> pts</td></tr><% } %>
+          <% if (!p.out.length) { %><tr><td class="empty">Every team makes it.</td></tr><% } %></tbody>
+        </table></div>
+      </div>
+    </div>
+
+    <div class="card" style="margin-bottom:26px;max-width:920px">
+      <div class="card-h"><h2>Start the playoffs</h2></div>
+      <div class="card-b form-grid">
+        <%- include('_playoff-dates', { startDate }) %>
+        <p class="small muted full" style="margin:0">The seeds above come from the standings. To put a different team in a spot (for example, a team that isn't eligible), change it in the list. Each series gets all its games on the schedule; games it doesn't need are cancelled automatically. Later rounds are created here when the round before is over.</p>
+        <div class="full form-actions" style="margin:0"><button class="btn btn-primary" data-confirm="Start the playoffs with these seeds?">Start the playoffs</button></div>
+      </div>
+    </div>
+    <% } %>
+  </form>
+<% } %>
+
+<% if (pseason) { %>
+<%# ---------------- the format ---------------- %>
+<div class="card" style="max-width:920px" id="format">
+  <div class="card-h"><h2>Playoff format</h2><% if (b) { %><span class="small muted">For future playoffs: this season's keep the format they started with</span><% } %></div>
+  <form method="post" action="/admin/playoffs/format?season=<%= pseason.id %>" class="card-b form-grid">
+    <label class="field"><span>Who makes the playoffs</span><select name="qualify"><% for (const [k, v] of Object.entries(po.QUALIFY)) { %><option value="<%= k %>" <%= format.qualify === k ? 'selected' : '' %>><%= v %></option><% } %></select></label>
+    <label class="field" data-show-if="qualify=division|wildcard"><span>Teams from each division</span><input type="number" name="per_group" value="<%= format.per_group %>" min="1" max="16"></label>
+    <label class="field" data-show-if="qualify=conference"><span>Teams from each conference</span><input type="number" name="per_group" value="<%= format.per_group %>" min="1" max="16"><% if (!hasConf) { %><small>Your divisions have no conferences, so this is the whole league.</small><% } %></label>
+    <label class="field" data-show-if="qualify=league"><span>Teams in the playoffs</span><input type="number" name="total" value="<%= format.total %>" min="2" max="32"></label>
+    <label class="field" data-show-if="qualify=wildcard"><span>Wild cards <%= hasConf ? 'per conference' : 'in the league' %></span><input type="number" name="wildcards" value="<%= format.wildcards %>" min="0" max="8"><small>The best teams left after the division spots, by the standings.</small></label>
+    <label class="field full"><span>Who plays whom</span><select name="bracket">
+      <option value="division" <%= format.bracket === 'division' ? 'selected' : '' %>>Teams play inside their division until one is left, then the division champions meet</option>
+      <option value="conference" <%= format.bracket === 'conference' ? 'selected' : '' %>>Teams play inside their conference until one is left, then the conference champions meet</option>
+      <option value="league" <%= format.bracket === 'league' ? 'selected' : '' %>>League-wide bracket: the best seed plays the lowest seed</option>
+    </select><small>Seeds follow the standings and their tiebreakers: 1 plays the lowest seed, 2 the second-lowest, and so on. If the number of teams isn't 4, 8 or 16, the top seeds get a bye.</small></label>
+    <label class="check full"><input type="hidden" name="winners_first" value="0"><input type="checkbox" name="winners_first" value="1" <%= format.winners_first ? 'checked' : '' %>> Division winners get the top seeds (when teams from different divisions are seeded together)</label>
+    <label class="check full"><input type="hidden" name="reseed" value="0"><input type="checkbox" name="reseed" value="1" <%= format.reseed ? 'checked' : '' %>> Re-seed after every round: the best team left plays the lowest (otherwise winners follow the bracket)</label>
+    <label class="field full"><span>Home ice</span><select name="home"><% for (const [k, v] of Object.entries(po.HOME)) { %><option value="<%= k %>" <%= format.home === k ? 'selected' : '' %>><%= v.label %></option><% } %></select><small>Best-of-3 series go higher seed, lower seed, higher seed.</small></label>
+    <div class="field full"><span>Rounds</span>
+      <% if (p && p.rounds.length) { %>
+      <div class="tbl-wrap"><table class="tbl admin-tbl edit-tbl" style="max-width:560px">
+        <thead><tr><th>#</th><th class="l">Name</th><th class="l">Series length</th></tr></thead>
+        <tbody><% p.rounds.forEach((r, i) => { %><tr><td class="small muted"><%= i + 1 %></td><td class="l"><input class="input" name="round_<%= i %>_name" value="<%= r.name %>" maxlength="40"></td><td class="l"><select name="round_<%= i %>_best_of"><% for (const n of po.BEST_OF) { %><option value="<%= n %>" <%= n === r.best_of ? 'selected' : '' %>>Best of <%= n %></option><% } %></select></td></tr><% }) %></tbody>
+      </table></div>
+      <small>With this format, <%= p.groups.reduce((n, g) => n + g.teams.length, 0) %> teams make it, which takes <%= p.totalRounds %> round<%= p.totalRounds === 1 ? '' : 's' %>. If you change who makes it, save first; the rounds update to match.</small>
+      <% } else { %><small>Rounds appear once enough teams make the playoffs.</small><% } %>
+    </div>
+    <div class="full form-actions" style="margin:0"><button class="btn btn-primary">Save playoff format</button></div>
+  </form>
+</div>
+<% } %>
+<%- include('_foot') %>

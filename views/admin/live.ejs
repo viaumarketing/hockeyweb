@@ -32,7 +32,7 @@
 </form></dialog>
 
 <datalist id="infractions">
-  <% for (const x of ['Boarding', 'Charging', 'Checking from Behind', 'Cross-Checking', 'Delay of Game', 'Elbowing', 'Fighting', 'Head Contact', 'High-Sticking', 'Holding', 'Holding the Stick', 'Hooking', 'Interference', 'Kneeing', 'Misconduct', 'Game Misconduct', 'Roughing', 'Slashing', 'Spearing', 'Too Many Men', 'Tripping', 'Unsportsmanlike Conduct', 'Diving / Embellishment', 'Instigator']) { %><option value="<%= x %>"><% } %>
+  <% for (const x of infractions) { %><option value="<%= x.name %>"><% } %>
 </datalist>
 <script src="/static/js/scorekeeper.js" defer></script>
 </body>

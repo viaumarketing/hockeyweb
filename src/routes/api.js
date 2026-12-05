@@ -65,7 +65,7 @@ v1.get('/', (req, res) => {
   res.json({
     endpoints: ['/api/v1/league', '/api/v1/teams', '/api/v1/teams/:slug', '/api/v1/standings', '/api/v1/schedule', '/api/v1/scoreboard',
       '/api/v1/games/:id', '/api/v1/stats/skaters', '/api/v1/stats/goalies', '/api/v1/stats/teams', '/api/v1/players/:id', '/api/v1/news',
-      '/api/v1/drafts', '/api/v1/drafts/:slug', '/api/v1/transactions', '/api/v1/lists/:slug', '/api/v1/suspensions',
+      '/api/v1/drafts', '/api/v1/drafts/:slug', '/api/v1/transactions', '/api/v1/lists/:slug', '/api/v1/suspensions', '/api/v1/playoffs',
       '/api/live?games=1,2 (Server-Sent Events)', '/api/live?draft=1 (Server-Sent Events)', '/api/live/state?ids=1,2'],
   });
 });
@@ -75,7 +75,8 @@ v1.get('/league', (req, res) => {
   res.json({
     name: s.league_name, short_name: s.league_short, tagline: s.tagline, logo: abs(req, leagueLogoUrl(s)),
     colors: { primary: s.primary_color, accent: s.accent_color }, timezone: s.timezone,
-    points: { win: s.points_win, otl: s.points_otl, sol: s.points_sol },
+    points: { win: s.points_win, otl: s.points_otl, sol: s.points_sol, tie: s.points_tie },
+    tiebreakers: st.tiebreakerKeys(s).map(k => st.TIEBREAKERS.find(t => t.key === k).label),
     current_season: currentSeason(), seasons: allSeasons(),
   });
 });
@@ -102,7 +103,31 @@ v1.get('/standings', (req, res) => {
   const season = seasonOf(req);
   const sd = st.standings(season ? season.id : 0);
   const row = r => ({ rank: r.rank, team: team(req, r.team), gp: r.gp, w: r.w, l: r.l, otl: r.otl, sol: r.sol, t: r.t, pts: r.pts, pct: Number(r.pct.toFixed(3)), rw: r.rw, row: r.row, gf: r.gf, ga: r.ga, diff: r.diff, home: r.homeRec, away: r.awayRec, l10: r.l10, streak: r.streak });
-  res.json({ season, league: sd.rows.map(row), divisions: sd.byDivision.map(d => ({ name: d.name, teams: d.rows.map(row) })) });
+  res.json({ season, tiebreakers: sd.tiebreakers.map(t => t.label), league: sd.rows.map(row), divisions: sd.byDivision.map(d => ({ name: d.name, teams: d.rows.map(row) })) });
+});
+
+// The bracket once the playoffs have started; before that, the picture from today's standings.
+v1.get('/playoffs', (req, res) => {
+  const season = seasonOf(req);
+  const sid = season ? season.id : 0;
+  const po = require('../lib/playoffs');
+  const b = po.bracket(sid);
+  const side = x => (x ? { team: team(req, x.team), seed: x.seed, wins: x.wins ?? null } : null);
+  if (b) {
+    return res.json({
+      season, started: true, format: po.describe(b.format), champion: b.champion ? team(req, b.champion) : null,
+      rounds: b.rounds.map(r => ({
+        round: r.round, name: r.name, best_of: r.best_of,
+        series: r.series.map(x => ({ high: side(x.high), low: side(x.low), bye: x.bye, status: x.status, winner: x.winner || null, games: x.games.filter(g => !g.auto_cancelled).map(g => game(req, g)) })),
+      })),
+    });
+  }
+  const p = po.plan(sid);
+  res.json({
+    season, started: false, format: po.describe(p.format),
+    rounds: p.rounds, seeds: p.groups.map(g => ({ group: g.name || null, teams: g.teams.map(t => ({ seed: t.seed, how: t.how, team: team(req, t.team) })) })),
+    first_round: p.totalRounds ? po.firstRound(p).map(m => ({ high: side(m.high), low: side(m.low) })) : [],
+  });
 });
 
 v1.get('/schedule', (req, res) => {
@@ -120,7 +145,7 @@ v1.get('/schedule', (req, res) => {
 v1.get('/scoreboard', (req, res) => {
   const s = getSettings();
   const d = /^\d{4}-\d{2}-\d{2}$/.test(req.query.date || '') ? req.query.date : fmt.todayISO(s.timezone);
-  const rows = st.decorateGames(all('SELECT * FROM games WHERE date = ? ORDER BY time, id', d));
+  const rows = st.decorateGames(all('SELECT * FROM games WHERE date = ? AND auto_cancelled = 0 ORDER BY time, id', d));
   res.set('Cache-Control', 'no-store');
   res.json({ date: d, games: rows.map(g => ({ ...game(req, g), live: live.gameState(g.id) })) });
 });

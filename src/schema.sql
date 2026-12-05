@@ -408,3 +408,56 @@ CREATE TABLE IF NOT EXISTS penalty_reviews (
   decided_at  TEXT DEFAULT CURRENT_TIMESTAMP,
   note        TEXT
 );
+
+-- Penalty lengths the scorekeeper picks from (minor, major, misconduct...).
+-- power_play: the other team gets a power play. review: goes to the league's suspension review list.
+CREATE TABLE IF NOT EXISTS penalty_classes (
+  id          INTEGER PRIMARY KEY,
+  name        TEXT NOT NULL,
+  minutes     INTEGER NOT NULL,
+  power_play  INTEGER NOT NULL DEFAULT 1,
+  review      INTEGER NOT NULL DEFAULT 0,
+  active      INTEGER NOT NULL DEFAULT 1
+);
+
+-- Infractions (tripping, hooking...) with the length they usually get
+CREATE TABLE IF NOT EXISTS penalty_types (
+  id        INTEGER PRIMARY KEY,
+  name      TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  class_id  INTEGER REFERENCES penalty_classes(id) ON DELETE SET NULL,
+  review    INTEGER NOT NULL DEFAULT 0,
+  active    INTEGER NOT NULL DEFAULT 1
+);
+
+-- Playoffs: one row per season once the league starts them, with the format used
+CREATE TABLE IF NOT EXISTS playoffs (
+  season_id   INTEGER PRIMARY KEY REFERENCES seasons(id) ON DELETE CASCADE,
+  format      TEXT NOT NULL,
+  created_at  TEXT DEFAULT CURRENT_TIMESTAMP
+);
+
+-- The teams that made it, with their seed inside their bracket and their overall rank
+CREATE TABLE IF NOT EXISTS playoff_teams (
+  season_id   INTEGER NOT NULL REFERENCES seasons(id) ON DELETE CASCADE,
+  team_id     INTEGER NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+  seed        INTEGER NOT NULL,
+  group_name  TEXT,
+  rank        INTEGER NOT NULL,
+  how         TEXT,
+  PRIMARY KEY (season_id, team_id)
+);
+
+-- One row per series. low_team_id NULL = the high seed has a bye.
+CREATE TABLE IF NOT EXISTS playoff_series (
+  id            INTEGER PRIMARY KEY,
+  season_id     INTEGER NOT NULL REFERENCES seasons(id) ON DELETE CASCADE,
+  round         INTEGER NOT NULL,
+  slot          INTEGER NOT NULL,
+  round_name    TEXT NOT NULL,
+  group_name    TEXT,
+  best_of       INTEGER NOT NULL DEFAULT 7,
+  high_team_id  INTEGER REFERENCES teams(id),
+  low_team_id   INTEGER REFERENCES teams(id),
+  created_at    TEXT DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE (season_id, round, slot)
+);

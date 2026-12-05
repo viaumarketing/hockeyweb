@@ -27,11 +27,11 @@ function newsList({ teamId, leagueOnly, limit = 12, offset = 0 } = {}) {
 
 function tickerGames(seasonId, today) {
   if (!seasonId) return [];
-  const near = all(`SELECT * FROM games WHERE season_id = ? AND date BETWEEN ? AND ? ORDER BY date, time, id`, seasonId, fmt.addDays(today, -1), fmt.addDays(today, 1));
+  const near = all(`SELECT * FROM games WHERE season_id = ? AND auto_cancelled = 0 AND date BETWEEN ? AND ? ORDER BY date, time, id`, seasonId, fmt.addDays(today, -1), fmt.addDays(today, 1));
   let rows = near;
   if (near.length < 6) {
     const past = all(`SELECT * FROM games WHERE season_id = ? AND date < ? AND status = 'final' ORDER BY date DESC, time DESC LIMIT 6`, seasonId, today);
-    const fut = all(`SELECT * FROM games WHERE season_id = ? AND date > ? ORDER BY date, time LIMIT 6`, seasonId, today);
+    const fut = all(`SELECT * FROM games WHERE season_id = ? AND auto_cancelled = 0 AND date > ? ORDER BY date, time LIMIT 6`, seasonId, today);
     const m = new Map();
     for (const g of [...past, ...near, ...fut]) m.set(g.id, g);
     rows = [...m.values()].sort((a, b) => (a.date + (a.time || '')).localeCompare(b.date + (b.time || '')) || a.id - b.id);
@@ -71,17 +71,6 @@ function cards(games, seasonId) {
 function sponsors(teamId = null) {
   return teamId ? all('SELECT * FROM sponsors WHERE team_id = ? ORDER BY sort_order, name', teamId)
     : all('SELECT * FROM sponsors WHERE team_id IS NULL ORDER BY sort_order, name');
-}
-
-function projectedBracket(seasonId) {
-  const sd = st.standings(seasonId);
-  return sd.byDivision.map(d => {
-    const r = d.rows;
-    const pairs = [];
-    if (r.length >= 4) pairs.push([r[0], r[3]], [r[1], r[2]]);
-    else if (r.length >= 2) pairs.push([r[0], r[1]]);
-    return { name: d.name, pairs };
-  });
 }
 
 const helpers = { newsList, tickerGames, teamRecord, cards, sponsors, recStr };
@@ -124,7 +113,7 @@ router.get('/', (req, res) => {
 router.get('/scores', (req, res) => {
   const sid = res.locals.season ? res.locals.season.id : 0;
   const today = res.locals.today;
-  const dates = all('SELECT DISTINCT date FROM games WHERE season_id = ? ORDER BY date', sid).map(r => r.date);
+  const dates = all('SELECT DISTINCT date FROM games WHERE season_id = ? AND auto_cancelled = 0 ORDER BY date', sid).map(r => r.date);
   let date = /^\d{4}-\d{2}-\d{2}$/.test(req.query.date || '') ? req.query.date : null;
   if (!date) date = dates.includes(today) ? today : ([...dates].reverse().find(d => d <= today) || dates[0] || today);
   const idx = dates.indexOf(date);
@@ -179,7 +168,10 @@ router.get('/standings', (req, res) => {
   if (view === 'league') groups = [{ name: 'League Standings', rows: sd.rows }];
   else if (view === 'conference' && sd.hasConferences) groups = sd.byConference;
   else groups = sd.byDivision;
-  res.render('public/standings', { title: 'Standings', sd, groups, view });
+  const po = require('../lib/playoffs');
+  const fmtP = po.getFormat();
+  const cut = po.cutFor(view === 'conference' && !sd.hasConferences ? 'division' : view, sd.hasConferences, fmtP);
+  res.render('public/standings', { title: 'Standings', sd, groups, view, cut, playoffRule: po.describe(fmtP) });
 });
 
 // ---------- stats ----------
@@ -390,8 +382,11 @@ router.get('/games/:id', (req, res, next) => {
 // ---------- playoffs ----------
 router.get('/playoffs', (req, res) => {
   const sid = res.locals.season ? res.locals.season.id : 0;
+  const po = require('../lib/playoffs');
+  const bracket = po.bracket(sid);
+  if (bracket) return res.render('public/playoffs', { title: 'Playoffs', bracket, describe: po.describe });
+  // playoff games entered by hand (no bracket): grouped by their series name
   const rounds = st.playoffSeries(sid);
-  const projected = rounds.length ? null : projectedBracket(sid);
   let champion = null;
   if (rounds.length) {
     const last = rounds[rounds.length - 1];
@@ -400,8 +395,11 @@ router.get('/playoffs', (req, res) => {
       const need = sr.label.match(/final/i) ? 4 : 3;
       for (const t of [sr.teamA, sr.teamB]) if (sr.wins[t.id] >= need) champion = t;
     }
+    return res.render('public/playoffs', { title: 'Playoffs', rounds, champion });
   }
-  res.render('public/playoffs', { title: 'Playoffs', rounds, projected, champion });
+  // not started: the playoff picture from today's standings
+  const plan = po.plan(sid);
+  res.render('public/playoffs', { title: 'Playoffs', plan, first: plan.totalRounds ? po.firstRound(plan) : [], describe: po.describe });
 });
 
 // ---------- news ----------

@@ -90,7 +90,7 @@ const OFFICIALS = ['M. Leduc', 'J. Brennan', 'S. Ouimet', 'K. Patterson', 'D. La
 // ---------------------------------------------------------------------------
 function wipe() {
   db.exec('PRAGMA foreign_keys = OFF');
-  for (const t of ['penalty_reviews', 'suspension_moves', 'suspensions', 'trade_items', 'trade_teams', 'trades', 'draft_picks', 'draft_prospects', 'draft_order', 'drafts', 'list_entries', 'player_lists',
+  for (const t of ['playoff_series', 'playoff_teams', 'playoffs', 'penalty_reviews', 'suspension_moves', 'suspensions', 'trade_items', 'trade_teams', 'trades', 'draft_picks', 'draft_prospects', 'draft_order', 'drafts', 'list_entries', 'player_lists',
     'goal_onice', 'game_player_stats', 'sessions', 'users', 'sponsors', 'news', 'game_lineups', 'game_shots', 'game_events', 'games', 'staff', 'roster', 'players', 'teams', 'divisions', 'seasons', 'settings']) {
     db.exec(`DELETE FROM ${t}`);
   }
@@ -455,52 +455,22 @@ function seedDemo() {
       storeGame(ctxPrev, { ...gm, id, game_type: 'regular' }, simulateGame(ctxPrev, { ...gm, id, game_type: 'regular' }));
     }
 
-    // previous season playoffs: top 4 per division, best-of-5 division semis/finals, best-of-7 final
-    const prevStand = {};
-    for (const tid of teamIds) prevStand[tid] = { pts: 0, gd: 0 };
-    for (const r of all("SELECT * FROM games WHERE season_id = ? AND game_type = 'regular'", prevId)) {
-      const hw = r.home_score > r.away_score;
-      const w = hw ? r.home_team_id : r.away_team_id, l = hw ? r.away_team_id : r.home_team_id;
-      prevStand[w].pts += 2; if (r.final_type !== 'REG') prevStand[l].pts += 1;
-      prevStand[r.home_team_id].gd += r.home_score - r.away_score; prevStand[r.away_team_id].gd += r.away_score - r.home_score;
-    }
+    // previous season playoffs, run through the league's playoff format (top 4 per division,
+    // division semis and finals, then the league final), one round at a time
+    const po = require('./lib/playoffs');
     const lastRegDate = prevGames[prevGames.length - 1].date;
-    let pDate = addDays(lastRegDate, 5);
-    const playSeries = (label, high, low, bestOf) => {
-      const need = Math.ceil(bestOf / 2);
-      let wh = 0, wl = 0, gnum = 0, d = pDate;
-      while (wh < need && wl < need) {
-        gnum++;
-        const homeIsHigh = [1, 2, 5, 7].includes(gnum);
-        const home = homeIsHigh ? high : low, away = homeIsHigh ? low : high;
-        const venue = TEAMS[teamIds.indexOf(home)][6];
-        const id = insert('games', { season_id: prevId, game_type: 'playoff', series_label: label, game_number: `G${gnum}`, date: d, time: '19:30', home_team_id: home, away_team_id: away, venue });
-        const g = { id, game_type: 'playoff', home_team_id: home, away_team_id: away };
-        const sim = simulateGame(ctxPrev, g);
-        storeGame(ctxPrev, g, sim);
-        if ((sim.hs > sim.as) === (home === high)) wh++; else wl++;
-        d = addDays(d, 2);
+    po.start(prevId, { start_date: addDays(lastRegDate, 5), gap: 2, time: '19:30', schedule: true });
+    for (let guard = 0; guard < 10; guard++) {
+      let g, last = lastRegDate;
+      while ((g = get("SELECT * FROM games WHERE season_id = ? AND series_id IS NOT NULL AND status = 'scheduled' ORDER BY date, id LIMIT 1", prevId))) {
+        storeGame(ctxPrev, g, simulateGame(ctxPrev, g));
+        po.syncSeries(g.series_id);   // a decided series cancels its remaining games
+        last = g.date;
       }
-      return { winner: wh > wl ? high : low, end: d };
-    };
-    const ranked = div => teamIds.filter(t => TEAMS[teamIds.indexOf(t)][5] === div).sort((a, b) => prevStand[b].pts - prevStand[a].pts || prevStand[b].gd - prevStand[a].gd);
-    const d0 = ranked(0), d1 = ranked(1);
-    const s1 = playSeries('Division Semi-Finals', d0[0], d0[3], 5);
-    const s2 = playSeries('Division Semi-Finals', d0[1], d0[2], 5);
-    const s3 = playSeries('Division Semi-Finals', d1[0], d1[3], 5);
-    const s4 = playSeries('Division Semi-Finals', d1[1], d1[2], 5);
-    pDate = [s1, s2, s3, s4].reduce((m, s) => (s.end > m ? s.end : m), pDate);
-    pDate = addDays(pDate, 2);
-    const order = t => teamIds.indexOf(t);
-    const seedSort = (a, b) => prevStand[b].pts - prevStand[a].pts || order(a) - order(b);
-    const [h1, l1] = [s1.winner, s2.winner].sort(seedSort);
-    const [h2, l2] = [s3.winner, s4.winner].sort(seedSort);
-    const f1 = playSeries('Division Finals', h1, l1, 7);
-    const f2 = playSeries('Division Finals', h2, l2, 7);
-    pDate = addDays(f1.end > f2.end ? f1.end : f2.end, 2);
-    const [fh, fl] = [f1.winner, f2.winner].sort(seedSort);
-    const champ = playSeries('League Final', fh, fl, 7);
-    out.champion = champ.winner;
+      const b = po.bracket(prevId);
+      if (b.champion) { out.champion = b.champion.id; break; }
+      po.nextRound(prevId, { start_date: addDays(last, 2), gap: 2, time: '19:30', schedule: true });
+    }
 
     // current season: past games are final, today's first two games are live, the rest scheduled
     n = 0;
@@ -544,6 +514,7 @@ function seedDemo() {
     out.users = [[adminEmail, adminPw, 'admin'], ['scorekeeper@example.com', 'score123', 'scorekeeper'], ['manager@example.com', 'team123', 'team manager (Stonebridge Stallions)']];
     out.games = prevGames.length + curGames.length;
   });
+  require('./lib/penalties').backfill();   // link the seeded penalties to their lengths
   return out;
 }
 

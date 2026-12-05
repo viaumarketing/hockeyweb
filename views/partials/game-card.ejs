@@ -2,7 +2,7 @@
 <div class="game-card<%= _live ? ' is-live' : '' %>" data-game="<%= g.id %>">
   <div class="gc-head">
     <span style="display:flex;gap:7px;align-items:center"><% if (_live) { %><span class="live-dot"></span><% } %><span data-f="status"><%= fmt.statusText(g) %></span></span>
-    <span><%= g.game_type === 'playoff' ? (g.series_label || 'Playoffs') + (g.game_number ? ' · ' + g.game_number : '') : fmt.fmtDate(g.date) %></span>
+    <span><%= g.game_type === 'playoff' ? (g.series_label || 'Playoffs') + (g.game_number ? ' · ' + g.game_number : '') + (g.ifNecessary ? ' · if necessary' : '') : fmt.fmtDate(g.date) %></span>
   </div>
   <% for (const [side, t, sc, sog, rec, lost] of [['away', g.away, g.away_score, g.awayShots, g.awayRec, _hw], ['home', g.home, g.home_score, g.homeShots, g.homeRec, _aw]]) { %>
   <div class="gc-team<%= lost ? ' lose' : '' %>">

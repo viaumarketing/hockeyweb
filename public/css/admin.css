@@ -268,3 +268,42 @@ dialog.sk-dlg::backdrop { background: rgba(2, 6, 23, .7); }
 .sk-lu .sk-form label.lu-p { flex-direction: row; align-items: center; gap: 10px; font-size: 14px; font-weight: 500; color: #e2e8f0; text-transform: none; letter-spacing: 0; }
 .sk-lu .sk-form label.lu-p input { flex: none; width: 18px; height: 18px; padding: 0; }
 .sk-lu .sk-form label.lu-p.is-susp { color: #fca5a5; }
+
+/* editable rule tables (penalty types, tiebreakers) */
+.edit-tbl td { padding: 6px 8px; }
+.edit-tbl .input { width: 100%; min-width: 160px; }
+.edit-tbl .input.num { width: 74px; min-width: 0; text-align: center; }
+.edit-tbl input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--brand, #0b2346); }
+.edit-tbl tr.is-off td { background: #f8fafc; }
+.edit-tbl tr.is-off .input, .edit-tbl tr.is-off select { color: #94a3b8; }
+.edit-tbl tr.add-row td { background: #f0f9ff; }
+.edit-tbl select { min-width: 170px; }
+.edit-tbl button[disabled] { opacity: .45; cursor: not-allowed; }
+.tb-list { margin: 0; padding-left: 22px; display: grid; gap: 8px; }
+.tb-list li { padding-left: 4px; }
+.tb-list li::marker { font-weight: 800; color: var(--muted); }
+.tb-list select { padding: 7px 10px; border: 1px solid #cbd5e1; border-radius: 8px; font: inherit; font-size: 14px; min-width: 250px; background: #fff; }
+
+/* playoffs */
+.po-rounds { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 16px; align-items: start; }
+.po-series { border: 1px solid var(--line-2, #e2e8f0); border-radius: 10px; overflow: hidden; background: #fff; }
+.po-series.bye { opacity: .75; border-style: dashed; }
+.po-grp { padding: 4px 10px; font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: .06em; color: var(--muted, #64748b); background: #f8fafc; border-bottom: 1px solid var(--line-2, #e2e8f0); }
+.po-team { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-bottom: 1px solid var(--line-2, #e2e8f0); font-size: 14px; }
+.po-team img { width: 24px; height: 24px; object-fit: contain; }
+.po-team .seed { width: 18px; text-align: right; color: var(--muted, #64748b); font-size: 12px; font-weight: 800; }
+.po-team .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.po-team b { font-size: 16px; min-width: 14px; text-align: right; }
+.po-team.win { background: #f0fdf4; font-weight: 700; }
+.po-team.out { color: #94a3b8; }
+.po-team.out img { opacity: .5; }
+.po-meta { display: flex; flex-direction: column; gap: 6px; padding: 7px 10px; font-size: 13px; color: var(--ink-2, #334155); }
+.po-games { display: flex; flex-wrap: wrap; gap: 4px; }
+.po-g { padding: 2px 7px; border-radius: 6px; background: #f1f5f9; font-size: 12px; color: var(--ink-2, #334155); white-space: nowrap; }
+.po-g:hover { background: #e2e8f0; }
+.po-g.x { color: #94a3b8; text-decoration: line-through; }
+.po-g.live { background: #fee2e2; color: #b91c1c; font-weight: 700; }
+.po-champ { display: flex; align-items: center; gap: 14px; padding: 14px 18px; margin-bottom: 16px; border-radius: 12px; background: linear-gradient(135deg, #fef3c7, #fde68a); border: 1px solid #fcd34d; }
+.po-champ img { width: 54px; height: 54px; object-fit: contain; }
+.po-champ b { font-size: 20px; }
+.po-champ .small { color: #92400e; font-weight: 700; }

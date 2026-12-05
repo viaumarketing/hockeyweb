@@ -36,6 +36,11 @@ router.use((req, res, next) => {
   res.locals.tradeBadge = req.user.role === 'scorekeeper' ? 0 : require('../lib/trades').needsAction(req.user).length;
   res.locals.liveDraft = get("SELECT id, name FROM drafts WHERE status IN ('live', 'paused') ORDER BY id DESC LIMIT 1") || null;
   res.locals.disc = require('./admin-discipline').counts(req.user);
+  if (req.user.role === 'admin') {
+    const cur = require('../lib/settings').currentSeason();
+    const br = cur ? require('../lib/playoffs').bracket(cur.id) : null;
+    res.locals.playoffBadge = br && br.nextRound ? br.nextInfo.name : null;
+  }
   res.set('Cache-Control', 'no-store');
   next();
 });
@@ -65,6 +70,8 @@ router.use(require('./admin-lists'));
 router.use(require('./admin-trades'));
 router.use(require('./admin-drafts'));
 router.use(require('./admin-discipline'));
+router.use(require('./admin-rules'));
+router.use(require('./admin-playoffs'));
 
 // ---------------------------------------------------------------------------
 // Dashboard
@@ -394,7 +401,7 @@ router.get('/schedule', (req, res) => {
   const season = seasonParam(req);
   const teamId = Number(req.query.team) || (req.user.role === 'team' ? req.user.team_id : null);
   const status = ['scheduled', 'live', 'final', 'postponed', 'cancelled'].includes(req.query.status) ? req.query.status : null;
-  let list = season ? st.scheduleFor(season.id, { teamId, status }) : [];
+  let list = season ? st.scheduleFor(season.id, { teamId, status, withUnneeded: true }) : [];
   const month = /^\d{4}-\d{2}$/.test(req.query.month || '') ? req.query.month : null;
   const months = [...new Set(list.map(g => g.date.slice(0, 7)))];
   if (month) list = list.filter(g => g.date.startsWith(month));
@@ -524,7 +531,7 @@ router.get('/games/:id/live', (req, res) => {
   const g = games.getGame(req.params.id);
   if (!canScore(req.user, g)) throw forbid();
   const teams = st.teamsMap().map;
-  res.render('admin/live', { title: 'Live Scorekeeper', g, home: teams.get(g.home_team_id), away: teams.get(g.away_team_id), layoutFull: true });
+  res.render('admin/live', { title: 'Live Scorekeeper', g, home: teams.get(g.home_team_id), away: teams.get(g.away_team_id), layoutFull: true, infractions: require('../lib/penalties').types({ activeOnly: true }) });
 });
 
 function consoleState(gameId) {
@@ -562,6 +569,7 @@ function consoleState(gameId) {
     onIce: all('SELECT o.event_id, o.team_id, o.player_id FROM goal_onice o JOIN game_events e ON e.id = o.event_id WHERE e.game_id = ?', g.id),
     pstats: all('SELECT player_id, team_id, shots, toi FROM game_player_stats WHERE game_id = ?', g.id),
     apLimit: s.ap_game_limit,
+    pen: require('../lib/penalties').forConsole(),
   };
 }
 

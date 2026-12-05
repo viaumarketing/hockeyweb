@@ -307,6 +307,7 @@ function followTrade(playerId, toTeamId, date) {
 // ---------------------------------------------------------------------------
 function flagged(e, minPim) {
   if (e.type !== 'penalty') return false;
+  if (require('./penalties').needsReview(e)) return true;   // lengths and infractions the league marked for review
   if (/match|game misconduct|gross misconduct/i.test(e.infraction || '')) return true;
   return minPim > 0 && (e.pim || 0) >= minPim;
 }

@@ -8,50 +8,116 @@
     <a class="chip" href="/schedule?type=playoff&season=<%= season ? season.id : '' %>">Playoff schedule</a>
   </form>
 </div></section>
+<% const teamName = t => t.city + ' ' + t.name; %>
 <main id="main" class="page"><div class="container">
+<% if (locals.bracket) { const b = bracket; %>
+  <%# ---------------- bracket from the league's format ---------------- %>
+  <% if (b.champion) { %>
+    <div class="champion">
+      <div class="eyebrow" style="font-family:var(--display);text-transform:uppercase;letter-spacing:.14em;font-weight:800;color:#92400e">🏆 <%= season.name %> League Champions</div>
+      <img src="<%= teamLogo(b.champion) %>" alt="">
+      <h2 style="margin:0"><%= teamName(b.champion) %></h2>
+    </div>
+  <% } %>
+  <div class="bracket">
+    <% for (const rd of b.rounds) { %>
+    <div class="round">
+      <h3><%= rd.name %></h3>
+      <div class="round-sub">Best of <%= rd.best_of %></div>
+      <div class="round-col">
+        <% for (const sr of rd.series) { %>
+        <div class="series<%= sr.bye ? ' bye' : '' %>">
+          <% if (sr.group_name && b.format.groupRounds > 0) { %><div class="sgrp"><%= sr.group_name %></div><% } %>
+          <% for (const x of [sr.high, sr.low]) { if (!x) continue; const won = sr.winner === x.id && !sr.bye, lost = sr.winner && sr.winner !== x.id; %>
+            <div class="st<%= won ? ' adv' : '' %><%= lost ? ' out' : '' %>"><img src="<%= teamLogo(x.team) %>" alt=""><a href="/teams/<%= x.team.slug %>" style="color:inherit"><% if (x.seed) { %><span class="muted small"><%= x.seed %></span> <% } %><%= teamName(x.team) %></a><b><%= sr.bye ? '' : x.wins %></b></div>
+          <% } %>
+          <div class="sg">
+            <span class="b" style="color:var(--ink)"><%= sr.status %></span>
+            <% for (const x of sr.games) { if (x.status === 'cancelled' && x.auto_cancelled) continue; %><a href="/games/<%= x.id %>"><%= x.game_number %>: <%= x.status === 'final' ? `${x.away.abbr} ${x.away_score}-${x.home_score} ${x.home.abbr}${x.final_type && x.final_type !== 'REG' ? ' ' + x.final_type : ''}` : x.status === 'live' ? '● Live' : x.status === 'cancelled' ? 'Cancelled' : fmt.fmtDate(x.date, 'day') + (x.ifNecessary ? '*' : '') %></a><% } %>
+          </div>
+        </div>
+        <% } %>
+      </div>
+    </div>
+    <% } %>
+    <% for (let r = b.rounds.length + 1; r <= b.plannedRounds; r++) { const info = (b.format.rounds || [])[r - 1] || { name: 'Round ' + r }; %>
+    <div class="round">
+      <h3><%= info.name %></h3>
+      <% if (info.best_of) { %><div class="round-sub">Best of <%= info.best_of %></div><% } %>
+      <div class="round-col"><div class="series tbd"><div class="st"><span></span><span class="muted">To be decided</span><b></b></div></div></div>
+    </div>
+    <% } %>
+  </div>
+  <p class="small muted" style="margin-top:14px"><%= describe(b.format) %>. Seeds follow the regular-season standings<%= b.format.reseed ? '; after every round the best team left plays the lowest' : '' %>. The higher seed has home ice. * if necessary.</p>
+<% } else if (locals.rounds) { %>
+  <%# ---------------- playoff games entered by hand ---------------- %>
   <% if (champion) { %>
     <div class="champion">
       <div class="eyebrow" style="font-family:var(--display);text-transform:uppercase;letter-spacing:.14em;font-weight:800;color:#92400e">🏆 <%= season.name %> League Champions</div>
       <img src="<%= teamLogo(champion) %>" alt="">
-      <h2 style="margin:0"><%= champion.city %> <%= champion.name %></h2>
+      <h2 style="margin:0"><%= teamName(champion) %></h2>
     </div>
   <% } %>
-  <% if (rounds.length) { %>
-    <div class="bracket">
-      <% for (const rd of rounds) { %>
-      <div class="round">
-        <h3><%= rd.label %></h3>
-        <div class="round-col">
-          <% for (const sr of rd.series) { const need = sr.label.match(/final/i) && !sr.label.match(/semi/i) ? 4 : 3; const done = Math.max(sr.wins[sr.teamA.id], sr.wins[sr.teamB.id]) >= need; %>
-          <div class="series">
-            <% for (const t of [sr.teamA, sr.teamB]) { const w = sr.wins[t.id]; const other = sr.wins[t.id === sr.teamA.id ? sr.teamB.id : sr.teamA.id]; %>
-              <div class="st<%= done && w >= need ? ' adv' : '' %><%= done && w < need ? ' out' : '' %>"><img src="<%= teamLogo(t) %>" alt=""><a href="/teams/<%= t.slug %>" style="color:inherit"><%= t.city %> <%= t.name %></a><b><%= w %></b></div>
-            <% } %>
-            <div class="sg"><% sr.games.forEach((x, i) => { %><a href="/games/<%= x.id %>">G<%= i + 1 %>: <%= x.status === 'final' ? `${x.away.abbr} ${x.away_score}-${x.home_score} ${x.home.abbr}${x.final_type && x.final_type !== 'REG' ? ' ' + x.final_type : ''}` : fmt.fmtDate(x.date, 'day') %></a><% }) %></div>
-          </div>
+  <div class="bracket">
+    <% for (const rd of rounds) { %>
+    <div class="round">
+      <h3><%= rd.label %></h3>
+      <div class="round-col">
+        <% for (const sr of rd.series) { const need = sr.label.match(/final/i) && !sr.label.match(/semi/i) ? 4 : 3; const done = Math.max(sr.wins[sr.teamA.id], sr.wins[sr.teamB.id]) >= need; %>
+        <div class="series">
+          <% for (const t of [sr.teamA, sr.teamB]) { const w = sr.wins[t.id]; %>
+            <div class="st<%= done && w >= need ? ' adv' : '' %><%= done && w < need ? ' out' : '' %>"><img src="<%= teamLogo(t) %>" alt=""><a href="/teams/<%= t.slug %>" style="color:inherit"><%= teamName(t) %></a><b><%= w %></b></div>
           <% } %>
+          <div class="sg"><% sr.games.forEach((x, i) => { %><a href="/games/<%= x.id %>">G<%= i + 1 %>: <%= x.status === 'final' ? `${x.away.abbr} ${x.away_score}-${x.home_score} ${x.home.abbr}${x.final_type && x.final_type !== 'REG' ? ' ' + x.final_type : ''}` : fmt.fmtDate(x.date, 'day') %></a><% }) %></div>
         </div>
-      </div>
-      <% } %>
-    </div>
-  <% } else { %>
-    <div class="notice" style="margin-bottom:20px"><b>Playoff picture.</b> The playoffs haven't started yet. Here's how the first round would look if the season ended today (top four in each division; 1 vs 4, 2 vs 3).</div>
-    <div class="grid g-2">
-      <% for (const div of projected) { %>
-      <div>
-        <div class="section-title"><h2><%= div.name %></h2></div>
-        <div class="stack">
-        <% for (const [hi, lo] of div.pairs) { %>
-          <div class="series">
-            <% for (const [seed, r] of [[div.pairs.indexOf(div.pairs.find(p => p[0] === hi)) + 1, hi], [4 - div.pairs.indexOf(div.pairs.find(p => p[0] === hi)), lo]]) { %>
-              <div class="st"><img src="<%= teamLogo(r.team) %>" alt=""><a href="/teams/<%= r.team.slug %>" style="color:inherit"><span class="muted"><%= seed %>.</span> <%= r.team.city %> <%= r.team.name %></a><span class="small muted"><%= r.pts %> pts</span></div>
-            <% } %>
-          </div>
         <% } %>
+      </div>
+    </div>
+    <% } %>
+  </div>
+<% } else { %>
+  <%# ---------------- playoff picture from today's standings ---------------- %>
+  <div class="notice" style="margin-bottom:20px"><b>Playoff picture.</b> The playoffs haven't started yet. Here's how they would look if the season ended today. <%= describe(plan.format) %>.</div>
+  <% if (!plan.groups.length || plan.totalRounds < 1) { %>
+    <div class="card"><div class="empty">The playoff picture appears once teams have played.</div></div>
+  <% } else { %>
+  <div class="grid g-2" style="align-items:start">
+    <div class="stack">
+      <div class="section-title"><h2><%= plan.rounds[0].name %></h2><span class="small muted">Best of <%= plan.rounds[0].best_of %></span></div>
+      <% for (const m of first) { %>
+        <div class="series<%= m.low ? '' : ' bye' %>">
+          <% if (m.group && plan.groupRounds > 0) { %><div class="sgrp"><%= m.group %></div><% } %>
+          <% for (const x of [m.high, m.low]) { if (!x) continue; %>
+            <div class="st"><img src="<%= teamLogo(x.team) %>" alt=""><a href="/teams/<%= x.team.slug %>" style="color:inherit"><span class="muted small"><%= x.seed %></span> <%= teamName(x.team) %></a><span class="small muted"><%= x.row.pts %> pts</span></div>
+          <% } %>
+          <% if (!m.low) { %><div class="sg">Bye to the next round</div><% } %>
         </div>
+      <% } %>
+      <% if (plan.rounds.length > 1) { %>
+        <p class="small muted" style="margin:6px 0 0">Then: <%= plan.rounds.slice(1).map(r => `${r.name} (best of ${r.best_of})`).join(' · ') %>.</p>
+      <% } %>
+    </div>
+    <div class="stack">
+      <% for (const grp of plan.groups) { %>
+      <div class="card">
+        <div class="card-h"><h2><%= grp.name || 'Seeds' %></h2></div>
+        <div class="tbl-wrap"><table class="tbl compact">
+          <thead><tr><th>Seed</th><th class="l">Team</th><th class="l">In as</th><th>PTS</th></tr></thead>
+          <tbody><% for (const t of grp.teams) { %><tr><td class="b"><%= t.seed %></td><td class="l"><a class="pl-cell" href="/teams/<%= t.team.slug %>"><img src="<%= teamLogo(t.team) %>" alt=""><%= t.team.abbr %></a></td><td class="l small muted"><%= t.how %></td><td><%= t.row.pts %></td></tr><% } %></tbody>
+        </table></div>
+      </div>
+      <% } %>
+      <% if (plan.out.length) { %>
+      <div class="card">
+        <div class="card-h"><h2>Chasing a spot</h2></div>
+        <div class="tbl-wrap"><table class="tbl compact">
+          <tbody><% for (const o of plan.out.slice(0, 4)) { %><tr><td class="l"><a class="pl-cell" href="/teams/<%= o.team.slug %>"><img src="<%= teamLogo(o.team) %>" alt=""><%= teamName(o.team) %></a></td><td class="l small muted"><%= o.group ? o.group.name : '' %></td><td><%= o.row.pts %> pts</td></tr><% } %></tbody>
+        </table></div>
       </div>
       <% } %>
     </div>
+  </div>
   <% } %>
+<% } %>
 </div></main>
 <%- include('../partials/foot') %>

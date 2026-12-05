@@ -300,6 +300,15 @@
   function shotsFor(teamId, period) {
     return state.shots.reduce(function (n, r) { return n + (r.team_id === teamId && (period == null || r.period === period) ? r.shots : 0); }, 0);
   }
+  // The length a penalty got (minor, major...): by id, or on its minutes for penalties from before lengths existed.
+  function penClasses() { return (state.pen && state.pen.classes) || []; }
+  function penClass(e) {
+    var all = penClasses(), i;
+    for (i = 0; i < all.length; i++) if (e.penalty_class_id && all[i].id === e.penalty_class_id) return all[i];
+    for (i = 0; i < all.length; i++) if (all[i].minutes === e.pim && all[i].active) return all[i];
+    for (i = 0; i < all.length; i++) if (all[i].minutes === e.pim) return all[i];
+    return null;
+  }
   // Penalties currently being served (approximate: minors end on a power-play goal against).
   function activePenalties() {
     var now = nowGameTime();
@@ -321,7 +330,8 @@
           }
         }
       }
-      if (now >= start && now < end) out.push({ e: e, left: end - now, counts: e.pim !== 10 && e.pim < 20 });
+      var cls = penClass(e);
+      if (now >= start && now < end) out.push({ e: e, left: end - now, counts: cls ? cls.pp : e.pim !== 10 && e.pim < 20 });
     });
     return out;
   }
@@ -478,7 +488,8 @@
           txt += '<div style="color:#475569;font-size:12px;margin-top:2px">No on-ice players (+/-) recorded</div>';
         }
       } else if (e.type === 'penalty') {
-        txt = esc(e.player_id ? pname(e.player_id) : 'Bench') + ' — ' + esc(e.infraction || 'Penalty') + ' <span style="color:#94a3b8">' + e.pim + ' min</span>';
+        var pc = penClass(e);
+        txt = esc(e.player_id ? pname(e.player_id) : 'Bench') + ' — ' + esc(e.infraction || 'Penalty') + ' <span style="color:#94a3b8">' + (pc ? esc(pc.name) + ' · ' : '') + e.pim + ' min</span>';
       } else {
         txt = e.player_id ? 'In net: <b>' + esc(pname(e.player_id)) + '</b>' : '<b style="color:#f87171">Goalie pulled</b> (empty net)';
       }
@@ -649,6 +660,14 @@
     if (first) setTimeout(function () { first.focus(); }, 30);
   }
   function closeDlg() { if (dlg.close) dlg.close(); else dlg.removeAttribute('open'); dlgSubmit = null; }
+  // Picking an infraction selects the length it usually gets (Fighting → Major).
+  dlg.addEventListener('input', function (e) {
+    if (e.target.name !== 'infraction' || !state || !state.pen) return;
+    var v = e.target.value.trim().toLowerCase();
+    var t = state.pen.types.filter(function (x) { return x.name.toLowerCase() === v; })[0];
+    var r = t && t.class_id && dlg.querySelector('input[name=cls][value="' + t.class_id + '"]');
+    if (r) r.checked = true;
+  });
   dlg.addEventListener('click', function (e) {
     var sb = e.target.closest('[data-shooter]');
     if (sb && shooterCtx) {
@@ -754,16 +773,23 @@
     var t = teamById(teamId);
     var period = ev ? ev.period : (state.game.period || 1);
     var elapsed = ev ? ev.elapsed : elapsedNow();
-    var pim = ev ? ev.pim : 2;
+    var cur = ev ? penClass(ev) : null;
+    var opts = penClasses().filter(function (c) { return c.active || (cur && c.id === cur.id); });
+    if (!cur && !ev && opts.length) cur = opts[0];
+    var lengths = opts.length
+      ? opts.map(function (c) {
+        return '<label><input type="radio" name="cls" value="' + c.id + '"' + (cur && cur.id === c.id ? ' checked' : '') + '><span>' + esc(c.name) + ' ' + c.minutes + '</span></label>';
+      }).join('') + (ev && !cur ? '<label><input type="radio" name="cls" value="" checked><span>' + ev.pim + ' min</span></label>' : '')
+      : [2, 4, 5, 10, 20].map(function (m) { return '<label><input type="radio" name="pim" value="' + m + '"' + ((ev ? ev.pim : 2) === m ? ' checked' : '') + '><span>' + m + ' min</span></label>'; }).join('');
     var body = '<label>Player<select name="player_id">' + playerOptions(t, ev ? ev.player_id : null, null, 'Bench / team penalty') + '</select></label>' +
       '<label>Infraction<input type="text" name="infraction" list="infractions" required value="' + esc(ev ? ev.infraction : '') + '" placeholder="Start typing… e.g. Tripping"></label>' +
-      '<label>Minutes<div class="seg">' + [[2, 'Minor 2'], [4, 'Double 4'], [5, 'Major 5'], [10, 'Misconduct 10'], [20, 'Match / GM 20']].map(function (s) {
-        return '<label><input type="radio" name="pim" value="' + s[0] + '"' + (s[0] === pim ? ' checked' : '') + '><span>' + s[1] + '</span></label>';
-      }).join('') + '</div></label>' + periodTimeFields(period, elapsed);
+      '<label>Penalty<div class="seg">' + lengths + '</div></label>' + periodTimeFields(period, elapsed);
     openDlg((ev ? 'Edit penalty · ' : 'Penalty · ') + t.abbr, t, body, function (fd) {
       var pt = readPeriodTime(fd);
-      var b = { type: 'penalty', team_id: t.id, period: pt.period, elapsed: pt.elapsed, player_id: Number(fd.get('player_id')) || null, infraction: String(fd.get('infraction') || '').trim(), pim: Number(fd.get('pim')) || 2 };
+      var b = { type: 'penalty', team_id: t.id, period: pt.period, elapsed: pt.elapsed, player_id: Number(fd.get('player_id')) || null, infraction: String(fd.get('infraction') || '').trim() };
       if (!b.infraction) throw new Error('Enter the infraction');
+      if (fd.get('cls')) b.penalty_class_id = Number(fd.get('cls'));
+      else b.pim = Number(fd.get('pim')) || (ev ? ev.pim : 2);
       if (ev) send('/events/' + ev.id, b); else send('/events', b);
     }, ev ? 'Save penalty' : 'Record penalty');
   }

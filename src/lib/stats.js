@@ -5,6 +5,7 @@
 const { all, get, getVersion } = require('../db');
 const { getSettings } = require('./settings');
 const { periodLengthSec, clockRemaining, mmss, periodLabel } = require('./format');
+const penLib = require('./penalties');
 
 const memoStore = new Map();
 function memo(key, fn) {
@@ -194,7 +195,7 @@ function analyzeGame(g, events, shotRows, s, nowMs = Date.now()) {
   const ppOpp = { [H]: 0, [A]: 0 };
   const buckets = new Map();
   for (const e of events) {
-    if (e.type !== 'penalty' || ![2, 4, 5].includes(Number(e.pim))) continue;
+    if (e.type !== 'penalty' || !penLib.powerPlay(e)) continue;
     const k = `${e.period}:${e.elapsed}`;
     const b = buckets.get(k) || { [H]: 0, [A]: 0 };
     b[e.team_id] = (b[e.team_id] || 0) + 1;
@@ -241,6 +242,61 @@ function seasonTeamIds(seasonId) {
 // ---------------------------------------------------------------------------
 // Standings
 // ---------------------------------------------------------------------------
+// What the league can rank teams by, in the order it chooses (Admin → Standings & Tiebreakers).
+// Head-to-head criteria only count the games between the teams that are still tied.
+const TIEBREAKERS = [
+  { key: 'pts', field: 'pts', label: 'Points', col: 'PTS', val: r => r.pts },
+  { key: 'pct', field: 'pct', label: 'Points percentage', col: 'P%', val: r => Math.round(r.pct * 1e6), show: r => r.pct.toFixed(3).replace(/^0/, '') },
+  { key: 'gp', field: 'gp', label: 'Fewest games played', col: 'GP', val: r => -r.gp },
+  { key: 'w', field: 'w', label: 'Wins', col: 'W', val: r => r.w },
+  { key: 'rw', field: 'rw', label: 'Regulation wins', col: 'RW', val: r => r.rw },
+  { key: 'row', field: 'row', label: 'Regulation + overtime wins', col: 'ROW', val: r => r.row },
+  { key: 'h2h', label: 'Head-to-head points', col: 'H2H', h2h: true, val: (r, ids, H) => h2hSum(r, ids, H, 'pts') },
+  { key: 'h2hgd', label: 'Head-to-head goal differential', col: 'H2H GD', h2h: true, val: (r, ids, H) => h2hSum(r, ids, H, 'gf') - h2hSum(r, ids, H, 'ga') },
+  { key: 'diff', field: 'diff', label: 'Goal differential', col: 'DIFF', val: r => r.diff },
+  { key: 'gf', field: 'gf', label: 'Goals for', col: 'GF', val: r => r.gf },
+  { key: 'ga', field: 'ga', label: 'Fewest goals against', col: 'GA', val: r => -r.ga },
+  { key: 'l', field: 'l', label: 'Fewest regulation losses', col: 'L', val: r => -r.l },
+  { key: 'pim', field: 'pim', label: 'Fewest penalty minutes', col: 'PIM', val: r => -r.pim },
+];
+const TB = new Map(TIEBREAKERS.map(t => [t.key, t]));
+const DEFAULT_TIEBREAKERS = ['pts', 'gp', 'rw', 'row', 'w', 'diff', 'gf'];
+
+function h2hSum(r, ids, H, field) {
+  let n = 0;
+  for (const o of ids) if (o !== r.team.id) { const x = H.get(`${r.team.id}:${o}`); if (x) n += x[field]; }
+  return n;
+}
+
+function tiebreakerKeys(s = getSettings()) {
+  const keys = [];
+  for (const k of String(s.tiebreakers || '').split(',').map(x => x.trim())) if (TB.has(k) && !keys.includes(k)) keys.push(k);
+  return keys.length ? keys : DEFAULT_TIEBREAKERS;
+}
+
+// Rank teams one criterion at a time: teams still level move on to the next criterion,
+// so head-to-head always compares just the teams that are tied. Name order is the last resort.
+function rankRows(rows, keys, H) {
+  const out = [];
+  const byName = (a, b) => (a.team.city + a.team.name).localeCompare(b.team.city + b.team.name);
+  const go = (list, i) => {
+    if (list.length < 2) { out.push(...list); return; }
+    if (i >= keys.length) { out.push(...[...list].sort(byName)); return; }
+    const tb = TB.get(keys[i]);
+    const ids = new Set(list.map(r => r.team.id));
+    const v = new Map(list.map(r => [r, tb.val(r, ids, H)]));
+    const sorted = [...list].sort((a, b) => v.get(b) - v.get(a) || byName(a, b));
+    for (let j = 0; j < sorted.length;) {
+      let k = j + 1;
+      while (k < sorted.length && v.get(sorted[k]) === v.get(sorted[j])) k++;
+      go(sorted.slice(j, k), i + 1);
+      j = k;
+    }
+  };
+  go(rows, 0);
+  return out;
+}
+
 function standings(seasonId) {
   return memo(`standings:${seasonId}`, () => {
     const s = getSettings();
@@ -249,28 +305,35 @@ function standings(seasonId) {
     const teams = allTeams.filter(t => ids.has(t.id));
     const blankSide = () => ({ w: 0, l: 0, otl: 0, sol: 0, t: 0 });
     const rec = new Map(teams.map(t => [t.id, {
-      team: t, gp: 0, w: 0, l: 0, otl: 0, sol: 0, t: 0, pts: 0, rw: 0, row: 0, gf: 0, ga: 0,
+      team: t, gp: 0, w: 0, l: 0, otl: 0, sol: 0, t: 0, pts: 0, rw: 0, row: 0, gf: 0, ga: 0, pim: 0,
       home: blankSide(), away: blankSide(), seq: [],
     }]));
     const sd = seasonData(seasonId, 'regular');
-    const apply = (r, gf, ga, ft, side) => {
+    const H = new Map();   // "team:opponent" → points and goals in their games against each other
+    const apply = (r, gf, ga, ft, side, opp) => {
       r.gp++; r.gf += gf; r.ga += ga;
       const sp = r[side];
-      let res;
+      let res, pts = 0;
       if (gf > ga) {
-        r.w++; sp.w++; r.pts += s.points_win; res = 'W';
+        r.w++; sp.w++; pts = s.points_win; res = 'W';
         if (ft !== 'SO') { r.row++; if (ft !== 'OT') r.rw++; }
       } else if (gf < ga) {
-        if (ft === 'OT') { r.otl++; sp.otl++; r.pts += s.points_otl; res = 'OTL'; }
-        else if (ft === 'SO') { r.sol++; sp.sol++; r.pts += s.points_sol; res = 'SOL'; }
+        if (ft === 'OT') { r.otl++; sp.otl++; pts = s.points_otl; res = 'OTL'; }
+        else if (ft === 'SO') { r.sol++; sp.sol++; pts = s.points_sol; res = 'SOL'; }
         else { r.l++; sp.l++; res = 'L'; }
-      } else { r.t++; sp.t++; r.pts += 1; res = 'T'; }
+      } else { r.t++; sp.t++; pts = s.points_tie; res = 'T'; }
+      r.pts += pts;
       r.seq.push(res);
+      const k = `${r.team.id}:${opp}`;
+      const x = H.get(k) || { gp: 0, pts: 0, gf: 0, ga: 0 };
+      x.gp++; x.pts += pts; x.gf += gf; x.ga += ga;
+      H.set(k, x);
     };
     for (const g of sd.games) {
       const h = rec.get(g.home_team_id), a = rec.get(g.away_team_id);
-      if (h) apply(h, g.home_score, g.away_score, g.final_type, 'home');
-      if (a) apply(a, g.away_score, g.home_score, g.final_type, 'away');
+      if (h) apply(h, g.home_score, g.away_score, g.final_type, 'home', g.away_team_id);
+      if (a) apply(a, g.away_score, g.home_score, g.final_type, 'away', g.home_team_id);
+      for (const e of sd.evBy.get(g.id) || []) if (e.type === 'penalty' && rec.has(e.team_id)) rec.get(e.team_id).pim += e.pim || 0;
     }
     const hasTies = [...rec.values()].some(r => r.t > 0);
     const recStr = o => hasTies ? `${o.w}-${o.l}-${o.t}-${o.otl + o.sol}` : `${o.w}-${o.l}-${o.otl}-${o.sol}`;
@@ -288,27 +351,34 @@ function standings(seasonId) {
       }
       return {
         ...r, diff: r.gf - r.ga,
-        pct: r.gp ? r.pts / (r.gp * s.points_win) : 0,
+        pct: r.gp ? r.pts / (r.gp * (s.points_win || 1)) : 0,
         homeRec: recStr(r.home), awayRec: recStr(r.away), l10: recStr(l10), streak,
         seq: undefined,
       };
     });
-    rows.sort((a, b) => b.pts - a.pts || a.gp - b.gp || b.rw - a.rw || b.row - a.row || b.w - a.w
-      || b.diff - a.diff || b.gf - a.gf || (a.team.city + a.team.name).localeCompare(b.team.city + b.team.name));
-    rows.forEach((r, i) => { r.rank = i + 1; });
+    const keys = tiebreakerKeys(s);
+    const ranked = rankRows(rows, keys, H);
+    ranked.forEach((r, i) => { r.rank = i + 1; });
 
+    // each division and conference is ranked on its own (head-to-head only looks inside the group)
     const groups = (keyFn, labelFn) => {
       const m = new Map();
-      for (const r of rows) {
+      for (const r of ranked) {
         const k = keyFn(r.team);
-        if (!m.has(k)) m.set(k, { name: labelFn(r.team), sort: r.team.division_sort ?? 99, rows: [] });
-        m.get(k).rows.push(r);
+        if (!m.has(k)) m.set(k, { key: k, name: labelFn(r.team), sort: r.team.division_sort ?? 99, rows: [] });
+        const grp = m.get(k);
+        grp.sort = Math.min(grp.sort, r.team.division_sort ?? 99);
+        grp.rows.push(r);
       }
+      for (const grp of m.values()) grp.rows = rankRows(grp.rows, keys, H);
       return [...m.values()].sort((a, b) => a.sort - b.sort || String(a.name).localeCompare(String(b.name)));
     };
     const byDivision = groups(t => t.division_id || 0, t => t.division_name || 'League');
     const byConference = groups(t => t.conference || '', t => t.conference || 'League');
-    return { rows, byDivision, byConference, hasTies, hasConferences: byConference.length > 1 && byConference.some(c => c.name !== 'League') };
+    return {
+      rows: ranked, byDivision, byConference, hasTies, h2h: H, tiebreakers: keys.map(k => TB.get(k)), primary: keys[0],
+      hasConferences: byConference.length > 1 && byConference.some(c => c.name !== 'League'),
+    };
   });
 }
 
@@ -539,6 +609,7 @@ function gameDetail(gameId) {
   }));
   const penalties = events.filter(e => e.type === 'penalty').map(e => ({
     ...e, team: teamOf(e.team_id), periodLabel: periodLabel(e.period, g.game_type), time: mmss(e.elapsed), player: pInfo(e.player_id, e.team_id),
+    lengthNote: penLib.lengthNote(e), review: penLib.needsReview(e),
   }));
   const goalieChanges = events.filter(e => e.type === 'goalie').map(e => ({
     ...e, team: teamOf(e.team_id), periodLabel: periodLabel(e.period, g.game_type), time: mmss(e.elapsed), player: pInfo(e.player_id, e.team_id),
@@ -625,11 +696,19 @@ function memoGoalCounts(g) {
 // ---------------------------------------------------------------------------
 function decorateGames(rows) {
   const { map: teams } = teamsMap();
-  return rows.map(g => ({ ...g, home: teams.get(g.home_team_id), away: teams.get(g.away_team_id) }));
+  const bestOf = rows.some(g => g.series_id) ? memo('seriesBestOf', () => new Map(all('SELECT id, best_of FROM playoff_series').map(r => [r.id, r.best_of]))) : null;
+  return rows.map(g => {
+    const x = { ...g, home: teams.get(g.home_team_id), away: teams.get(g.away_team_id) };
+    // a playoff game the series may not need: "G5 · if necessary"
+    if (g.series_id && g.status === 'scheduled' && bestOf.has(g.series_id)) x.ifNecessary = (parseInt(String(g.game_number || '').replace(/\D/g, ''), 10) || 0) > Math.ceil(bestOf.get(g.series_id) / 2);
+    return x;
+  });
 }
 
-function scheduleFor(seasonId, { teamId, gameType, from, to, status } = {}) {
+// Playoff games a series didn't need (cancelled automatically) are left out unless asked for.
+function scheduleFor(seasonId, { teamId, gameType, from, to, status, withUnneeded } = {}) {
   const where = ['season_id = ?'];
+  if (!withUnneeded) where.push('auto_cancelled = 0');
   const p = [seasonId];
   if (teamId) { where.push('(home_team_id = ? OR away_team_id = ?)'); p.push(teamId, teamId); }
   if (gameType) { where.push('game_type = ?'); p.push(gameType); }
@@ -648,7 +727,7 @@ function shotTotalsFor(gameIds) {
 }
 
 function headToHead(seasonId, t1, t2) {
-  const games = decorateGames(all(`SELECT * FROM games WHERE season_id = ? AND ((home_team_id = ? AND away_team_id = ?) OR (home_team_id = ? AND away_team_id = ?)) ORDER BY date, time`, seasonId, t1, t2, t2, t1));
+  const games = decorateGames(all(`SELECT * FROM games WHERE season_id = ? AND auto_cancelled = 0 AND ((home_team_id = ? AND away_team_id = ?) OR (home_team_id = ? AND away_team_id = ?)) ORDER BY date, time`, seasonId, t1, t2, t2, t1));
   const rec = { [t1]: 0, [t2]: 0 };
   for (const g of games) if (g.status === 'final' && g.home_score !== g.away_score) rec[g.home_score > g.away_score ? g.home_team_id : g.away_team_id]++;
   return { games, rec };
@@ -726,4 +805,5 @@ module.exports = {
   memo, teamsMap, playersMap, rosterIndex, analyzeGame, seasonData, standings, skaterStats, goalieStats,
   teamStats, leaders, gameDetail, scheduleFor, decorateGames, shotTotalsFor, headToHead, playerSeasons,
   playerGameLog, playoffSeries, teamRoster, seasonTeamIds, apGameCounts, countsForPlusMinus,
+  TIEBREAKERS, DEFAULT_TIEBREAKERS, tiebreakerKeys, rankRows,
 };

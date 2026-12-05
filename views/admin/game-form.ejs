@@ -50,9 +50,9 @@
       <div class="tbl-wrap"><table class="tbl admin-tbl">
         <tbody>
         <% for (const x of detail.goals) { %><tr><td class="small nowrap"><%= x.periodLabel || fmt.periodLabel(x.period, g.game_type) %> <%= x.time %></td><td><span class="team-cell"><img src="<%= teamLogo(x.team) %>" alt=""><%= x.team.abbr %></span></td><td>🚨 <b><%= x.scorer ? x.scorer.name : 'Unknown' %></b> <span class="small muted"><%= [x.a1, x.a2].filter(Boolean).map(a => a.short).join(', ') || 'unassisted' %></span> <% if (x.strength !== 'EV') { %><span class="strength"><%= x.strength %></span><% } %></td></tr><% } %>
-        <% for (const x of detail.penalties) { %><tr><td class="small nowrap"><%= fmt.periodLabel(x.period, g.game_type) %> <%= x.time %></td><td><span class="team-cell"><img src="<%= teamLogo(x.team) %>" alt=""><%= x.team.abbr %></span></td><td class="small"><%= x.player ? x.player.name : 'Bench' %> — <%= x.infraction %> (<%= x.pim %>)
+        <% for (const x of detail.penalties) { %><tr><td class="small nowrap"><%= fmt.periodLabel(x.period, g.game_type) %> <%= x.time %></td><td><span class="team-cell"><img src="<%= teamLogo(x.team) %>" alt=""><%= x.team.abbr %></span></td><td class="small"><%= x.player ? x.player.name : 'Bench' %> — <%= x.infraction %> (<%= x.lengthNote ? x.lengthNote + ', ' : '' %><%= x.pim %>)
           <% const ps = penaltySusp.get(x.id) || (x.player && penaltySusp.get('p' + x.player.id)); %>
-          <% if (ps) { %> <a class="desig susp" href="/admin/suspensions/<%= ps.id %>" title="<%= ps.lengthText %>">SUSP · <%= ps.lengthText %></a><% } else if (isAdmin && (x.pim >= 5 || /match|misconduct/i.test(x.infraction || ''))) { %> <a class="btn btn-sm" href="/admin/suspensions/new?event=<%= x.id %>">Suspend…</a><% } %></td></tr><% } %>
+          <% if (ps) { %> <a class="desig susp" href="/admin/suspensions/<%= ps.id %>" title="<%= ps.lengthText %>">SUSP · <%= ps.lengthText %></a><% } else if (isAdmin && (x.pim >= 5 || /match|misconduct/i.test(x.infraction || '') || x.review)) { %> <a class="btn btn-sm" href="/admin/suspensions/new?event=<%= x.id %>">Suspend…</a><% } %></td></tr><% } %>
         </tbody>
       </table></div>
     </div>

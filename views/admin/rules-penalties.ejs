@@ -1,0 +1,72 @@
+<%- include('_head', { topActions: '<form class="inline-form" method="post" action="/admin/rules/penalties/defaults"><button class="btn" title="Adds back any standard penalty type that was deleted. Nothing you changed is touched.">Add missing standard types</button></form>' }) %>
+<p class="muted" style="margin-top:-6px;max-width:860px">
+  The scorekeeper records a penalty as an <b>infraction</b> (Tripping, Fighting…) and a <b>length</b> (Minor, Major…). Choosing an infraction selects the length it usually gets, and the scorekeeper can change it. These lists drive the scorekeeper console, penalty minutes, power plays and the suspension review list.
+</p>
+
+<div class="card" style="margin-bottom:22px">
+  <div class="card-h"><h2>Penalty lengths</h2><span class="small muted">The buttons the scorekeeper picks from</span></div>
+  <form method="post" action="/admin/rules/penalties/classes">
+    <div class="tbl-wrap"><table class="tbl admin-tbl edit-tbl">
+      <thead><tr><th class="l">Name</th><th>Minutes</th><th title="The other team gets a power play">Power play</th><th title="Every penalty of this length goes to the review list under Suspensions">Review for suspension</th><th title="Shown to the scorekeeper">On</th><th>Called</th><th></th></tr></thead>
+      <tbody>
+      <% for (const c of classes) { const n = 'c_' + c.id + '_'; %>
+        <tr class="<%= c.active ? '' : 'is-off' %>">
+          <td class="l"><input class="input" name="<%= n %>name" value="<%= c.name %>" required maxlength="60" aria-label="Name"></td>
+          <td><input class="input num" type="number" name="<%= n %>minutes" value="<%= c.minutes %>" min="0" max="25" required aria-label="Minutes"></td>
+          <% for (const [f, lbl] of [['power_play', 'Power play'], ['review', 'Review for suspension'], ['active', 'On']]) { %>
+            <td><input type="hidden" name="<%= n + f %>" value="0"><input type="checkbox" name="<%= n + f %>" value="1" <%= c[f] ? 'checked' : '' %> aria-label="<%= lbl %>"></td>
+          <% } %>
+          <td class="small muted"><%= c.used || '—' %></td>
+          <td style="text-align:right"><button class="btn btn-sm btn-danger" form="del-c-<%= c.id %>" <% if (c.used) { %>disabled title="Already used in games: turn it off instead"<% } else { %>data-confirm="Delete <%= c.name %>?"<% } %>>Delete</button></td>
+        </tr>
+      <% } %>
+        <tr class="add-row">
+          <td class="l"><input class="input" name="c_new_name" maxlength="60" placeholder="+ Add a length, e.g. Gross misconduct" aria-label="New length name"></td>
+          <td><input class="input num" type="number" name="c_new_minutes" min="0" max="25" placeholder="10" aria-label="New length minutes"></td>
+          <td><input type="hidden" name="c_new_power_play" value="0"><input type="checkbox" name="c_new_power_play" value="1" aria-label="Power play"></td>
+          <td><input type="hidden" name="c_new_review" value="0"><input type="checkbox" name="c_new_review" value="1" aria-label="Review for suspension"></td>
+          <td colspan="3"></td>
+        </tr>
+      </tbody>
+    </table></div>
+    <div class="card-b" style="display:flex;gap:16px;align-items:center;flex-wrap:wrap;border-top:1px solid var(--line-2)">
+      <button class="btn btn-primary">Save penalty lengths</button>
+      <span class="small muted"><b>Power play</b>: counts as a power-play opportunity and puts the team short-handed on the console's penalty clock. Turned-off lengths are hidden from the scorekeeper; past games keep them.</span>
+    </div>
+  </form>
+  <% for (const c of classes) { %><form id="del-c-<%= c.id %>" method="post" action="/admin/rules/penalties/classes/<%= c.id %>/delete" hidden></form><% } %>
+</div>
+
+<div class="card" id="infractions">
+  <div class="card-h"><h2>Infractions</h2><span class="small muted"><%= types.filter(t => t.active).length %> shown to the scorekeeper</span></div>
+  <form method="post" action="/admin/rules/penalties/types">
+    <div class="tbl-wrap"><table class="tbl admin-tbl edit-tbl">
+      <thead><tr><th class="l">Infraction</th><th class="l">Usual length</th><th title="Every penalty for this infraction goes to the review list under Suspensions">Review for suspension</th><th title="Shown to the scorekeeper">On</th><th title="Times called in all seasons">Called</th><th></th></tr></thead>
+      <tbody>
+        <tr class="add-row">
+          <td class="l"><input class="input" name="t_new_name" maxlength="60" placeholder="+ Add an infraction" aria-label="New infraction"></td>
+          <td class="l"><select name="t_new_class_id" aria-label="Usual length"><option value="">—</option><% for (const c of classes.filter(c => c.active)) { %><option value="<%= c.id %>"><%= c.name %> (<%= c.minutes %>)</option><% } %></select></td>
+          <td><input type="hidden" name="t_new_review" value="0"><input type="checkbox" name="t_new_review" value="1" aria-label="Review for suspension"></td>
+          <td colspan="3"></td>
+        </tr>
+      <% for (const t of types) { const n = 't_' + t.id + '_'; %>
+        <tr class="<%= t.active ? '' : 'is-off' %>">
+          <td class="l"><input class="input" name="<%= n %>name" value="<%= t.name %>" required maxlength="60" aria-label="Infraction"></td>
+          <td class="l"><select name="<%= n %>class_id" aria-label="Usual length"><option value="">—</option><% for (const c of classes.filter(c => c.active || c.id === t.class_id)) { %><option value="<%= c.id %>" <%= c.id === t.class_id ? 'selected' : '' %>><%= c.name %> (<%= c.minutes %>)</option><% } %></select></td>
+          <% for (const [f, lbl] of [['review', 'Review for suspension'], ['active', 'On']]) { %>
+            <td><input type="hidden" name="<%= n + f %>" value="0"><input type="checkbox" name="<%= n + f %>" value="1" <%= t[f] ? 'checked' : '' %> aria-label="<%= lbl %>"></td>
+          <% } %>
+          <td class="small muted"><%= t.used || '—' %></td>
+          <td style="text-align:right"><button class="btn btn-sm btn-danger" form="del-t-<%= t.id %>" data-confirm="Delete <%= t.name %>? Past games keep it.">Delete</button></td>
+        </tr>
+      <% } %>
+      </tbody>
+    </table></div>
+    <div class="card-b" style="display:flex;gap:16px;align-items:center;flex-wrap:wrap;border-top:1px solid var(--line-2)">
+      <button class="btn btn-primary">Save infractions</button>
+      <span class="small muted">Renaming an infraction also renames it in past games. The scorekeeper can still type an infraction that isn't on the list.</span>
+    </div>
+  </form>
+  <% for (const t of types) { %><form id="del-t-<%= t.id %>" method="post" action="/admin/rules/penalties/types/<%= t.id %>/delete" hidden></form><% } %>
+</div>
+<%- include('_foot') %>

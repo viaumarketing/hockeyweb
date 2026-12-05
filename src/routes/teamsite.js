@@ -64,7 +64,8 @@ router.get('/stats', (req, res) => {
 });
 
 router.get('/standings', (req, res) => {
-  res.render('teamsite/page', { view: 'standings', title: 'Standings', heading: 'Standings', seasonPicker: true, sd: st.standings(req.seasonId) });
+  const sd = st.standings(req.seasonId);
+  res.render('teamsite/page', { view: 'standings', title: 'Standings', heading: 'Standings', seasonPicker: true, sd, cut: require('../lib/playoffs').cutFor('division', sd.hasConferences) });
 });
 
 router.get('/news', (req, res) => {

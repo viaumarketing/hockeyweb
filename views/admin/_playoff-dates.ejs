@@ -1,0 +1,4 @@
+<label class="check full"><input type="checkbox" name="schedule" value="1" checked> Put the games on the schedule now</label>
+<label class="field" data-show-if="schedule=1"><span>Game 1</span><input type="date" name="start_date" value="<%= startDate %>" required></label>
+<label class="field" data-show-if="schedule=1"><span>A game every</span><select name="gap"><% for (const n of [1, 2, 3, 4, 7]) { %><option value="<%= n %>" <%= n === 2 ? 'selected' : '' %>><%= n === 1 ? 'day' : n === 7 ? 'week' : n + ' days' %></option><% } %></select></label>
+<label class="field" data-show-if="schedule=1"><span>Time</span><input type="time" name="time" value="19:30"></label>
