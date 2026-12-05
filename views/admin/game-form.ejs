@@ -81,6 +81,34 @@
       </div>
     </div>
     <% } %>
+    <% if (isAdmin && (g.status === 'final' || recap)) { const n = recap && recap.story, _now = fmt.nowLocal(s.timezone); %>
+    <div class="card" id="recap"><div class="card-h"><h3>Recap and score images</h3><% if (n) { %><a class="more" href="/admin/news/<%= n.id %>">Edit the story →</a><% } %></div>
+      <div class="card-b">
+        <% if (n) { const _st = !n.published ? 'Draft' : String(n.published_at) > _now ? 'Scheduled' : 'Published'; %>
+        <p style="margin-top:0"><b><%= n.title %></b> <span class="status <%= _st === 'Published' ? 'final' : 'scheduled' %>"><%= _st %></span></p>
+        <p class="small muted"><%= recap.writer === 'claude' ? 'Written by Claude.' : 'Written by the site from the game sheet.' %><% if (recap.note) { %> Claude couldn't write it (<%= recap.note %>), so the site did.<% } %>
+          <% if (recap.edited) { %>Edited in the office, so the site no longer changes it.<% if (recap.behind) { %> <b>The game sheet has changed since it was written:</b> write it again, or fix the story by hand.<% } %><% } else { %>The site keeps it right while nobody edits it.<% } %><% if (g.status !== 'final') { %> <b>The game isn't final any more:</b> the story stays as it is until the game is final again.<% } %></p>
+        <form method="post" action="/admin/games/<%= g.id %>/recap" class="form-actions" style="margin:0">
+          <% if (!n.published) { %><button class="btn btn-sm btn-ok" name="action" value="publish">Publish</button><% } %>
+          <% if (g.status === 'final') { %><button class="btn btn-sm" name="action" value="write" <%- recap.edited ? 'data-confirm="Write the recap again from the game sheet? Your changes to the story are replaced."' : '' %>>Write it again</button><% } %>
+          <a class="btn btn-sm" href="/news/<%= n.slug %>" target="_blank"><%= _st === 'Published' ? 'View' : 'Preview' %> ↗</a>
+        </form>
+        <% } else if (g.status === 'final') { %>
+        <p class="small muted" style="margin-top:0"><%= recap ? 'The recap of this game was deleted.' : 'This game has no recap yet.' %> The site can write one from the game sheet<%= cfg.writer === 'claude' ? ' (or Claude can)' : '' %>.</p>
+        <form method="post" action="/admin/games/<%= g.id %>/recap" class="form-actions" style="margin:0"><button class="btn btn-sm btn-primary" name="action" value="write">Write a recap</button></form>
+        <% } else { %>
+        <p class="small muted" style="margin-top:0">The recap of this game was deleted. Once the game is final again, the site can write a new one.</p>
+        <% } %>
+        <% if (g.status === 'final') { %>
+        <div class="share-imgs">
+          <a href="<%= shareUrls.wide %>" target="_blank" title="1200 × 630: link previews, Facebook and X"><img src="<%= shareUrls.wide %>" alt="Final score image, wide" loading="lazy" width="240" height="126"><span>Wide · 1200 × 630</span></a>
+          <a href="<%= shareUrls.square %>" target="_blank" title="1080 × 1080: Instagram"><img src="<%= shareUrls.square %>" alt="Final score image, square" loading="lazy" width="126" height="126"><span>Square · 1080 × 1080</span></a>
+        </div>
+        <p class="small muted" style="margin:6px 0 0">Open an image and save it to post it. The wide one is what Facebook, X and messaging apps show when someone shares the game's link. A team logo shows in them when it was uploaded as a PNG; for other kinds of file the images use the logo the site draws.</p>
+        <% } %>
+      </div>
+    </div>
+    <% } %>
     <% if (suspended.length || isAdmin) { %>
     <div class="card"><div class="card-h"><h3>Suspensions</h3><% if (isAdmin) { %><a class="more" href="/admin/suspensions/new?game=<%= g.id %>&team=<%= A.id %>">+ Add a suspension</a><% } %></div>
       <% if (!suspended.length) { %><div class="empty small">Nobody is serving a suspension in this game.</div><% } else { %>

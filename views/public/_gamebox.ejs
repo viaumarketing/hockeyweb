@@ -34,6 +34,7 @@
       <% if (started) { %><div class="gch-sog">SOG <span data-f="asog"><%= d.shotTotals[A.id] %></span> – <span data-f="hsog"><%= d.shotTotals[H.id] %></span></div><% } %>
       <% if (own) { %><div><a class="btn btn-sm btn-ghost gch-watch" href="#watch">▶ <%= own.label %></a></div>
       <% } else if (watchUrl) { %><div><a class="btn btn-sm btn-ghost gch-watch" href="<%= watchUrl %>" target="_blank" rel="noopener">▶ Watch<%= live ? ' live' : ' online' %></a></div><% } %>
+      <% if (locals.recapLink) { %><div><a class="btn btn-sm btn-ghost gch-watch" href="<%= L %>/news/<%= recapLink.slug %>">Read the recap</a></div><% } %>
     </div>
     <a class="gch-team home<%= aw ? ' lose' : '' %>" href="<%= LG %>/teams/<%= H.slug %>">
       <img src="<%= teamLogo(H) %>" alt="">

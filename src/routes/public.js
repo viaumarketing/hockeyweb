@@ -12,6 +12,7 @@ const video = require('../lib/video');
 const passes = require('../lib/passes');
 const clinch = require('../lib/clinch');
 const officials = require('../lib/officials');
+const share = require('../lib/share');
 
 const router = express.Router();
 
@@ -20,12 +21,17 @@ function notFound(msg = 'Not found') { const e = new Error(msg); e.status = 404;
 
 // a story is on the site once it is published and its publish time (league time) has come
 const liveNow = () => fmt.nowLocal(getSettings().timezone);
-function newsList({ teamId, leagueOnly, limit = 12, offset = 0 } = {}) {
+// A team's news is its own stories and the recaps of its games (recap.js); the league's own news
+// (leagueOnly) leaves the recaps out. kind: 'recaps' or 'stories' (everything else).
+function newsList({ teamId, leagueOnly, kind, limit = 12, offset = 0 } = {}) {
   const where = ['n.published = 1', 'n.published_at <= ?'];
   const p = [liveNow()];
-  if (teamId) { where.push('n.team_id = ?'); p.push(teamId); }
-  if (leagueOnly) where.push('n.team_id IS NULL');
-  return all(`SELECT n.*, t.slug AS team_slug, t.city AS team_city, t.name AS team_name, t.primary_color, t.secondary_color, t.abbr AS team_abbr, t.logo_url AS team_logo_url
+  if (teamId) { where.push('(n.team_id = ? OR EXISTS (SELECT 1 FROM recaps r JOIN games g ON g.id = r.game_id WHERE r.news_id = n.id AND ? IN (g.home_team_id, g.away_team_id)))'); p.push(teamId, teamId); }
+  if (leagueOnly) where.push('n.team_id IS NULL AND NOT EXISTS (SELECT 1 FROM recaps r WHERE r.news_id = n.id)');
+  if (kind === 'recaps') where.push('EXISTS (SELECT 1 FROM recaps r WHERE r.news_id = n.id)');
+  else if (kind === 'stories') where.push('NOT EXISTS (SELECT 1 FROM recaps r WHERE r.news_id = n.id)');
+  return all(`SELECT n.*, t.slug AS team_slug, t.city AS team_city, t.name AS team_name, t.primary_color, t.secondary_color, t.abbr AS team_abbr, t.logo_url AS team_logo_url,
+    (SELECT r.game_id FROM recaps r WHERE r.news_id = n.id) AS recap_game
     FROM news n LEFT JOIN teams t ON t.id = n.team_id WHERE ${where.join(' AND ')}
     ORDER BY n.published_at DESC, n.id DESC LIMIT ? OFFSET ?`, ...p, limit, offset)
     .map(n => ({ ...n, team: n.team_id ? { id: n.team_id, slug: n.team_slug, city: n.team_city, name: n.team_name, abbr: n.team_abbr, primary_color: n.primary_color, secondary_color: n.secondary_color, logo_url: n.team_logo_url } : null }));
@@ -102,7 +108,10 @@ router.get('/', (req, res) => {
   const season = res.locals.season;
   const today = res.locals.today;
   const sid = season ? season.id : 0;
-  const news = newsList({ limit: 9 });
+  // game recaps share the space with the league's own stories: four at most, unless there's room
+  const stories = newsList({ kind: 'stories', limit: 9 }), recaps = newsList({ kind: 'recaps', limit: 9 });
+  const news = [...stories, ...recaps.slice(0, Math.max(4, 9 - stories.length))]
+    .sort((a, b) => String(b.published_at).localeCompare(String(a.published_at)) || b.id - a.id).slice(0, 9);
   const featured = news.find(n => n.featured) || news[0] || null;
   const todays = cards(st.scheduleFor(sid, { from: today, to: today }), sid);
   const lastDate = get(`SELECT MAX(date) AS d FROM games WHERE season_id = ? AND date < ? AND status = 'final'`, sid, today);
@@ -368,7 +377,9 @@ function gamePageData(id) {
   const description = g.status === 'final' ? `${fmt.statusText(g)}: ${A} ${g.away_score}, ${H} ${g.home_score} on ${fmt.fmtDate(g.date, 'long')}. Box score, scoring summary, penalties and player stats.`
     : g.status === 'live' ? `Live: ${A} ${g.away_score}, ${H} ${g.home_score}. Follow every goal and penalty as it happens.`
     : `${A} at ${H}, ${fmt.fmtDate(g.date, 'long')}${g.time && g.status === 'scheduled' ? ' at ' + fmt.fmtTime(g.time) : ''}${g.venue ? ', ' + g.venue : ''}${g.status === 'scheduled' ? '' : ' (' + fmt.statusText(g).toLowerCase() + ')'}. Game preview, season series and players to watch.`;
-  const data = { title, description, d, g, ...gameSuspensions(g), video: video.summary(g), ...gameOfficials(g, played) };
+  // the link preview: the game's score image (share.js); the recap story once it is on the site
+  const data = { title, description, d, g, ...gameSuspensions(g), video: video.summary(g), ...gameOfficials(g, played),
+    ogImage: share.url(g.id), recapLink: g.status === 'final' ? require('../lib/recap').published(g.id) : null };
   if (g.status === 'scheduled' || g.status === 'postponed' || g.status === 'cancelled') {
     const h2h = st.headToHead(g.season_id, g.home_team_id, g.away_team_id);
     const recH = teamRecord(g.season_id, g.home_team_id), recA = teamRecord(g.season_id, g.away_team_id);
@@ -446,6 +457,9 @@ function videoPanel(req, res, next) {
 helpers.videoPanel = videoPanel;
 
 router.get('/games/:id/video', videoPanel);
+// the score images: wide for link previews, Facebook and X; square for Instagram
+router.get('/games/:id/share.png', share.serve('wide'));
+router.get('/games/:id/square.png', share.serve('square'));
 router.get('/games/:id', (req, res, next) => {
   if (req.query.fragment) return gameBox(req, res, next);
   const data = gamePageData(req.params.id);
@@ -549,15 +563,19 @@ router.get('/manifest.webmanifest', (req, res) => {
 // ---------- news ----------
 router.get('/news', (req, res) => {
   const team = req.query.team ? st.teamsMap().bySlug.get(req.query.team) : null;
+  const kind = ['recaps', 'stories'].includes(req.query.kind) ? req.query.kind : '';
   const page = Math.max(1, Number(req.query.page) || 1);
   const per = 12;
-  const items = newsList({ teamId: team && team.id, limit: per + 1, offset: (page - 1) * per });
-  res.render('public/news', { title: 'News', items: items.slice(0, per), hasMore: items.length > per, page, team });
+  const items = newsList({ teamId: team && team.id, kind, limit: per + 1, offset: (page - 1) * per });
+  // the Stories / Game recaps choice, once the league has recaps on the site
+  const hasRecaps = !!get('SELECT 1 AS x FROM recaps r JOIN news n ON n.id = r.news_id WHERE n.published = 1 LIMIT 1');
+  res.render('public/news', { title: kind === 'recaps' ? 'Game Recaps' : 'News', items: items.slice(0, per), hasMore: items.length > per, page, team, kind, hasRecaps });
 });
 
 // A story not on the site yet (a draft, or one scheduled for later) can be previewed by whoever can edit it.
 function storyFor(req, slug) {
-  const n = get(`SELECT n.*, t.slug AS team_slug FROM news n LEFT JOIN teams t ON t.id = n.team_id WHERE n.slug = ?`, slug);
+  const n = get(`SELECT n.*, t.slug AS team_slug, (SELECT r.game_id FROM recaps r WHERE r.news_id = n.id) AS recap_game
+    FROM news n LEFT JOIN teams t ON t.id = n.team_id WHERE n.slug = ?`, slug);
   if (!n) return null;
   if (n.published && n.published_at <= liveNow()) return n;
   const u = req.user;

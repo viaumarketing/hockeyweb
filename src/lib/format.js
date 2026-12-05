@@ -182,7 +182,7 @@ function zonedEpoch(date, time, tz) {
 // Only allow same-site uploads or http(s) URLs (used in style/src attributes).
 function safeUrl(u) {
   const v = String(u || '').trim();
-  return /^(\/uploads\/|https?:\/\/)[^'"()\s<>]+$/.test(v) ? v : '';
+  return /^(?:(?:\/uploads\/|https?:\/\/)[^'"()\s<>]+|\/games\/\d+\/(?:share|square)\.png(?:\?v=[\w-]+)?)$/.test(v) ? v : '';
 }
 
 function relTime(iso) {

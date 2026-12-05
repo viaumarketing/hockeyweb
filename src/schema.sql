@@ -716,3 +716,18 @@ CREATE TABLE IF NOT EXISTS incident_reports (
 );
 CREATE INDEX IF NOT EXISTS incident_reports_game ON incident_reports(game_id);
 CREATE INDEX IF NOT EXISTS incident_reports_status ON incident_reports(status);
+
+-- The news story the site wrote about a game once it was final (recap.js). The site keeps the story
+-- right when the game sheet changes, as long as it is as the site wrote it (hash); news_id is empty
+-- once the office has deleted the story, so the site doesn't write it again on its own.
+CREATE TABLE IF NOT EXISTS recaps (
+  game_id     INTEGER PRIMARY KEY REFERENCES games(id) ON DELETE CASCADE,
+  news_id     INTEGER REFERENCES news(id) ON DELETE SET NULL,
+  hash        TEXT NOT NULL,                 -- the story as the site last wrote it
+  facts       TEXT NOT NULL,                 -- the game sheet it was written from
+  writer      TEXT NOT NULL DEFAULT 'template',   -- template (the site's own sentences) | claude
+  note        TEXT,                          -- why Claude didn't write it, when it was asked to
+  made_at     INTEGER NOT NULL,
+  updated_at  INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS recaps_news ON recaps(news_id);

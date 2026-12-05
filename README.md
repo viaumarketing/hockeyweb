@@ -12,6 +12,7 @@ HockeyWeb is a complete platform for running a hockey league:
 - **League rules**: edit penalty types and lengths, the points system and standings tiebreakers, and the playoff format: who qualifies, how they're seeded, byes, re-seeding, rounds and series lengths. The playoffs are built and scheduled from the standings, and the standings mark who has clinched a spot or first place and who is out.
 - **Suspensions**: suspend players, coaches and team staff for a number of games, until a date or indefinitely. A suspended person is marked on their profile, the roster and every game sheet they miss.
 - **Officials and game sheets**: the league's referees and linesmen, with a crew for every game. At the end of a game, a coach of each team and the referee sign the game sheet on the scorekeeper's tablet, and the referee's signature makes the result official. Referees' incident reports go straight to the league's discipline review.
+- **Game recaps and score images**: when a game goes final, the site writes a news story about it from the game sheet (the result, the scorers, the goalies, the three stars, the standings or the playoff series) for the league office to publish, or publishes it right away. Claude can write them instead, with an Anthropic account. Every game also gets a score picture to post on Instagram, Facebook and X, which is also what a shared link to the game shows.
 - **Schedule generator**: enter each team's home dates (the ice it has booked), set how many times teams meet (for example 2 home and 2 away against each division rival, 1 and 1 against the other division), and the generator picks an opponent for every home date. It can also build a schedule on league game nights.
 - **Admin panel**: manage seasons, divisions, teams, rosters (edit the whole roster at once, or import a spreadsheet with a preview), players, the schedule (with the generator and CSV import), results, news (drafts, scheduled stories and previews), sponsors, users and branding. Nightly backups can be downloaded.
 - **Fan accounts**: fans create a free account, follow their teams and see each one's latest result and next game. Fans and league staff sign in on the same page, and forgotten passwords are reset by email.
@@ -451,6 +452,25 @@ The league office reads each report and decides:
 
 The office can also add a report on a game's page (*+ Add a report*), for example one that came by email.
 
+## Game recaps and score images
+
+**Recaps.** A few seconds after a game goes final, the site writes a news story about it from the game sheet: a headline, a summary for the news list and link previews, and the story (the result, who scored and when, the goalies, the shots and the power play, and the standings or the playoff series). Under the story come the three stars, each team's next game, the scoring period by period and a link to the box score. On the site the story is tagged **Game Recap**, the news page has a **Game recaps** tab, each team's news includes the recaps of its games, and the game page links to its recap.
+
+- **Draft or published** (League office → News → *Game recaps*): *Write a draft for me to publish*, *Publish it right away*, or *Don't write recaps*. The dashboard says when recaps are waiting, with a link to them. The game's page in the office (**Recap and score images**) shows its recap with *Publish*, *Write it again* and *Edit the story*.
+- **Kept right.** While a recap is as the site wrote it, the site writes it again when the game sheet changes: a goal fixed, the three stars picked, the attendance typed in. Once someone edits the story, it's theirs and the site leaves it alone; the game's page in the office says when the game sheet has changed since. *Write it again* replaces the story with a fresh one from the game sheet.
+- **Not played after all.** A game marked postponed, cancelled or scheduled again, or deleted, takes the site's story with it; a story someone edited stays. A game reopened to fix its sheet keeps its story until it's final again.
+- **Deleted stays deleted.** A recap the office deletes isn't written again. *Write a recap* on the game's page writes one whenever the office wants one, also when recaps are off.
+- **Written by Claude.** With an Anthropic API key on the server (the `ANTHROPIC_API_KEY` variable) and *Who writes them* set to *Claude*, Claude writes the headline, the summary and the story from the same facts, and is told to use only those facts. The three stars, the next games and the scoring under the story stay the site's own. Each recap is one request to the Anthropic API, billed to that account. If Claude can't write one (no key, a refused key, no credit, the service busy), the site writes it, and the game's page in the office says why. Claude writes with the newest Claude Opus model the key can use, or the model `RECAP_MODEL` names. Requests allow Anthropic's server-side fallback: a request the model declines is answered by another model Anthropic picks; an account without that is asked again without it.
+
+**Score images.** Every game has two pictures, drawn by the site: `/games/<id>/share.png` (1200 × 630, for Facebook, X and link previews) and `/games/<id>/square.png` (1080 × 1080, for Instagram). They show the teams' logos and colours, the score (the start time for a game still to come, the period for a game being played), the records or the series, the three stars, the arena and the attendance.
+
+- **Posting them.** The game's page in the office shows both: open one and save it. A recap uses the wide one as its picture, and a link to a game shared anywhere (Facebook, X, messaging apps) shows it.
+- **Up to date.** A picture changes when the game does. Its address carries a version, so a link shared after a goal shows the new score.
+- **Logos.** A team logo or league logo uploaded as a PNG file is drawn in. Other kinds of logo (JPEG, GIF, WebP, SVG, or a link to another site) show as the shield or badge the site draws for a team without a logo. A PNG with a transparent background, at least 400 pixels across, looks best.
+- **Limits.** Drawing a new picture takes a moment, so one internet address can have 40 new pictures drawn a minute, and everyone together 160 (`SHARE_IMAGES_PER_MINUTE` sets the first; the second is four times it). Pictures already drawn come from memory.
+
+The demo league has recaps of its last 10 games, published.
+
 ## Widgets, API and calendars
 
 - **Widgets** (`/embed/scoreboard`, `/embed/standings`, `/embed/schedule`, `/embed/leaders`, `/embed/news`): copy the iframe code from **Admin → Widgets & API** and paste it into any site (WordPress, Wix, Squarespace). Widgets update live.
@@ -483,6 +503,10 @@ Any host that runs Node 22 works. With **Railway**:
 | `CLOUDFLARE_ACCOUNT_ID` / `CLOUDFLARE_STREAM_TOKEN` | none | Game video through Cloudflare Stream (see [Game video](#game-video)). Without them, the demo cameras play a sample video and other cameras wait |
 | `STRIPE_SECRET_KEY` | none | Video passes paid through Stripe (see [Video passes](#video-passes)). Without it, the demo league sells passes through a demo checkout, and other leagues can't sell them |
 | `STRIPE_WEBHOOK_SECRET` | none | Only for a notice address made by hand in Stripe's Dashboard; **Connect** sets one up itself |
+| `ANTHROPIC_API_KEY` | none | Lets Claude write the game recaps (see [Game recaps and score images](#game-recaps-and-score-images)). Without it, the site writes them |
+| `RECAP_MODEL` | newest Claude Opus | The Claude model that writes recaps |
+| `RECAP_DELAY_MS` | `4000` | How long after a change to a final game its recap is written (four times as long when Claude writes them), so a burst of changes makes one recap |
+| `SHARE_IMAGES_PER_MINUTE` | `40` | New score pictures one internet address can have drawn in a minute; everyone together, four times that |
 
 ### Backups
 
@@ -522,7 +546,7 @@ npm run dev
 npm test
 ```
 
-`npm run dev` restarts the server when its code changes, and reads page templates fresh on every request (`npm start` keeps them in memory). `npm test` runs the stats engine, clinched and eliminated, schedule generator, lists, trades, draft, routes, permissions, security, speed, fan account, video, video pass, alert and officials tests. The video tests talk to a stand-in for Cloudflare Stream on the same machine (`CLOUDFLARE_API_BASE` points the site at it), the pass tests to a stand-in for Stripe (`STRIPE_API_BASE`), and the alert tests to a stand-in push service (`PUSH_TEST_ENDPOINT`) that decrypts each alert the way a browser does, and a stand-in for Resend (`RESEND_API_URL`).
+`npm run dev` restarts the server when its code changes, and reads page templates fresh on every request (`npm start` keeps them in memory). `npm test` runs the stats engine, clinched and eliminated, schedule generator, lists, trades, draft, routes, permissions, security, speed, fan account, video, video pass, alert, officials, recap and score image tests. The video tests talk to a stand-in for Cloudflare Stream on the same machine (`CLOUDFLARE_API_BASE` points the site at it), the pass tests to a stand-in for Stripe (`STRIPE_API_BASE`), and the alert tests to a stand-in push service (`PUSH_TEST_ENDPOINT`) that decrypts each alert the way a browser does, and a stand-in for Resend (`RESEND_API_URL`). The Claude tests talk to a stand-in for the Anthropic API (`ANTHROPIC_BASE_URL`).
 
 ```
 server.js              app setup, team-domain routing, error pages
@@ -540,6 +564,10 @@ src/lib/accounts.js    fan accounts: sign-up, emailed links, followed teams
 src/lib/mail.js        email through Resend, or the office's outbox
 src/lib/notify.js      alerts: who gets which, when they go out, staff alerts, the link that stops emails
 src/lib/officials.js   officials: crews, the signed game sheet, incident reports
+src/lib/recap.js       game recaps: the facts of a game, the site's own story, keeping it right
+src/lib/claude.js      recaps written by Claude (the Anthropic Messages API)
+src/lib/share.js       score images: what they show, drawing them, serving them
+src/lib/gfx/           drawing without packages: fonts (font.js), shapes and text (raster.js), PNG files (png.js)
 src/lib/push.js        sending one alert to one browser (web push: encrypted and signed)
 src/lib/video.js       game video: cameras, live video, replays, signed links (Cloudflare Stream or the demo)
 src/lib/passes.js      video passes: what each fan may watch, Stripe checkout, renewals, refunds, notices

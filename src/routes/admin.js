@@ -176,7 +176,8 @@ router.get('/', (req, res) => {
     viewers: live.clientCount(),
   };
   const unsigned = req.user.role === 'admin' ? require('../lib/officials').awaitingSignoff({ days: 7 }) : [];
-  res.render('admin/dashboard', { title: 'Dashboard', todays, needs, upcoming, counts, unsigned, canScore: g => canScore(req.user, g) });
+  const recaps = req.user.role === 'admin' ? require('../lib/recap').waiting() : 0;
+  res.render('admin/dashboard', { title: 'Dashboard', todays, needs, upcoming, counts, unsigned, recaps, canScore: g => canScore(req.user, g) });
 });
 
 // ---------------------------------------------------------------------------
@@ -874,7 +875,27 @@ router.get('/games/:id', (req, res) => {
     title: `Game #${g.game_number || g.id}`, g, detail, teamsFixed, lock: resultLock(req.user, g), suspended: susp.forGame(g.id), penaltySusp: susp.byEvent(g.id), gameNote: susp.gameNote, cams, homeCam,
     crew, places: off.places(crew), officials, conflicts: crew.length ? off.conflicts(g.id) : [], sheet: off.sheet(g),
     reports: req.user.role === 'admin' ? off.reports({ gameId: g.id }) : [],
+    recap: req.user.role === 'admin' ? require('../lib/recap').info(g.id) : null, cfg: require('../lib/recap').config(), shareUrls: { wide: require('../lib/share').url(g.id, 'wide'), square: require('../lib/share').url(g.id, 'square') },
   });
+});
+// The game's recap (recap.js): written (again) from the game sheet, or published
+router.post('/games/:id/recap', adminOnly, async (req, res) => {
+  const g = games.getGame(req.params.id);
+  const url = `/admin/games/${g.id}#recap`;
+  const recap = require('../lib/recap');
+  if (req.body.action === 'publish') {
+    const r = recap.info(g.id);
+    if (!r || !r.story) return back(res, url, 'There is no recap to publish', true);
+    if (!r.story.published) run('UPDATE news SET published = 1, published_at = ? WHERE id = ?', fmt.nowLocal(getSettings().timezone), r.story.id);
+    return back(res, url, 'Recap published');
+  }
+  if (g.status !== 'final') return back(res, url, 'A recap is written once the game is final', true);
+  const had = recap.info(g.id);
+  const out = await recap.rewrite(g.id);
+  const r = recap.info(g.id);
+  if (!r || !r.story || out === 'failed') return back(res, url, "The recap couldn't be written. Try again in a moment.", true);
+  const what = had && had.story ? 'Recap written again from the game sheet' : r.story.published ? 'Recap written and published' : 'Recap written. It is a draft: publish it when it is ready';
+  back(res, url, r.note ? `${what}. Claude couldn't write it (${r.note}), so the site wrote it.` : what);
 });
 router.post('/games/:id', (req, res) => {
   const g = games.getGame(req.params.id);
@@ -888,6 +909,7 @@ router.post('/games/:id', (req, res) => {
   }
   if (req.user.role !== 'admin') throw forbid();
   if (a === 'delete') {
+    require('../lib/recap').withdraw(g.id);   // the site's story about it goes too, unless it was edited
     run('DELETE FROM games WHERE id = ?', g.id);
     return back(res, `/admin/schedule?season=${g.season_id}`, 'Game deleted');
   }
@@ -1067,10 +1089,21 @@ api.post('/incident', wrap(req => require('../lib/officials').fileReport(req.gam
 // News
 // ---------------------------------------------------------------------------
 router.get('/news', (req, res) => {
+  const recaps = req.query.show === 'recaps' && req.user.role === 'admin';
   const items = req.user.role === 'admin'
-    ? all('SELECT n.*, t.city, t.name AS team_name FROM news n LEFT JOIN teams t ON t.id = n.team_id ORDER BY published_at DESC LIMIT 300')
+    ? all(`SELECT n.*, t.city, t.name AS team_name, r.game_id AS recap_game FROM news n LEFT JOIN teams t ON t.id = n.team_id LEFT JOIN recaps r ON r.news_id = n.id
+      ${recaps ? 'WHERE r.game_id IS NOT NULL AND n.published = 0' : ''} ORDER BY n.published_at DESC, n.id DESC LIMIT 300`)
     : all('SELECT n.*, t.city, t.name AS team_name FROM news n LEFT JOIN teams t ON t.id = n.team_id WHERE n.team_id = ? ORDER BY published_at DESC', req.user.team_id || -1);
-  res.render('admin/news', { title: 'News', items });
+  res.render('admin/news', { title: 'News', items, recaps, cfg: require('../lib/recap').config(), claude: require('../lib/claude').ready() });
+});
+// what the site does when a game goes final (recap.js)
+router.post('/news/recaps', adminOnly, (req, res) => {
+  const recap = require('../lib/recap');
+  const mode = recap.MODES.includes(req.body.recaps) ? req.body.recaps : 'draft';
+  const writer = req.body.recap_writer === 'claude' ? 'claude' : 'template';
+  setSettings({ recaps: mode, recap_writer: writer });
+  const c = require('../lib/claude').ready();
+  back(res, '/admin/news#recaps', writer === 'claude' && !c.ok ? `Saved. ${c.why} Until then the site writes the recaps itself.` : 'Saved', writer === 'claude' && !c.ok);
 });
 router.get('/news/new', (req, res) => {
   if (req.user.role === 'scorekeeper') throw forbid();

@@ -1,11 +1,33 @@
 <% const _now = fmt.nowLocal(s.timezone); %>
 <%- include('_head', { topActions: '<a class="btn btn-primary" href="/admin/news/new">+ Write a story</a>' }) %>
+<% if (u.role === 'admin') { %>
+<div class="card" id="recaps" style="margin-bottom:18px"><div class="card-h"><h2>Game recaps</h2></div><div class="card-b">
+  <p class="small muted" style="margin-top:0">When a game goes final, the site writes a story about it from the game sheet: the result, the scorers, the goalies, the three stars and the standings, with a final-score image. While a recap is as the site wrote it, the site keeps it right when the game sheet is corrected. Once you edit it, it is yours.</p>
+  <form method="post" action="/admin/news/recaps" class="form-grid">
+    <div class="field full"><span>When a game goes final</span>
+      <div class="choice">
+        <% for (const [k, label] of [['draft', 'Write a draft for me to publish'], ['publish', 'Publish it right away'], ['off', "Don't write recaps"]]) { %>
+        <label><input type="radio" name="recaps" value="<%= k %>" <%= cfg.mode === k ? 'checked' : '' %>><span><%= label %></span></label>
+        <% } %>
+      </div>
+    </div>
+    <div class="field full"><span>Who writes them</span>
+      <div class="choice">
+        <label><input type="radio" name="recap_writer" value="template" <%= cfg.writer === 'template' ? 'checked' : '' %>><span>The site, from the game sheet</span></label>
+        <label><input type="radio" name="recap_writer" value="claude" <%= cfg.writer === 'claude' ? 'checked' : '' %>><span>Claude</span></label>
+      </div>
+      <small>Claude writes a livelier story from the same facts; the scoring summary under it stays the site's own. It needs an Anthropic API key on the server (the ANTHROPIC_API_KEY variable), and each recap is billed to that account. <%= claude.ok ? 'The key is set.' : 'No key is set yet, so the site writes them.' %> If Claude can't write one, the site does.</small>
+    </div>
+    <div class="full form-actions" style="margin:0"><button class="btn btn-primary">Save</button><% if (recaps) { %> <a class="btn" href="/admin/news">Show every story</a><% } %></div>
+  </form>
+</div></div>
+<% } %>
 <div class="card"><div class="tbl-wrap"><table class="tbl admin-tbl">
   <thead><tr><th>Headline</th><th>Team</th><th>Published</th><th>Status</th><th></th></tr></thead>
   <tbody>
   <% for (const n of items) { %>
     <tr>
-      <td><b><%= n.title %></b><% if (n.featured) { %> <span class="badge badge-accent">Featured</span><% } %><div class="small muted"><%= n.summary || '' %></div></td>
+      <td><b><%= n.title %></b><% if (n.featured) { %> <span class="badge badge-accent">Featured</span><% } %><% if (n.recap_game) { %> <a class="badge" href="/admin/games/<%= n.recap_game %>#recap" title="Written by the site when the game went final">Game recap</a><% } %><div class="small muted"><%= n.summary || '' %></div></td>
       <td class="small"><%= n.team_id ? n.city + ' ' + n.team_name : 'League' %></td>
       <td class="small nowrap"><%= fmt.fmtDate(String(n.published_at).slice(0, 10), 'medium') %></td>
       <% const _st = !n.published ? 'Draft' : String(n.published_at) > _now ? 'Scheduled' : 'Published'; %>
@@ -13,7 +35,7 @@
       <td class="nowrap" style="text-align:right"><a class="btn btn-sm" href="/news/<%= n.slug %>" target="_blank"><%= _st === 'Published' ? 'View' : 'Preview' %> ↗</a> <a class="btn btn-sm btn-dark" href="/admin/news/<%= n.id %>">Edit</a></td>
     </tr>
   <% } %>
-  <% if (!items.length) { %><tr><td colspan="5" class="empty">No stories yet.</td></tr><% } %>
+  <% if (!items.length) { %><tr><td colspan="5" class="empty"><%= recaps ? 'No game recaps are waiting to be published.' : 'No stories yet.' %></td></tr><% } %>
   </tbody>
 </table></div></div>
 <%- include('_foot') %>

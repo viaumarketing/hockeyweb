@@ -1,4 +1,4 @@
 <% const _t = locals.artTeam || null; const _img = fmt.safeUrl(locals.artImg); const _c1 = _t ? fmt.safeColor(_t.primary_color) : fmt.safeColor(s.primary_color); const _c2 = _t ? fmt.safeColor(_t.secondary_color, '#ffffff') : fmt.safeColor(s.accent_color, '#c8102e'); %>
-<div class="story-art <%= locals.artCls || '' %><%= _img ? ' has-img' : '' %>" style="--c1:<%= _c1 %>;--c2:<%= _c2 %><%= _img ? `;background-image:url('${_img}')` : '' %>">
+<% const _gfx = /^\/games\/\d+\/(share|square)\.png/.test(_img || ''); %><div class="story-art <%= locals.artCls || '' %><%= _img ? ' has-img' : '' %><%= _gfx ? ' is-gfx' : '' %>" style="--c1:<%= _c1 %>;--c2:<%= _c2 %><%= _img ? `;background-image:url('${_img}')` : '' %>">
   <% if (!_img) { %><img class="logo-ghost" src="<%= _t ? teamLogo(_t) : leagueLogo %>" alt="" loading="lazy"><% } %>
 </div>

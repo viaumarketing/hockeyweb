@@ -89,8 +89,16 @@ function subscribe(req, res, gameIds, topics) {
 // for each change that says what happened (the start, a goal, the final...), watched or not.
 const listeners = [];
 function onPublish(fn) { listeners.push(fn); }
+// ...and those that need to know of every change to a game, even one that doesn't say what
+// happened (a shot count, the three stars, a correction in the office): fn(gameId, what or null).
+// Called often while games are live (each clock start and stop), so a listener must be quick.
+const watchers = [];
+function onChange(fn) { watchers.push(fn); }
 
 function publish(gameId, extra) {
+  for (const fn of watchers) {
+    try { fn(Number(gameId), extra || null); } catch (e) { console.error('[live] watcher:', e); }
+  }
   if (extra) {
     for (const fn of listeners) {
       try { fn(Number(gameId), extra); } catch (e) { console.error('[live] listener:', e); }
@@ -133,4 +141,4 @@ ping.unref();
 
 function clientCount() { return clients.size; }
 
-module.exports = { gameState, subscribe, publish, onPublish, publishVideo, publishTopic, clientCount, getSettings, MAX_CLIENTS };
+module.exports = { gameState, subscribe, publish, onPublish, onChange, publishVideo, publishTopic, clientCount, getSettings, MAX_CLIENTS };

@@ -39,6 +39,8 @@ const DEFAULTS = {
   pass_currency: 'cad',
   alerts_on: '1',                           // fans get game alerts (phone and email), see notify.js
   alerts_gameday_hour: '9',                 // the hour, league time, game-day emails go out
+  recaps: 'draft',                          // a news story about each final game: draft (the office publishes it) | publish | off, see recap.js
+  recap_writer: 'template',                 // who writes it: template (the site's own sentences) | claude (needs ANTHROPIC_API_KEY)
 };
 
 const NUMERIC = ['period_minutes', 'ot_minutes', 'playoff_ot_minutes'];

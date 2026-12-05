@@ -5,7 +5,7 @@
       <% if (n.preview) { %><div class="preview-bar" role="status"><b>Preview.</b> <%= n.preview %></div><% } %>
       <%- include('../partials/art', { artTeam: team, artCls: '', artImg: n.image_url }) %>
       <div class="article-body">
-        <span class="tag"><%= team ? team.city + ' ' + team.name : 'League News' %></span>
+        <span class="tag"><%= n.recap_game ? 'Game Recap' : team ? team.city + ' ' + team.name : 'League News' %></span>
         <h1><%= n.title %></h1>
         <div class="byline"><span><%= fmt.fmtDate(n.published_at.slice(0, 10), 'long') %></span><% if (n.author) { %><span>· By <%= n.author %></span><% } %></div>
         <% if (n.summary) { %><p style="font-size:19px;color:var(--ink-2);font-weight:500"><%= n.summary %></p><% } %>
@@ -13,6 +13,9 @@
       </div>
     </article>
     <aside class="stack">
+      <% if (n.recap_game) { %>
+      <div class="card"><div class="card-b"><b>The game</b><p class="small muted" style="margin:4px 0 10px">Box score, scoring summary, penalties and player stats.</p><a class="btn btn-sm" href="<%= L %>/games/<%= n.recap_game %>">Box score →</a></div></div>
+      <% } %>
       <% if (team) { %>
       <div class="card"><div class="card-b" style="display:flex;gap:14px;align-items:center"><img src="<%= teamLogo(team) %>" alt="" style="width:64px;height:64px"><div><b><%= team.city %> <%= team.name %></b><br><a class="small" href="<%= LG %>/teams/<%= team.slug %>">Team page →</a></div></div></div>
       <% } %>

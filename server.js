@@ -14,6 +14,7 @@ const video = require('./src/lib/video');
 const passes = require('./src/lib/passes');
 const clinch = require('./src/lib/clinch');
 const notify = require('./src/lib/notify');
+require('./src/lib/recap');   // a recap story for every game that goes final (Settings on the News page)
 const alerts = require('./src/routes/alerts');
 const { get } = require('./src/db');
 const seed = require('./src/seed');
@@ -187,6 +188,7 @@ app.use((err, req, res, next) => {
 if (process.env.DEMO_SIMULATOR) {
   video.ensureDemo();   // a demo league from before cameras existed gets its demo cameras
   seed.ensureOfficials();   // and from before officials, its referees, linesmen and signed game sheets
+  try { seed.ensureRecaps(); } catch (e) { console.error('[demo] recaps:', e); }   // and its game recaps
   require('./src/lib/simulator').start();
 }
 

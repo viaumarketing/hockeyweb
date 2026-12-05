@@ -94,6 +94,8 @@ router.get('/about', (req, res) => {
 });
 
 router.get('/games/:id/video', (req, res, next) => helpers.videoPanel(req, res, next));
+router.get('/games/:id/share.png', require('../lib/share').serve('wide'));
+router.get('/games/:id/square.png', require('../lib/share').serve('square'));
 router.get('/games/:id', (req, res, next) => {
   if (req.query.fragment) return helpers.gameBox(req, res, next);
   const data = helpers.gamePageData(req.params.id);

@@ -1,17 +1,24 @@
 <%- include('../partials/head') %>
 <section class="page-head"><div class="container">
   <div class="eyebrow">Latest</div>
-  <h1><%= team ? team.city + ' ' + team.name + ' News' : 'News' %></h1>
+  <h1><%= team ? team.city + ' ' + team.name + ' ' : '' %><%= kind === 'recaps' ? 'Game Recaps' : 'News' %></h1>
   <form class="page-tools" method="get" action="/news">
+    <% if (kind) { %><input type="hidden" name="kind" value="<%= kind %>"><% } %>
     <select class="select" name="team" onchange="this.form.submit()" aria-label="Team"><option value="">All news</option><% for (const t of navTeams) { %><option value="<%= t.slug %>" <%= team && team.id === t.id ? 'selected' : '' %>><%= t.city %> <%= t.name %></option><% } %></select>
   <noscript><button class="btn btn-ghost btn-sm">Show</button></noscript></form>
 </div></section>
 <main id="main" class="page"><div class="container">
+  <% const _q = o => '?' + new URLSearchParams({ ...(team ? { team: team.slug } : {}), ...o }); %>
+  <% if (hasRecaps) { %><nav class="tabs news-tabs" aria-label="Kind of story">
+    <a class="<%= !kind ? 'on' : '' %>" href="<%= _q({}) %>" <%- !kind ? 'aria-current="page"' : '' %>>All</a>
+    <a class="<%= kind === 'stories' ? 'on' : '' %>" href="<%= _q({ kind: 'stories' }) %>" <%- kind === 'stories' ? 'aria-current="page"' : '' %>>Stories</a>
+    <a class="<%= kind === 'recaps' ? 'on' : '' %>" href="<%= _q({ kind: 'recaps' }) %>" <%- kind === 'recaps' ? 'aria-current="page"' : '' %>>Game recaps</a>
+  </nav><% } %>
   <div class="news-grid"><% for (const n of items) { %><%- include('../partials/news-card', { n, hl: 2 }) %><% } %></div>
-  <% if (!items.length) { %><div class="card empty">No stories yet.</div><% } %>
+  <% if (!items.length) { %><div class="card empty"><%= kind === 'recaps' ? 'No game recaps yet.' : 'No stories yet.' %></div><% } %>
   <div class="pager">
-    <% if (page > 1) { %><a class="btn" href="?<%= new URLSearchParams({ ...(team ? { team: team.slug } : {}), page: page - 1 }) %>">← Newer</a><% } %>
-    <% if (hasMore) { %><a class="btn" href="?<%= new URLSearchParams({ ...(team ? { team: team.slug } : {}), page: page + 1 }) %>">Older →</a><% } %>
+    <% if (page > 1) { %><a class="btn" href="<%= _q({ ...(kind ? { kind } : {}), page: page - 1 }) %>">← Newer</a><% } %>
+    <% if (hasMore) { %><a class="btn" href="<%= _q({ ...(kind ? { kind } : {}), page: page + 1 }) %>">Older →</a><% } %>
   </div>
 </div></main>
 <%- include('../partials/foot') %>

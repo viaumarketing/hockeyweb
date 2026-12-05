@@ -518,7 +518,16 @@ function seedDemo() {
   require('./lib/penalties').backfill();   // link the seeded penalties to their lengths
   seedHomeDates();
   require('./lib/video').ensureDemo();      // a camera at each rink, playing a sample video
+  ensureRecaps();                           // recaps of the latest games, on the site
   return out;
+}
+
+// The demo league publishes its game recaps (a real league starts with drafts it reads first), and
+// one from before recaps existed gets them for its latest games
+function ensureRecaps() {
+  if (get("SELECT 1 AS x FROM settings WHERE key = 'recaps'")) return 0;
+  setSettings({ recaps: 'publish' });
+  return require('./lib/recap').backfill({ limit: 10, published: true });
 }
 
 // ---------------------------------------------------------------------------
@@ -960,7 +969,7 @@ function seedHomeDates() {
   require('./lib/homedates').saveMatchups({ mode: 'all', all: 4, div: 4, other: 2 });
 }
 
-module.exports = { seedDemo, seedBlank, isEmpty, ensureOfficials };
+module.exports = { seedDemo, seedBlank, isEmpty, ensureOfficials, ensureRecaps };
 
 if (require.main === module) {
   const blank = process.argv.includes('--blank');
