@@ -7,7 +7,7 @@
   <label class="small muted">Team <select class="select" name="team" data-autosubmit><option value="">All teams</option><% for (const t of teams) { %><option value="<%= t.id %>" <%= teamId === t.id ? 'selected' : '' %>><%= t.city %> <%= t.name %></option><% } %></select></label>
 </form>
 
-<div class="section-title" style="margin-top:6px"><h2 style="font-size:20px">Penalties to review<% if (review.length) { %> <span class="nav-badge" style="font-size:13px;vertical-align:middle"><%= review.length %></span><% } %></h2><a class="more" href="/admin/settings">Review rules →</a></div>
+<div class="section-title" id="review" style="margin-top:6px"><h2 style="font-size:20px">Penalties to review<% if (review.length) { %> <span class="nav-badge" style="font-size:13px;vertical-align:middle"><%= review.length %></span><% } %></h2><a class="more" href="/admin/settings">Review rules →</a></div>
 <div class="card" style="margin-bottom:22px">
   <% if (!review.length) { %><div class="empty">No serious penalties waiting for a decision.</div><% } else { %>
   <div class="tbl-wrap"><table class="tbl admin-tbl">

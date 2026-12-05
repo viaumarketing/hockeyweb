@@ -949,6 +949,30 @@ tr.susp-row a { color: #7f1d1d; }
 .pass-list { list-style: none; margin: 0; padding: 0; }
 .pass-list li { display: flex; align-items: center; justify-content: space-between; gap: 6px 12px; flex-wrap: wrap; padding: 12px 18px; border-bottom: 1px solid var(--line-2); }
 .pass-list li:last-child { border-bottom: 0; }
+
+/* alerts (account page): this device, which alerts come how, the devices with alerts on */
+#alerts [hidden] { display: none !important; }   /* buttons and badges set their own display */
+.al-device { padding: 14px 16px; margin-bottom: 16px; border-radius: 10px; background: #f8fafc; border: 1px solid var(--line-2); }
+.al-state { margin: 0 0 10px; font-weight: 600; }
+.al-state.al-bad { color: #b91c1c; }
+.al-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.al-actions:not(:has(button:not([hidden]))) { display: none; }
+.al-help { margin: 10px 0 0; color: var(--ink-2, #334155); }
+.al-grid { width: 100%; border-collapse: collapse; font-size: 14px; }
+.al-grid th, .al-grid td { padding: 9px 8px; border-bottom: 1px solid var(--line-2); text-align: center; vertical-align: middle; }
+.al-grid thead th { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); font-weight: 700; }
+.al-grid tbody th { text-align: left; font-weight: 700; }
+.al-grid th:first-child { text-align: left; padding-left: 0; }
+.al-grid tbody th small { display: block; font-weight: 400; color: var(--muted); font-size: 12.5px; margin-top: 2px; }
+.al-grid input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--accent); cursor: pointer; }
+.al-grid td { width: 92px; }
+.al-note { margin: 10px 0 0; color: var(--muted); }
+.al-h { font-size: 15px; margin: 22px 0 8px; }
+.al-devices { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line-2); }
+.al-devices li { display: flex; align-items: center; justify-content: space-between; gap: 6px 12px; flex-wrap: wrap; padding: 10px 0; border-bottom: 1px solid var(--line-2); }
+.al-devices li > span { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.al-devices .small { flex-basis: 100%; }
+@media (max-width: 520px) { .al-grid td { width: 64px; } .al-grid thead th { font-size: 11px; } }
 .pass-list li.is-off { color: var(--muted); }
 .pass-list .pass-what { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .pass-list .pass-do { display: flex; gap: 8px; flex-wrap: wrap; }

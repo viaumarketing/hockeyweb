@@ -11,6 +11,7 @@ const { back, str } = require('./admin-util');
 const { safeNext } = require('./auth');
 const passes = require('../lib/passes');
 const video = require('../lib/video');
+const notify = require('../lib/notify');
 
 const router = express.Router();
 
@@ -126,7 +127,7 @@ router.get('/account', (req, res) => {
     .filter((p, i) => p.d.live || p.status === 'pending' || p.status === 'past_due' || i < 5);
   const paid = video.access() === 'paid';
   res.render('public/account', {
-    title: 'My account', me, teams, following, mine, myPasses, passesOn: paid,
+    title: 'My account', me, teams, following, mine, myPasses, passesOn: paid, al: notify.forAccount(me.id),
     billing: passes.configured() && String(get('SELECT stripe_customer FROM users WHERE id = ?', me.id).stripe_customer || '').startsWith(passes.mode() + ':'),
     needPass: paid && !auth.isStaff(me) && !passes.coversAll(passes.entitlements(me.id)) && passes.onSale(),
   });

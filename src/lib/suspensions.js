@@ -260,7 +260,9 @@ function parse(d, existing) {
 
 function create(d, user) {
   const data = parse(d, null);
-  return insert('suspensions', { ...data, status: 'active', created_by: user ? user.id : null });
+  const id = insert('suspensions', { ...data, status: 'active', created_by: user ? user.id : null });
+  require('./notify').suspension(id, user);   // the team's managers are told
+  return id;
 }
 
 function edit(id, d) {

@@ -14,6 +14,7 @@ HockeyWeb is a complete platform for running a hockey league:
 - **Schedule generator**: enter each team's home dates (the ice it has booked), set how many times teams meet (for example 2 home and 2 away against each division rival, 1 and 1 against the other division), and the generator picks an opponent for every home date. It can also build a schedule on league game nights.
 - **Admin panel**: manage seasons, divisions, teams, rosters (edit the whole roster at once, or import a spreadsheet with a preview), players, the schedule (with the generator and CSV import), results, news (drafts, scheduled stories and previews), sponsors, users and branding. Nightly backups can be downloaded.
 - **Fan accounts**: fans create a free account, follow their teams and see each one's latest result and next game. Fans and league staff sign in on the same page, and forgotten passwords are reset by email.
+- **Alerts**: fans get alerts on their phone or computer, through the website, when their team's game starts, after each goal and at the final score, and by email if they want. League staff get alerts too: a trade to answer or approve, a suspension, a penalty to review.
 - **Game video**: a camera at each rink streams its games live on the game page, and every game is kept as a replay. The Watch page lists what's on now, what's coming and every replay. Watching is free for everyone, free with an account, or paid with a video pass.
 - **Video passes**: fans buy a pass for one game, a monthly pass for every game (it renews until they cancel), or a season pass, on Stripe's checkout page. The office sets the prices, sees the sales, refunds, cancels and gives passes.
 - **Sharing**: embeddable widgets, a public JSON API and calendar (ICS) feeds.
@@ -140,7 +141,7 @@ Team managers sign in to edit their own team's profile, website content, roster,
 
 - **Sign in** (the round icon at the top right of the league site, or `/login`) is one page for everyone: fans go on to their account and league staff to the office. Someone who signs in from a game page goes back to it.
 - **Creating an account** (`/signup`) takes an email address and a password of at least 8 characters, and optionally a name and a favourite team. The site emails a link to confirm the address.
-- **My account** (`/account`) shows the teams the fan follows, each with its last result, live game and next game and a link to add its games to their calendar. Fans also change their name, email and password there, or delete the account. Changing the email or the password, or deleting the account, asks for the current password. A new email address has to be confirmed, and the old one is told about the change.
+- **My account** (`/account`) shows the teams the fan follows, each with its last result, live game and next game and a link to add its games to their calendar, and the fan's [alerts](#alerts). Fans also change their name, email and password there, or delete the account. Changing the email or the password, or deleting the account, asks for the current password. A new email address has to be confirmed, and the old one is told about the change.
 - **Forgotten passwords** (`/forgot`): the site emails a link that works once, for one hour. Choosing a new password signs the account out on its other devices. The page gives the same answer whether or not an address has an account.
 - Fan accounts can't open the league office. League staff sign in on the same page and can follow teams too.
 - **League office → Fan Accounts** lists fans and how many follow each team. The office can search by email or name, send a password link, count an address as confirmed or delete an account. Staff accounts stay under **Users & Access**.
@@ -156,6 +157,19 @@ The site sends email through [Resend](https://resend.com). To set it up:
 4. In **League office → Email**, send yourself a test email.
 
 Until then nothing is sent. Each email waits in the outbox on **League office → Email**, where the league office can read it and pass a link on by hand. Links in emails start with the **Site URL** from Settings, or the address Railway gives the site. They never use an address taken from a visitor's request. The Email page lists the last 100 emails and whether each one went out. The list is kept for 90 days, and an email's text isn't kept once it's sent.
+
+## Alerts
+
+Fans get alerts about the teams they follow on their phone or computer. Alerts come through the website, so there's no app to install, and nothing to set up: the site makes its own key for alerts the first time it needs one.
+
+- **Turning them on.** On **My account → Alerts**, a fan presses **Turn on alerts on this device** and allows notifications when the browser asks. A test alert arrives right away. Alerts are turned on separately on each phone or computer. The card lists the devices with alerts on, and each has a button to turn it off. On an iPhone or iPad, the fan first adds the league to the Home Screen (in Safari: **Share → Add to Home Screen**) and opens it from there. The card explains this on those devices.
+- **What fans get.** On their phone or computer: when a game starts, each goal with the score and the scorer, the final score, and a game today or tomorrow that is postponed or cancelled. By email, if they ask for it: one email on the morning of game day with the day's games, the final score, and postponed or cancelled games. Each fan picks which alerts they want on the same card. Email alerts go only to confirmed email addresses.
+- **When they go out.** A goal goes out 30 seconds after it's entered. If the scorekeeper takes it back in that time, nothing goes out, and if they fix it, the fixed goal goes out. The final score replaces goals still waiting. Game alerts go out only on the day of the game (and the night after, for a game that ends after midnight), so a score fixed in the office a week later sends nothing. Each alert goes out once, even if a game is reopened and finished again.
+- **League staff** get alerts about the office's work. Team managers hear when a trade is proposed to their team, when it's approved or rejected, and when one of their players is suspended. Admins hear when a trade is waiting for the league's approval and when a penalty needs review, such as a game misconduct. Staff turn alerts on under **My account** in the league office. Office emails are off unless they turn them on. Whoever did something isn't alerted about it.
+- **Stopping emails.** Every alert email has a **Stop these emails** link, and mail apps can show their own unsubscribe button. Either one stops that kind of email without signing in.
+- **League office → Alerts** shows how many devices have alerts on, how many fans get each kind of email, and the recent alerts with how many devices got each one. There the office can turn game alerts off for the whole league (staff alerts keep working), choose the hour game-day emails go out, and send a test alert to their own devices.
+
+Alerts reach phones and computers through the push service of each browser's maker (Google, Mozilla, Apple or Microsoft). Email alerts need the mail service set up (see [Email](#email)). Emails sent together go out about half a second apart, within the mail service's limit.
 
 ## Game video
 
@@ -471,6 +485,7 @@ To restore a copy, stop the service, put the copy in place of `DATA_DIR/league.d
 - Uploaded images are checked by their content, not their name, and served so that they can't run scripts.
 - Players' birthdates show only the year on the public site and in the API.
 - Video plays only through links the site signs, which expire after 8 hours, so a copied link stops working and the league decides who can watch. A camera's stream key is shown only to the league office and the managers of the teams that play at that rink. Notices from Cloudflare are accepted only with a valid, recent signature.
+- Alerts are encrypted for each device and signed with the site's own key, so only that device can read them and the push service knows they come from the site. Alerts are only sent to the browser makers' push services. The link that stops alert emails is signed, so it can't be changed to stop someone else's emails.
 - Fans pay on Stripe's own page, so card numbers never reach the site. A pass starts only when Stripe confirms the payment (the site asks Stripe itself, whatever the page or notice says), each checkout makes one pass at most, and Stripe's notices are accepted only with a valid signature less than five minutes old.
 
 ## Development
@@ -483,7 +498,7 @@ npm run dev
 npm test
 ```
 
-`npm run dev` restarts the server when its code changes, and reads page templates fresh on every request (`npm start` keeps them in memory). `npm test` runs the stats engine, clinched and eliminated, schedule generator, lists, trades, draft, routes, permissions, security, speed, fan account, video and video pass tests. The video tests talk to a stand-in for Cloudflare Stream on the same machine (`CLOUDFLARE_API_BASE` points the site at it), and the pass tests to a stand-in for Stripe (`STRIPE_API_BASE`).
+`npm run dev` restarts the server when its code changes, and reads page templates fresh on every request (`npm start` keeps them in memory). `npm test` runs the stats engine, clinched and eliminated, schedule generator, lists, trades, draft, routes, permissions, security, speed, fan account, video, video pass and alert tests. The video tests talk to a stand-in for Cloudflare Stream on the same machine (`CLOUDFLARE_API_BASE` points the site at it), the pass tests to a stand-in for Stripe (`STRIPE_API_BASE`), and the alert tests to a stand-in push service (`PUSH_TEST_ENDPOINT`) that decrypts each alert the way a browser does, and a stand-in for Resend (`RESEND_API_URL`).
 
 ```
 server.js              app setup, team-domain routing, error pages
@@ -499,10 +514,12 @@ src/lib/trades.js      trade proposals, approvals and execution
 src/lib/draft.js       draft order, picks, clock and board
 src/lib/accounts.js    fan accounts: sign-up, emailed links, followed teams
 src/lib/mail.js        email through Resend, or the office's outbox
+src/lib/notify.js      alerts: who gets which, when they go out, staff alerts, the link that stops emails
+src/lib/push.js        sending one alert to one browser (web push: encrypted and signed)
 src/lib/video.js       game video: cameras, live video, replays, signed links (Cloudflare Stream or the demo)
 src/lib/passes.js      video passes: what each fan may watch, Stripe checkout, renewals, refunds, notices
 src/lib/secrets.js     keys the site keeps for itself, such as the one that signs video links
 src/routes/            public site, team sites, admin, API, widgets
 views/                 EJS templates
-public/                CSS, fonts, browser JavaScript (site.js, scorekeeper.js, draft.js) and the demo video
+public/                CSS, fonts, browser JavaScript (site.js, scorekeeper.js, draft.js, alerts.js), the alerts service worker (sw.js) and the demo video
 ```

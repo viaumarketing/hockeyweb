@@ -1,0 +1,62 @@
+<%- include('_head') %>
+<%
+  const _on = s.alerts_on !== '0';
+  const _hour = Number.parseInt(s.alerts_gameday_hour, 10) || 9;
+  const _when = ms => { const p = fmt.localParts(ms, s.timezone); return `${fmt.fmtDate(p.date)}, ${fmt.fmtTime(p.time)}`; };
+  const _kinds = { start: 'Game starting', goal: 'Goal', final: 'Final score', change: 'Postponed or cancelled', gameday: 'Game-day emails', trade: 'Trade', suspension: 'Suspension', review: 'Penalty to review' };
+%>
+<div class="stat-tiles">
+  <div class="tile"><b><%= o.devices.n %></b><span>Phones and computers with alerts on<%= o.devices.people ? ` · ${o.devices.people} ${o.devices.people === 1 ? 'person' : 'people'}` : '' %></span></div>
+  <div class="tile"><b><%= o.email.final %></b><span>Fans who get final scores by email</span></div>
+  <div class="tile"><b><%= o.email.gameday %></b><span>Fans who get game-day emails</span></div>
+  <div class="tile"><b><%= o.week.n %></b><span>Alerts in the last 7 days<%= o.week.delivered ? ` · ${o.week.delivered} delivered` : '' %><%= o.week.emails ? ` · ${o.week.emails} email${o.week.emails === 1 ? '' : 's'}` : '' %></span></div>
+</div>
+
+<div class="layout" style="grid-template-columns:minmax(0,1fr) 340px">
+  <div class="stack">
+    <div class="card"><div class="card-h"><h2>Game alerts for fans</h2><% if (_on) { %><span class="badge badge-final">✓ On</span><% } else { %><span class="badge badge-ppd">Off</span><% } %></div>
+    <div class="card-b">
+      <p>Fans who follow a team get an alert on their phone or computer when its game starts, after each goal and at the final score, and when a game today or tomorrow is postponed or cancelled. They can also ask for emails: on game day, and with the final score. Each fan turns alerts on from their account page and picks which ones they want; nothing needs setting up here.</p>
+      <p class="small muted">Alerts go out only for games played today (or yesterday, for a game that ends after midnight), so a score corrected later sends nothing. A goal waits 30 seconds before it goes out, so a goal the scorekeeper takes back or corrects right away is sent right, or not at all. On an iPhone or iPad, a fan adds the league to their Home Screen first (the account page shows how).</p>
+      <form method="post" action="/admin/alerts" class="stack-form" style="margin-top:14px">
+        <label class="check"><input type="checkbox" name="alerts_on" value="1"<%= _on ? ' checked' : '' %>> Send game alerts to fans (on phones and by email)</label>
+        <label class="field" style="max-width:280px"><span>Game-day emails go out at</span>
+          <select name="alerts_gameday_hour"><% for (let h = 5; h <= 15; h++) { %><option value="<%= h %>"<%= h === _hour ? ' selected' : '' %>><%= fmt.fmtTime(`${String(h).padStart(2, '0')}:00`) %></option><% } %></select>
+          <small>League time (<%= s.timezone %>), about the games still to come that day</small></label>
+        <div><button class="btn btn-primary">Save</button></div>
+      </form>
+    </div></div>
+
+    <div class="card"><div class="card-h"><h2>Recent alerts</h2><span class="small muted">The last 60 that reached someone. Kept for 90 days.</span></div>
+    <div class="tbl-wrap"><table class="tbl admin-tbl">
+      <thead><tr><th>When</th><th>Alert</th><th class="num">Devices</th><th class="num">Emails</th></tr></thead>
+      <tbody>
+      <% for (const r of o.recent) { %>
+        <tr>
+          <td class="nowrap small"><%= _when(r.created_at) %></td>
+          <td><span class="small muted"><%= _kinds[r.kind] || r.kind %></span><br><% if (r.game_id) { %><a href="/games/<%= r.game_id %>" target="_blank"><%= r.title %></a><% } else { %><%= r.title %><% } %></td>
+          <td class="num nowrap"><% if (r.devices) { %><%= r.delivered %> of <%= r.devices %><% if (r.failed) { %><div class="small" style="color:#b91c1c"><%= r.failed %> not delivered</div><% } %><% if (r.gone) { %><div class="small muted"><%= r.gone %> turned off</div><% } %><% } else { %>–<% } %></td>
+          <td class="num"><%= r.emails || '–' %></td>
+        </tr>
+      <% } %>
+      <% if (!o.recent.length) { %><tr><td colspan="4" class="muted" style="text-align:center;padding:28px">No alerts yet. They show here once fans turn alerts on and games are played.</td></tr><% } %>
+      </tbody>
+    </table></div></div>
+  </div>
+  <aside class="stack">
+    <div class="card"><div class="card-h"><h3>Your alerts</h3></div><div class="card-b">
+      <p class="small" style="margin-top:0">League staff get alerts about the office's work: admins when a trade is waiting for approval and when a penalty needs review; team managers when a trade is proposed to their team, when the league decides on it, and when one of their players is suspended.</p>
+      <% if (mine.length) { %>
+      <p class="small">Alerts are on for <b><%= mine.length %></b> of your devices.</p>
+      <form method="post" action="/admin/alerts/test"><button class="btn btn-block">Send a test alert to my devices</button></form>
+      <% } else { %>
+      <p class="small">Turn them on, on each phone or computer, from <a href="/admin/account#alerts">My account</a>.</p>
+      <% } %>
+    </div></div>
+    <div class="card"><div class="card-h"><h3>Email</h3></div><div class="card-b small">
+      <p style="margin-top:0">Alert emails go out through the site's mail service (<a href="/admin/email">Email</a>), a little apart, and each has a link that stops it. <%= o.email.change %> fan<%= o.email.change === 1 ? '' : 's' %> get emails about postponed and cancelled games<%= o.email.office ? `, ${o.email.office} staff get office emails` : '' %>.</p>
+      <p style="margin-bottom:0">Only confirmed email addresses get alert emails.</p>
+    </div></div>
+  </aside>
+</div>
+<%- include('_foot') %>

@@ -85,7 +85,17 @@ function subscribe(req, res, gameIds, topics) {
   req.on('close', () => clients.delete(client));
 }
 
+// Other parts of the site that act on what happens in games (alerts, notify.js): fn(gameId, what)
+// for each change that says what happened (the start, a goal, the final...), watched or not.
+const listeners = [];
+function onPublish(fn) { listeners.push(fn); }
+
 function publish(gameId, extra) {
+  if (extra) {
+    for (const fn of listeners) {
+      try { fn(Number(gameId), extra); } catch (e) { console.error('[live] listener:', e); }
+    }
+  }
   const st = gameState(gameId);
   if (!st) return;
   if (extra) st.event = extra;
@@ -123,4 +133,4 @@ ping.unref();
 
 function clientCount() { return clients.size; }
 
-module.exports = { gameState, subscribe, publish, publishVideo, publishTopic, clientCount, getSettings, MAX_CLIENTS };
+module.exports = { gameState, subscribe, publish, onPublish, publishVideo, publishTopic, clientCount, getSettings, MAX_CLIENTS };

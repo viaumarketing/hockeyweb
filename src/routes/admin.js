@@ -1144,7 +1144,7 @@ router.post('/users', adminOnly, async (req, res) => {
   back(res, '/admin/users', 'User created');
 });
 
-router.get('/account', (req, res) => res.render('admin/account', { title: 'My Account' }));
+router.get('/account', (req, res) => res.render('admin/account', { title: 'My Account', al: require('../lib/notify').forAccount(req.user.id) }));
 router.post('/account', async (req, res) => {
   const u = get('SELECT * FROM users WHERE id = ?', req.user.id);
   if (!(await checkPassword(str(req.body.current), u.password_hash))) return back(res, '/admin/account', 'Current password is incorrect', true);

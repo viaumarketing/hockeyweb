@@ -7,7 +7,8 @@ const { all, get, run: loud, quiet } = require('../db');
 const run = (sql, ...p) => quiet(() => loud(sql, ...p));
 const { getSettings } = require('./settings');
 
-const API = 'https://api.resend.com/emails';
+// RESEND_API_URL is for the tests, which use a stand-in on this machine
+const API = () => process.env.RESEND_API_URL || 'https://api.resend.com/emails';
 const KEEP_DAYS = 90;
 
 const configured = () => !!process.env.RESEND_API_KEY;
@@ -41,8 +42,9 @@ function linkOrigin(req) {
 }
 
 // One simple layout for every message: a heading, a few lines, an optional button, a footnote.
-// Values are escaped here; callers pass plain text.
-function compose({ heading, lines = [], button, after = [] }) {
+// Values are escaped here; callers pass plain text. unsubscribe: the address of the page that
+// stops this kind of email (alerts the reader asked for), linked at the bottom.
+function compose({ heading, lines = [], button, after = [], unsubscribe }) {
   const s = getSettings();
   const brand = /^#[0-9a-f]{3,8}$/i.test(s.primary_color || '') ? s.primary_color : '#0b1f3a';
   const accent = /^#[0-9a-f]{3,8}$/i.test(s.accent_color || '') ? s.accent_color : '#c8102e';
@@ -58,20 +60,31 @@ ${button ? `<p style="margin:22px 0"><a href="${esc(button.url)}" style="display
 <p style="margin:0 0 14px;font-size:12px;line-height:1.5;color:#64748b">If the button doesn't work, copy this address into your browser:<br><span style="word-break:break-all">${esc(button.url)}</span></p>` : ''}
 ${after.map(p).join('\n')}
 </td></tr>
-<tr><td style="padding:14px 24px 22px;font-size:12px;color:#94a3b8">${esc(s.league_name)}${s.contact_email ? ' · ' + esc(s.contact_email) : ''}</td></tr>
+<tr><td style="padding:14px 24px 22px;font-size:12px;color:#94a3b8">${esc(s.league_name)}${s.contact_email ? ' · ' + esc(s.contact_email) : ''}${unsubscribe ? `<br>You get these emails because you turned them on in your account. <a href="${esc(unsubscribe)}" style="color:#64748b">Stop these emails</a>` : ''}</td></tr>
 </table></td></tr></table></body></html>`;
-  const text = [heading, '', ...lines.flatMap(l => [l, '']), ...(button ? [`${button.label}: ${button.url}`, ''] : []), ...after.flatMap(l => [l, '']), '— ' + s.league_name].join('\n');
+  const text = [heading, '', ...lines.flatMap(l => [l, '']), ...(button ? [`${button.label}: ${button.url}`, ''] : []), ...after.flatMap(l => [l, '']), '— ' + s.league_name,
+    ...(unsubscribe ? ['', `You get these emails because you turned them on in your account. Stop them: ${unsubscribe}`] : [])].join('\n');
   return { html, text };
 }
 
 const pending = new Set();   // sends in flight (tests wait for them)
 
+// Many emails at once (alerts) go out one after another, a little apart, inside the mail service's
+// limit on how fast a site may send (2 a second at Resend)
+const gap = () => Math.max(0, Number(process.env.MAIL_GAP_MS ?? 550) || 0);
+let line = Promise.resolve();
+function inLine(fn) {
+  const p = line.then(fn);
+  line = p.then(() => new Promise(r => setTimeout(r, gap())), () => {});
+  return p;
+}
+
 // Send one message (or keep it in the outbox). Returns the log row's id at once; the send itself
-// finishes in the background and its result is written to the log.
-function send({ to, subject, heading, lines, button, after, kind = null, userId = null }) {
+// finishes in the background and its result is written to the log. paced: one of many sent at once.
+function send({ to, subject, heading, lines, button, after, kind = null, userId = null, unsubscribe = null, paced = false }) {
   const addr = String(to || '').trim();
   if (!EMAIL.test(addr)) return null;
-  const { html, text } = compose({ heading: heading || subject, lines, button, after });
+  const { html, text } = compose({ heading: heading || subject, lines, button, after, unsubscribe });
   const now = Date.now();
   run('DELETE FROM email_log WHERE created_at < ?', now - KEEP_DAYS * 86400000);
   if (!configured()) {
@@ -80,12 +93,14 @@ function send({ to, subject, heading, lines, button, after, kind = null, userId 
   }
   const id = Number(run('INSERT INTO email_log (to_addr, subject, kind, status, user_id, created_at) VALUES (?, ?, ?, ?, ?, ?)',
     addr, subject, kind, 'sending', userId, now).lastInsertRowid);
-  const p = (async () => {
+  // a mail app's own "unsubscribe" button uses these (one click, RFC 8058)
+  const headers = unsubscribe ? { 'List-Unsubscribe': `<${unsubscribe}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } : null;
+  const deliver = async () => {
     try {
-      const r = await fetch(API, {
+      const r = await fetch(API(), {
         method: 'POST',
         headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ from: fromLine(), to: [addr], subject, html, text, ...(replyTo() ? { reply_to: replyTo() } : {}) }),
+        body: JSON.stringify({ from: fromLine(), to: [addr], subject, html, text, ...(replyTo() ? { reply_to: replyTo() } : {}), ...(headers ? { headers } : {}) }),
         signal: AbortSignal.timeout(15000),
       });
       if (r.ok) return run("UPDATE email_log SET status = 'sent' WHERE id = ?", id);
@@ -96,7 +111,8 @@ function send({ to, subject, heading, lines, button, after, kind = null, userId 
     } catch (e) {
       run("UPDATE email_log SET status = 'failed', error = ? WHERE id = ?", String(e && e.message || e).slice(0, 300), id);
     }
-  })().finally(() => pending.delete(p));
+  };
+  const p = (paced ? inLine(deliver) : deliver()).finally(() => pending.delete(p));
   pending.add(p);
   return id;
 }

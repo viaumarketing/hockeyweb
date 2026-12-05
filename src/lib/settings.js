@@ -37,6 +37,8 @@ const DEFAULTS = {
   pass_month: '1499',
   pass_season: '7999',
   pass_currency: 'cad',
+  alerts_on: '1',                           // fans get game alerts (phone and email), see notify.js
+  alerts_gameday_hour: '9',                 // the hour, league time, game-day emails go out
 };
 
 const NUMERIC = ['period_minutes', 'ot_minutes', 'playoff_ot_minutes'];

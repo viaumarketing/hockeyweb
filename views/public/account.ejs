@@ -51,10 +51,11 @@
         <% } %>
       </div>
       <% } %>
-      <div class="card">
+      <%- include('../partials/alerts-card', { al, backTo: '/account' }) %>
+      <div class="card" id="teams">
         <div class="card-h"><h2>Teams I follow</h2><span class="muted small"><%= following.size %> of <%= teams.length %></span></div>
         <div class="card-b">
-          <% if (!following.size) { %><p class="muted" style="margin-top:0">Pick your teams to see their latest results and next games here.</p><% } %>
+          <% if (!following.size) { %><p class="muted" style="margin-top:0">Pick your teams to see their latest results and next games here, and to get their alerts.</p><% } %>
           <form method="post" action="/account/teams">
             <div class="team-picks">
               <% for (const t of teams) { %>

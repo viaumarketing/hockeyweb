@@ -1,0 +1,58 @@
+<%# Alerts: turning them on for this phone or computer (public/js/alerts.js), and choosing which
+    ones come by alert and by email. al: notify.forAccount(); backTo: the page to come back to %>
+<% const _rows = [
+  ['gameday', 'The morning of a game: when and where'],
+  ['start', 'When the puck drops'],
+  ['goal', 'Every goal, with the score'],
+  ['final', 'The final score and who scored'],
+  ['change', 'A game today or tomorrow is postponed or cancelled'],
+].concat(al.staff ? [['office', 'Trades and suspensions for you, penalties to review']] : []); %>
+<div class="card" id="alerts">
+  <div class="card-h"><h2>Alerts</h2><span class="small muted">About the teams you follow</span></div>
+  <div class="card-b">
+    <div class="al-device" data-alerts data-key="<%= al.key %>" data-devices="<%= JSON.stringify(al.devices.map(d => ({ id: d.id, endpoint: d.endpoint }))) %>">
+      <p class="al-state" data-al-state aria-live="polite">Get alerts on this phone or computer for goals, final scores and more.</p>
+      <div class="al-actions">
+        <button type="button" class="btn btn-primary" data-al-on hidden>🔔 Turn on alerts on this device</button>
+        <button type="button" class="btn" data-al-test hidden>Send a test alert</button>
+        <button type="button" class="btn" data-al-off hidden>Turn off on this device</button>
+      </div>
+      <p class="small al-help" data-al-ios hidden>On an iPhone or iPad, alerts work once the league is on your Home Screen: in Safari, tap the <b>Share</b> button, then <b>Add to Home Screen</b>. Open the league from your Home Screen, sign in, and turn alerts on here.</p>
+      <p class="small al-help" data-al-blocked hidden>To get alerts, allow notifications for this site in your browser's settings (the icon beside the address, or Settings), then reload this page.</p>
+      <noscript><p class="small al-help">Alerts need JavaScript, which is turned off in this browser.</p></noscript>
+    </div>
+    <form method="post" action="/account/alerts">
+      <input type="hidden" name="back" value="<%= backTo %>">
+      <div class="tbl-wrap"><table class="al-grid">
+        <caption class="sr-only">Which alerts you get</caption>
+        <thead><tr><th scope="col">Alert</th><th scope="col">Phone or computer</th><th scope="col">Email</th></tr></thead>
+        <tbody>
+        <% for (const [k, hint] of _rows) { %>
+          <tr>
+            <th scope="row"><%= al.labels[k] %><small><%= hint %></small></th>
+            <td><% if (k in al.prefs.push) { %><input type="checkbox" name="push_<%= k %>" value="1" aria-label="<%= al.labels[k] %> on this phone or computer"<%= al.prefs.push[k] ? ' checked' : '' %>><% } else { %><span class="muted" title="Email only">–</span><% } %></td>
+            <td><% if (k in al.prefs.email) { %><input type="checkbox" name="email_<%= k %>" value="1" aria-label="<%= al.labels[k] %> by email"<%= al.prefs.email[k] ? ' checked' : '' %>><% } else { %><span class="muted" title="Alerts only">–</span><% } %></td>
+          </tr>
+        <% } %>
+        </tbody>
+      </table></div>
+      <% if (s.alerts_on === '0') { %><p class="small al-note">The league has turned game alerts off for now. Your choices are kept for when they're back.</p><% } %>
+      <% if (!al.follows) { %><p class="small al-note">Game alerts are about the teams you follow. <%- backTo === '/account' ? 'Pick your teams below.' : 'Pick your teams on <a href="/account#teams">your account page</a> on the league site.' %></p><% } %>
+      <% if (!al.verified) { %><p class="small al-note">Email alerts start once you confirm your email address.</p><% } %>
+      <div class="form-actions"><button class="btn btn-primary">Save my alerts</button></div>
+    </form>
+    <% if (al.devices.length) { %>
+    <h3 class="al-h">Devices with alerts on</h3>
+    <ul class="al-devices">
+      <% for (const d of al.devices) { %>
+      <li data-device="<%= d.id %>">
+        <span><b><%= d.device || 'A browser' %></b> <span class="badge badge-final" data-this-device hidden>This device</span>
+          <span class="small muted">Since <%= fmt.fmtDate(fmt.localParts(d.created_at, s.timezone).date, 'medium') %><%= d.fails && d.last_error ? ' · last alert not delivered' : '' %></span></span>
+        <form method="post" action="/account/push/delete" class="inline-form"><input type="hidden" name="id" value="<%= d.id %>"><input type="hidden" name="back" value="<%= backTo %>"><button class="btn btn-sm">Turn off</button></form>
+      </li>
+      <% } %>
+    </ul>
+    <% } %>
+  </div>
+</div>
+<script src="<%= asset('/static/js/alerts.js') %>" defer></script>

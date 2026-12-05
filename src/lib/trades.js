@@ -7,6 +7,7 @@ const { all, get, run, tx, insert, update } = require('../db');
 const { currentSeason } = require('./settings');
 const { teamsMap } = require('./stats');
 const lists = require('./lists');
+const alerts = () => require('./notify');   // staff alerts: a trade to answer, to approve, decided
 
 const STATUS = {
   pending: 'Waiting for teams',
@@ -107,7 +108,7 @@ function propose(data, user) {
   for (const id of teamIds) {
     if (!rows.some(r => r.from_team_id === id || r.to_team_id === id)) throw badReq(`${team(id).city} ${team(id).name} gives and receives nothing in this trade`);
   }
-  return tx(() => {
+  const tradeId = tx(() => {
     const id = insert('trades', {
       status: 'pending', season_id: season ? season.id : null, created_by: user.id,
       proposed_by_team_id: user.role === 'team' ? user.team_id : null, notes: clean(data.notes) || null,
@@ -119,6 +120,8 @@ function propose(data, user) {
     for (const r of rows) insert('trade_items', { trade_id: id, ...r });
     return id;
   });
+  alerts().trade('proposed', tradeId, user);   // the teams asked to answer are told
+  return tradeId;
 }
 
 function getTrade(id) {
@@ -163,6 +166,8 @@ function respond(tradeId, teamId, accept, user) {
       update('trades', t.id, { status: 'league' });
     }
   });
+  // a team said no (the others are told), or the last team said yes (the league is)
+  alerts().trade(accept ? 'league' : 'rejected', t.id, user);
   return getTrade(t.id);
 }
 
@@ -181,6 +186,7 @@ function decide(tradeId, approve, note, user) {
   if (!approve) {
     if (!['pending', 'league'].includes(t.status)) throw badReq('This trade has already been decided', 409);
     update('trades', t.id, { status: 'rejected', league_note: clean(note) || 'Not approved by the league', decided_by: user.id, decided_at: nowISO() });
+    alerts().trade('decided', t.id, user);
     return getTrade(t.id);
   }
   if (t.status !== 'league') throw badReq('Every team must accept the trade before the league approves it', 409);
@@ -190,6 +196,7 @@ function decide(tradeId, approve, note, user) {
     for (const i of t.items) execute(i, season);
     update('trades', t.id, { status: 'approved', league_note: clean(note) || null, decided_by: user.id, decided_at: nowISO(), season_id: season ? season.id : t.season_id });
   });
+  alerts().trade('decided', t.id, user);
   return getTrade(t.id);
 }
 

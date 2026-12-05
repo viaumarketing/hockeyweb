@@ -516,7 +516,8 @@ router.get('/sitemap.xml', (req, res) => {
   res.type('application/xml').set('Cache-Control', 'public, max-age=3600')
     .send(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join('\n')}\n</urlset>\n`);
 });
-// "Add to home screen" on a phone: the league's name, colours and logo
+// "Add to home screen" on a phone: the league's name, colours and logo. Opened from the home
+// screen it runs as an app (standalone), which an iPhone needs before it shows the league's alerts.
 router.get('/manifest.webmanifest', (req, res) => {
   const s = getSettings();
   const icons = [];
@@ -528,7 +529,7 @@ router.get('/manifest.webmanifest', (req, res) => {
     if (size) icons.push({ src: logo, sizes: `${size.w}x${size.h}`, type });
   }
   res.type('application/manifest+json').set('Cache-Control', 'public, max-age=3600').send(JSON.stringify({
-    name: s.league_name, short_name: s.league_short || s.league_name, start_url: '/', display: 'minimal-ui',
+    name: s.league_name, short_name: s.league_short || s.league_name, start_url: '/', display: 'standalone',
     theme_color: fmt.safeColor(s.primary_color), background_color: '#f2f4f8', icons,
   }));
 });

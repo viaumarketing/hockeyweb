@@ -1,17 +1,18 @@
 'use strict';
-// League office: fan accounts (find one, send a password link, confirm or remove it) and the
-// site's email (whether a mail service is set up, what was sent, and the outbox when it isn't).
+// League office: fan accounts (find one, send a password link, confirm or remove it), the site's
+// email (whether a mail service is set up, what was sent, and the outbox when it isn't), and alerts.
 const express = require('express');
 const { all, get, run, quiet } = require('../db');
 const { requireRole } = require('../lib/auth');
-const { getSettings } = require('../lib/settings');
+const { getSettings, setSettings } = require('../lib/settings');
 const acct = require('../lib/accounts');
 const mail = require('../lib/mail');
+const notify = require('../lib/notify');
 const { back, str, notFound } = require('./admin-util');
 
 const router = express.Router();
 const adminOnly = requireRole('admin');
-router.use(['/fans', '/email'], adminOnly);
+router.use(['/fans', '/email', '/alerts'], adminOnly);
 
 const PER = 50;
 // a LIKE pattern for text typed in a search box: % and _ match themselves
@@ -84,6 +85,21 @@ router.post('/email/test', (req, res) => {
 router.post('/email/clear', (req, res) => {
   const n = quiet(() => run("DELETE FROM email_log WHERE status = 'outbox'")).changes;
   back(res, '/admin/email', `${n} email${n === 1 ? '' : 's'} removed from the outbox.`);
+});
+
+// ---------- alerts ----------
+router.get('/alerts', (req, res) => {
+  res.render('admin/alerts', { title: 'Alerts', o: notify.overview(), mine: notify.devices(req.user.id) });
+});
+router.post('/alerts', (req, res) => {
+  const h = Number.parseInt(req.body.alerts_gameday_hour, 10);
+  setSettings({ alerts_on: req.body.alerts_on === '1' ? '1' : '0', alerts_gameday_hour: Number.isInteger(h) && h >= 0 && h <= 20 ? String(h) : '9' });
+  back(res, '/admin/alerts', req.body.alerts_on === '1' ? 'Saved. Fans get game alerts.' : 'Saved. Game alerts are off: fans get none until you turn them back on.');
+});
+router.post('/alerts/test', async (req, res) => {
+  const r = await notify.test(req.user.id);
+  if (!r.devices) return back(res, '/admin/alerts', 'Turn alerts on for one of your devices first (My account).', true);
+  back(res, '/admin/alerts', r.delivered ? `A test alert is on its way to ${r.delivered === 1 ? 'your device' : `${r.delivered} devices`}.` : "The test alert couldn't be sent. Try again in a few minutes.", !r.delivered);
 });
 
 module.exports = router;

@@ -240,6 +240,38 @@ CREATE TABLE IF NOT EXISTS email_log (
 );
 CREATE INDEX IF NOT EXISTS email_log_time ON email_log(created_at);
 
+-- Alerts on phones and computers (web push): one row per browser that turned them on. The address
+-- is at the browser's push service; the two keys encrypt each alert for that browser alone.
+CREATE TABLE IF NOT EXISTS push_subs (
+  id          INTEGER PRIMARY KEY,
+  user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  endpoint    TEXT NOT NULL UNIQUE,
+  p256dh      TEXT NOT NULL,
+  auth        TEXT NOT NULL,
+  device      TEXT,                       -- "Chrome on Android", to tell a fan's devices apart
+  created_at  INTEGER NOT NULL,
+  last_ok_at  INTEGER,                    -- last alert the push service took
+  fails       INTEGER NOT NULL DEFAULT 0, -- refusals in a row; the device is dropped after several
+  last_error  TEXT                        -- what the push service said the last time it refused
+);
+CREATE INDEX IF NOT EXISTS push_subs_user ON push_subs(user_id);
+
+-- Alerts sent (a goal, a final score, a trade to approve...): one row each, so none goes out
+-- twice, with what happened to it. Kept 90 days.
+CREATE TABLE IF NOT EXISTS alerts_sent (
+  key         TEXT PRIMARY KEY,           -- 'goal:123', 'final:45', 'gameday:2026-12-05', ...
+  kind        TEXT NOT NULL,
+  title       TEXT,
+  game_id     INTEGER,
+  devices     INTEGER NOT NULL DEFAULT 0,
+  delivered   INTEGER NOT NULL DEFAULT 0,
+  failed      INTEGER NOT NULL DEFAULT 0,
+  gone        INTEGER NOT NULL DEFAULT 0, -- devices whose alerts were turned off (removed)
+  emails      INTEGER NOT NULL DEFAULT 0,
+  created_at  INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS alerts_sent_time ON alerts_sent(created_at);
+
 -- ---------------------------------------------------------------------------
 -- Video: a camera at each rink sends its games to the video service (Cloudflare Stream), which
 -- plays them live on the game pages and keeps each broadcast as a replay

@@ -3,7 +3,7 @@
   <div class="acct-wrap">
     <form class="card acct-card" method="post" action="/signup">
       <h1>Create your account</h1>
-      <p class="muted">It's free. Follow your favourite <%= s.league_short %> teams.</p>
+      <p class="muted">It's free. Follow your favourite <%= s.league_short %> teams and get alerts on your phone for their goals and final scores.</p>
       <% if (error) { %><div class="alert alert-err" role="alert"><%= error %></div><% } %>
       <input type="hidden" name="next" value="<%= next %>">
       <div class="hp" aria-hidden="true"><label>Leave this empty <input type="text" name="website" tabindex="-1" autocomplete="off"></label></div>

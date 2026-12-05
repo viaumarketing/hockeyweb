@@ -1,0 +1,21 @@
+<%- include('../partials/head') %>
+<main id="main" class="page"><div class="container">
+  <div class="acct-wrap">
+    <div class="card acct-card">
+      <h1>Stop <%= x.name %>?</h1>
+      <p>For <b><%= email %></b>. You'll still get emails about your account itself, such as password links.</p>
+      <form method="post" action="/alerts/off">
+        <input type="hidden" name="u" value="<%= x.user.id %>"><input type="hidden" name="k" value="<%= x.kind %>"><input type="hidden" name="t" value="<%= token %>">
+        <button class="btn btn-primary btn-block">Stop <%= x.name %></button>
+      </form>
+      <% if (x.kind !== 'all') { %>
+      <form method="post" action="/alerts/off" style="margin-top:10px">
+        <input type="hidden" name="u" value="<%= x.user.id %>"><input type="hidden" name="k" value="all"><input type="hidden" name="t" value="<%= allToken %>">
+        <button class="btn btn-block">Stop all alert emails</button>
+      </form>
+      <% } %>
+      <p class="small muted" style="margin-top:16px">You can choose which alerts you get, by email and on your phone, on <a href="/account#alerts">your account page</a>.</p>
+    </div>
+  </div>
+</div></main>
+<%- include('../partials/foot') %>

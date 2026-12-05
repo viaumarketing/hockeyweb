@@ -113,7 +113,7 @@ function addEvent(gameId, d) {
     touch(g.id);
     return newId;
   });
-  live.publish(g.id, ev.type === 'goal' ? { kind: 'goal', team_id: ev.team_id } : { kind: ev.type });
+  live.publish(g.id, ev.type === 'goal' ? { kind: 'goal', team_id: ev.team_id, event_id: id } : { kind: ev.type, event_id: id });
   return id;
 }
 
@@ -130,7 +130,7 @@ function updateEvent(gameId, eventId, d) {
     recomputeScore(g.id);
     touch(g.id);
   });
-  live.publish(g.id);
+  live.publish(g.id, { kind: 'edit', event_id: existing.id });
 }
 
 function deleteEvent(gameId, eventId) {
@@ -392,7 +392,7 @@ function setStatus(gameId, status) {
       period = 0, intermission = 0, clock_running = 0, clock_remaining = NULL, clock_set_at = NULL WHERE id = ?`, status, g.id);
   }
   touch(g.id);
-  live.publish(g.id);
+  live.publish(g.id, { kind: 'status', status });
 }
 
 // Quick result entry (final score only, no play-by-play)
