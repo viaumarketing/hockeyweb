@@ -371,27 +371,39 @@ function suggestFinalType(g) {
   return 'REG';
 }
 
+// The signatures on the game sheet were for a result that no longer stands (officials.js)
+function unsign(gameId) {
+  run('DELETE FROM game_signoffs WHERE game_id = ?', gameId);
+  run('UPDATE games SET official_at = NULL, official_by = NULL WHERE id = ? AND official_at IS NOT NULL', gameId);
+}
+
 function reopen(gameId) {
   const g = getGame(gameId);
-  run(`UPDATE games SET status = 'live', so_winner_team_id = NULL, final_type = NULL, clock_running = 0 WHERE id = ?`, g.id);
-  recomputeScore(g.id);
-  touch(g.id);
+  tx(() => {
+    run(`UPDATE games SET status = 'live', so_winner_team_id = NULL, final_type = NULL, clock_running = 0 WHERE id = ?`, g.id);
+    unsign(g.id);
+    recomputeScore(g.id);
+    touch(g.id);
+  });
   live.publish(g.id);
 }
 
 function setStatus(gameId, status) {
   const g = getGame(gameId);
   if (!['scheduled', 'postponed', 'cancelled'].includes(status)) throw badReq('Bad status');
-  if (status === 'cancelled') run('UPDATE games SET status = ?, clock_running = 0 WHERE id = ?', status, g.id);
-  else {
-    // back to unplayed: a scoresheet has to be cleared first; a score typed in by hand goes
-    if (get('SELECT 1 FROM game_events WHERE game_id = ? LIMIT 1', g.id)) {
-      throw badReq(`This game has a scoresheet. Delete its goals and penalties in the scoresheet before marking it ${status}.`);
-    }
-    run(`UPDATE games SET status = ?, home_score = 0, away_score = 0, final_type = NULL, so_winner_team_id = NULL,
-      period = 0, intermission = 0, clock_running = 0, clock_remaining = NULL, clock_set_at = NULL WHERE id = ?`, status, g.id);
+  // back to unplayed: a scoresheet has to be cleared first; a score typed in by hand goes
+  if (status !== 'cancelled' && get('SELECT 1 FROM game_events WHERE game_id = ? LIMIT 1', g.id)) {
+    throw badReq(`This game has a scoresheet. Delete its goals and penalties in the scoresheet before marking it ${status}.`);
   }
-  touch(g.id);
+  tx(() => {
+    if (status === 'cancelled') run('UPDATE games SET status = ?, clock_running = 0 WHERE id = ?', status, g.id);
+    else {
+      run(`UPDATE games SET status = ?, home_score = 0, away_score = 0, final_type = NULL, so_winner_team_id = NULL,
+        period = 0, intermission = 0, clock_running = 0, clock_remaining = NULL, clock_set_at = NULL WHERE id = ?`, status, g.id);
+    }
+    unsign(g.id);
+    touch(g.id);
+  });
   live.publish(g.id, { kind: 'status', status });
 }
 
@@ -418,7 +430,7 @@ function setMeta(gameId, d) {
   for (const k of ['star1_id', 'star2_id', 'star3_id']) {
     if (fields[k] && !playerOnTeam(g, g.home_team_id, fields[k]) && !playerOnTeam(g, g.away_team_id, fields[k])) throw badReq('A star is not on either team');
   }
-  for (const k of ['officials', 'notes']) if (k in d) fields[k] = clean(d[k]);
+  for (const k of ['officials', 'notes']) if (k in d) fields[k] = clean(d[k]) == null ? null : String(d[k]).slice(0, k === 'officials' ? 300 : 5000) || null;
   if ('clock_mode' in d) {
     if (!CLOCK_MODES.includes(d.clock_mode)) throw badReq('Unknown clock mode');
     fields.clock_mode = d.clock_mode;

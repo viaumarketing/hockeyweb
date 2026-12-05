@@ -11,6 +11,7 @@ HockeyWeb is a complete platform for running a hockey league:
 - **Player lists**: protected lists, affiliate lists and any other list the league creates, with players from the system or external players.
 - **League rules**: edit penalty types and lengths, the points system and standings tiebreakers, and the playoff format: who qualifies, how they're seeded, byes, re-seeding, rounds and series lengths. The playoffs are built and scheduled from the standings, and the standings mark who has clinched a spot or first place and who is out.
 - **Suspensions**: suspend players, coaches and team staff for a number of games, until a date or indefinitely. A suspended person is marked on their profile, the roster and every game sheet they miss.
+- **Officials and game sheets**: the league's referees and linesmen, with a crew for every game. At the end of a game, a coach of each team and the referee sign the game sheet on the scorekeeper's tablet, and the referee's signature makes the result official. Referees' incident reports go straight to the league's discipline review.
 - **Schedule generator**: enter each team's home dates (the ice it has booked), set how many times teams meet (for example 2 home and 2 away against each division rival, 1 and 1 against the other division), and the generator picks an opponent for every home date. It can also build a schedule on league game nights.
 - **Admin panel**: manage seasons, divisions, teams, rosters (edit the whole roster at once, or import a spreadsheet with a preview), players, the schedule (with the generator and CSV import), results, news (drafts, scheduled stories and previews), sponsors, users and branding. Nightly backups can be downloaded.
 - **Fan accounts**: fans create a free account, follow their teams and see each one's latest result and next game. Fans and league staff sign in on the same page, and forgotten passwords are reset by email.
@@ -35,7 +36,7 @@ npm install
 npm start
 ```
 
-Open http://localhost:3000. On first start, the app creates a **demo league**: 12 fictional teams, full rosters, a previous season with playoffs, a current season with results up to today, and live games in progress. It also has protected and affiliate lists, last summer's completed draft, next summer's draft ready to start, and trades (some approved, one waiting for the Stallions to answer and one waiting for league approval).
+Open http://localhost:3000. On first start, the app creates a **demo league**: 12 fictional teams, full rosters, a previous season with playoffs, a current season with results up to today, and live games in progress. It also has protected and affiliate lists, last summer's completed draft, next summer's draft ready to start, and trades (some approved, one waiting for the Stallions to answer and one waiting for league approval). Every game has a crew of referees and linesmen, finished games have signed game sheets (the ones from the last game night still wait for the referee), and there are referees' incident reports, two of them waiting for the league's decision.
 
 | Login (at `/login`) | Password | Can do |
 | --- | --- | --- |
@@ -45,7 +46,7 @@ Open http://localhost:3000. On first start, the app creates a **demo league**: 1
 
 Fans create their own account at `/signup`.
 
-To watch the demo games play themselves (clock, shots, goals, penalties, overtime, shootouts):
+To watch the demo games play themselves (clock, shots, goals, penalties, overtime, shootouts and the signed game sheet):
 
 ```bash
 DEMO_SPEED=20 npm run demo
@@ -79,7 +80,7 @@ Open **Dashboard → Score live**, or open any game and choose *Score this game 
 
 1. **Lineups**: each team's active roster is dressed for you. Suspended players are left out and listed. Tap *Edit lineup* to scratch or add players.
 2. **Starting goalies**: the goalie with the most starts is picked. Tap *Change* to pick another.
-3. **Officials** (optional).
+3. **Officials**: the crew the league gave the game (see [Officials and game sheets](#officials-and-game-sheets)). Without one, type the officials' names (optional).
 4. **Time keeping**: *Run the clock here* (start and stop the game clock on the console; times fill in by themselves and the website shows the clock) or *Use the arena clock* (type the time from the scoreboard for each goal and penalty; the website shows the period only).
 
 Then tap **Start game** at the opening face-off.
@@ -98,7 +99,7 @@ Then tap **Start game** at the opening face-off.
 
 On a keyboard: **Space** starts and stops the clock, **V** / **H** add a visitor or home shot, **Shift+V** / **Shift+H** open a goal, number keys type a jersey number or time, **Enter** saves, **Esc** closes, **Ctrl+Z** undoes, and **?** shows help.
 
-**End game** shows a summary (goals by period, shots, penalties) to check, then makes the game final in regulation, overtime or a shootout, and asks for the three stars. Standings, stats, leaders and goalie records update right away. For games without a scoresheet, use **Quick final score** on the game's page.
+**End game** shows a summary (goals by period, shots, penalties) to check, then makes the game final in regulation, overtime or a shootout, and asks for the three stars. Standings, stats, leaders and goalie records update right away. Then a coach of each team and the referee **sign the game sheet** on the console, which makes the result official (see [Officials and game sheets](#officials-and-game-sheets)). For games without a scoresheet, use **Quick final score** on the game's page.
 
 ### Plus/minus, shots and time on ice
 
@@ -428,10 +429,32 @@ The league can **Lift** a suspension (end it early and keep the games already mi
 
 Team managers see their own team's suspensions under **Suspensions**; only the league office can create or change them.
 
+## Officials and game sheets
+
+**Admin → Officials** lists the league's referees and linesmen: number, whether they work as a referee or a linesman, level, email and phone, their games this season and their next game. *+ Add an official* adds one. Someone who has worked games stays on the list for the record: untick *Active* instead of deleting them, and they keep their games but aren't offered for new ones.
+
+**Crews.** Each game has up to two referees and two linesmen. Choose them on **Officials → Assign crews**, which lists the games of the next 1, 2 or 4 weeks, or on the game's own page. *Suggest* fills the empty places with officials who are free that day, giving games to those with the fewest so far. Nothing is saved until *Save crews*. An official put on two games close together on the same day is marked, and saving says so. The console shows the crew in its checklist and **Game info** tab; the game page and the API list the referees and linesmen once the game starts. A league without a list of officials can still type their names in the console.
+
+**Signing the game sheet.** Once a game is final, the console shows **✍ Sign the game sheet**: the score, goals by period, shots, penalties and the crew, with a line for each team and one for the referee.
+
+1. **A coach of each team signs.** Tap *Sign*, then the coach's name (the team's staff is listed; for anyone else, choose *Someone else…* and type a name and title), and sign in the white box with a finger, a pen or the mouse. Someone who can't sign on the screen can *Sign with the typed name*.
+2. **The referee signs last**, and that makes the result **official**. The console locks: from then on, only the league office can change the game. Until then, *Take off* removes a signature so it can be signed again.
+
+The league office sees the signatures on the game's page, under **Game sheet**. There it can *Make it official* without signatures (for a game sheet signed on paper) or *Clear the signatures* so the sheet is signed again. Reopening the game clears them too. The **Officials** page and the dashboard list the final games from the last week that the referee hasn't signed yet. The public game page shows that the result is official and which referee signed. The signatures themselves are shown only to league staff, never on the website or in the API.
+
+**Incident reports.** In the console, **📝 Incident report** lets the referee or a linesman report a fight, abuse of an official, a match penalty or anything else, from the start of the game until two days after it. They choose what happened and who it is about (a player, picked by number; a coach or staff member; the team; or someone else), pick the penalty it is about if there is one, write what happened and say who is writing. The report goes straight to the **discipline review** on the Suspensions page, next to the penalties waiting there, and the league's admins get an alert. Teams don't see reports.
+
+The league office reads each report and decides:
+
+- **Suspend…** opens the suspension form filled in from the report. Saving the suspension closes the report. If the suspension is deleted later, the report goes back to the review.
+- **No suspension** closes it, with an optional note. The penalty it is about leaves the review list too.
+
+The office can also add a report on a game's page (*+ Add a report*), for example one that came by email.
+
 ## Widgets, API and calendars
 
 - **Widgets** (`/embed/scoreboard`, `/embed/standings`, `/embed/schedule`, `/embed/leaders`, `/embed/news`): copy the iframe code from **Admin → Widgets & API** and paste it into any site (WordPress, Wix, Squarespace). Widgets update live.
-- **JSON API** (`/api/v1/...`): read-only and CORS-enabled. Covers league, teams, standings (with each team's clinched or eliminated mark), schedule, scoreboard, games, stats, players, news, playoffs (format, seeds and bracket), drafts, transactions, public lists, suspensions and roster moves (`/api/v1/roster-moves?team=<slug>`). Games carry their `stream_url`. Live streams (Server-Sent Events) are at `/api/live?games=1,2` for games and `/api/live?draft=1` for a draft.
+- **JSON API** (`/api/v1/...`): read-only and CORS-enabled. Covers league, teams, standings (with each team's clinched or eliminated mark), schedule, scoreboard, games, stats, players, news, playoffs (format, seeds and bracket), drafts, transactions, public lists, suspensions and roster moves (`/api/v1/roster-moves?team=<slug>`). Games carry their `stream_url`; once a game starts, its `referees` and `linesmen`; and `official` once the referee has signed the game sheet. Live streams (Server-Sent Events) are at `/api/live?games=1,2` for games and `/api/live?draft=1` for a draft.
 - **Calendars**: `/schedule.ics` and `/teams/<slug>/schedule.ics` can be subscribed to in Google, Apple or Outlook calendars. Events use team names, the rink's address and the stream link. Times are written in UTC, so every calendar shows them in its own time zone. A game with no time yet is an all-day event. Calendars check for changes every 6 hours.
 - **CSV export**: on the schedule and stats pages.
 
@@ -481,7 +504,8 @@ To restore a copy, stop the service, put the copy in place of `DATA_DIR/league.d
 - Links sent by email (confirming an address, choosing a new password) are stored as hashes too. Each works once, only the newest one works, and it stops working when the account's email address changes. Password links expire after an hour.
 - Fan accounts can't open the league office, and count like any visitor for live updates.
 - After 8 failed sign-ins to one account, or 20 from one address, sign-in is paused for 15 minutes.
-- Team managers can change their own team's games until they are final; after that, only the league office and scorekeepers can. Games from a past season can be changed only by the league office.
+- Team managers can change their own team's games until they are final; after that, only the league office and scorekeepers can. Once the referee signs the game sheet, only the league office can. Games from a past season can be changed only by the league office.
+- Signatures are checked strictly when they are saved, so they can be drawn back safely, and only league staff see them.
 - Uploaded images are checked by their content, not their name, and served so that they can't run scripts.
 - Players' birthdates show only the year on the public site and in the API.
 - Video plays only through links the site signs, which expire after 8 hours, so a copied link stops working and the league decides who can watch. A camera's stream key is shown only to the league office and the managers of the teams that play at that rink. Notices from Cloudflare are accepted only with a valid, recent signature.
@@ -498,7 +522,7 @@ npm run dev
 npm test
 ```
 
-`npm run dev` restarts the server when its code changes, and reads page templates fresh on every request (`npm start` keeps them in memory). `npm test` runs the stats engine, clinched and eliminated, schedule generator, lists, trades, draft, routes, permissions, security, speed, fan account, video, video pass and alert tests. The video tests talk to a stand-in for Cloudflare Stream on the same machine (`CLOUDFLARE_API_BASE` points the site at it), the pass tests to a stand-in for Stripe (`STRIPE_API_BASE`), and the alert tests to a stand-in push service (`PUSH_TEST_ENDPOINT`) that decrypts each alert the way a browser does, and a stand-in for Resend (`RESEND_API_URL`).
+`npm run dev` restarts the server when its code changes, and reads page templates fresh on every request (`npm start` keeps them in memory). `npm test` runs the stats engine, clinched and eliminated, schedule generator, lists, trades, draft, routes, permissions, security, speed, fan account, video, video pass, alert and officials tests. The video tests talk to a stand-in for Cloudflare Stream on the same machine (`CLOUDFLARE_API_BASE` points the site at it), the pass tests to a stand-in for Stripe (`STRIPE_API_BASE`), and the alert tests to a stand-in push service (`PUSH_TEST_ENDPOINT`) that decrypts each alert the way a browser does, and a stand-in for Resend (`RESEND_API_URL`).
 
 ```
 server.js              app setup, team-domain routing, error pages
@@ -515,6 +539,7 @@ src/lib/draft.js       draft order, picks, clock and board
 src/lib/accounts.js    fan accounts: sign-up, emailed links, followed teams
 src/lib/mail.js        email through Resend, or the office's outbox
 src/lib/notify.js      alerts: who gets which, when they go out, staff alerts, the link that stops emails
+src/lib/officials.js   officials: crews, the signed game sheet, incident reports
 src/lib/push.js        sending one alert to one browser (web push: encrypted and signed)
 src/lib/video.js       game video: cameras, live video, replays, signed links (Cloudflare Stream or the demo)
 src/lib/passes.js      video passes: what each fan may watch, Stripe checkout, renewals, refunds, notices

@@ -1,0 +1,52 @@
+<%- include('_head', { topActions: '<a class="btn" href="/admin/officials">← All officials</a>' }) %>
+<div class="grid g-2" style="align-items:start">
+  <div class="stack">
+    <div class="card"><div class="card-h"><h2><%= o.name %><%= o.number ? ' #' + o.number : '' %></h2><% if (!o.active) { %><span class="badge">Inactive</span><% } %></div><div class="card-b">
+      <form method="post" action="/admin/officials/<%= o.id %>" class="form-grid">
+        <label class="field"><span>First name</span><input type="text" name="first_name" required maxlength="60" value="<%= o.first_name %>"></label>
+        <label class="field"><span>Last name</span><input type="text" name="last_name" required maxlength="60" value="<%= o.last_name %>"></label>
+        <label class="field"><span>Works as</span><select name="role"><% for (const [v, l] of Object.entries(ROLES)) { %><option value="<%= v %>" <%= o.role === v ? 'selected' : '' %>><%= l %></option><% } %></select></label>
+        <label class="field"><span>Sweater number</span><input type="text" name="number" inputmode="numeric" maxlength="3" pattern="#?[0-9]{1,3}" value="<%= o.number || '' %>"></label>
+        <label class="field"><span>Email</span><input type="email" name="email" maxlength="200" value="<%= o.email || '' %>"></label>
+        <label class="field"><span>Phone</span><input type="tel" name="phone" maxlength="40" value="<%= o.phone || '' %>"></label>
+        <label class="field"><span>Level</span><input type="text" name="level" maxlength="60" value="<%= o.level || '' %>" placeholder="e.g. Level 3"></label>
+        <label class="field full"><span>Notes <small class="muted">league office only</small></span><textarea name="notes" rows="3" maxlength="2000"><%= o.notes || '' %></textarea></label>
+        <label class="check full"><input type="hidden" name="active_shown" value="1"><input type="checkbox" name="active" value="1" <%= o.active ? 'checked' : '' %>> <span>Active <span class="small muted" style="font-weight:400">· inactive officials keep their games but aren't offered for new ones</span></span></label>
+        <div class="full form-actions" style="margin:0">
+          <button class="btn btn-primary">Save</button>
+          <button class="btn btn-danger" name="action" value="delete" formnovalidate data-confirm="Remove <%= o.name %> from the list? Only someone who never worked a game can be removed.">Remove</button>
+        </div>
+      </form>
+    </div></div>
+    <% if (reports.length) { %>
+    <div class="card"><div class="card-h"><h3>Incident reports</h3></div>
+      <ul class="mini-list">
+        <% for (const r of reports) { %>
+        <li><span><a class="b" href="/admin/reports/<%= r.id %>"><%= r.kind %>: <%= r.about %></a><br><span class="small muted"><%= fmt.fmtDate(r.date, 'medium') %> · <%= r.away.abbr %> at <%= r.home.abbr %></span></span><span class="small nowrap"><%= r.open ? 'Waiting for review' : r.decision === 'suspension' ? 'Suspension' : 'No suspension' %></span></li>
+        <% } %>
+      </ul>
+    </div>
+    <% } %>
+  </div>
+  <div class="stack">
+    <div class="card"><div class="card-h"><h3>Coming up</h3><a class="more" href="/admin/officials/assign">Assign crews →</a></div>
+      <% if (!upcoming.length) { %><div class="empty small">No games assigned.</div><% } else { %>
+      <ul class="mini-list">
+        <% for (const g of upcoming) { %>
+        <li><span><a class="b" href="/admin/games/<%= g.id %>#officials"><%= g.away.abbr %> at <%= g.home.abbr %></a><br><span class="small muted"><%= fmt.fmtDate(g.date, 'medium') %> · <%= fmt.fmtTime(g.time) %><%= g.venue ? ' · ' + g.venue : '' %></span></span><span class="small nowrap"><%= ROLES[g.crew_role] || '' %></span></li>
+        <% } %>
+      </ul>
+      <% } %>
+    </div>
+    <div class="card"><div class="card-h"><h3>Games this season <span class="muted" style="font-weight:400">(<%= worked.length %>)</span></h3></div>
+      <% if (!worked.length) { %><div class="empty small">None yet.</div><% } else { %>
+      <ul class="mini-list">
+        <% for (const g of worked.slice(0, 60)) { %>
+        <li><span><a class="b" href="/admin/games/<%= g.id %>"><%= g.away.abbr %> <%= g.away_score %> at <%= g.home.abbr %> <%= g.home_score %></a><br><span class="small muted"><%= fmt.fmtDate(g.date, 'medium') %><%= g.official_at ? ' · official' : g.status === 'final' ? ' · not signed yet' : ' · live' %></span></span><span class="small nowrap"><%= ROLES[g.crew_role] || '' %></span></li>
+        <% } %>
+      </ul>
+      <% } %>
+    </div>
+  </div>
+</div>
+<%- include('_foot') %>

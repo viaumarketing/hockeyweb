@@ -144,7 +144,10 @@ test("team managers can't take another team's players or change a final game", a
   const past = db.get('SELECT id FROM seasons WHERE is_current = 0 LIMIT 1');
   if (past) assert.equal((await form(`/admin/teams/${me}/roster?season=${past.id}`, { first_name: 'Late', last_name: 'Addition' }, { cookie })).status, 403);
 
-  const fin = db.get("SELECT * FROM games WHERE status = 'final' AND season_id = ? AND (home_team_id = ? OR away_team_id = ?) LIMIT 1", season, me, me);
+  // a final game the referee hasn't signed (a signed one has its own lock: officials.test.js)
+  const fin = db.get(`SELECT * FROM games WHERE status = 'final' AND season_id = ? AND (home_team_id = ? OR away_team_id = ?)
+    ORDER BY official_at IS NOT NULL, date DESC, id LIMIT 1`, season, me, me);
+  assert.equal(fin.official_at, null);
   const api = (p, body) => request(`/admin/api/games/${fin.id}${p}`, { method: 'POST', cookie, headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(body) });
   const goal = await api('/events', { type: 'goal', team_id: me, period: 1, elapsed: 60, player_id: db.get('SELECT player_id FROM roster WHERE season_id = ? AND team_id = ? LIMIT 1', fin.season_id, me).player_id });
   assert.equal(goal.status, 403);

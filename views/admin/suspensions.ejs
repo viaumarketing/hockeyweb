@@ -7,7 +7,32 @@
   <label class="small muted">Team <select class="select" name="team" data-autosubmit><option value="">All teams</option><% for (const t of teams) { %><option value="<%= t.id %>" <%= teamId === t.id ? 'selected' : '' %>><%= t.city %> <%= t.name %></option><% } %></select></label>
 </form>
 
-<div class="section-title" id="review" style="margin-top:6px"><h2 style="font-size:20px">Penalties to review<% if (review.length) { %> <span class="nav-badge" style="font-size:13px;vertical-align:middle"><%= review.length %></span><% } %></h2><a class="more" href="/admin/settings">Review rules →</a></div>
+<div class="section-title" id="reports" style="margin-top:6px"><h2 style="font-size:20px">Incident reports to review<% if (reports.length) { %> <span class="nav-badge" style="font-size:13px;vertical-align:middle"><%= reports.length %></span><% } %></h2><a class="more" href="/admin/officials">Officials →</a></div>
+<div class="card" style="margin-bottom:22px">
+  <% if (!reports.length) { %><div class="empty">No reports from officials waiting for a decision.</div><% } else { %>
+  <div class="tbl-wrap"><table class="tbl admin-tbl">
+    <thead><tr><th>Date</th><th>Game</th><th>About</th><th>Report</th><th>From</th><th></th></tr></thead>
+    <tbody>
+    <% for (const r of reports) { %>
+      <tr>
+        <td class="nowrap small"><%= fmt.fmtDate(r.date, 'medium') %></td>
+        <td class="nowrap"><a class="team-cell" style="display:inline-flex" href="/admin/games/<%= r.game_id %>#reports"><img src="<%= teamLogo(r.away) %>" alt=""><%= r.away.abbr %> at <%= r.home.abbr %></a></td>
+        <td><b><%= r.about %></b><% if (r.team && r.person_name) { %><br><span class="small muted"><%= r.team.abbr %></span><% } %></td>
+        <td class="small"><b><%= r.kind %></b><%= r.penalty ? ' · ' + (r.penalty.infraction || 'Penalty') : '' %><br><span class="muted"><%= r.excerpt %></span></td>
+        <td class="small"><%= r.reporter %></td>
+        <td class="nowrap" style="text-align:right">
+          <a class="btn btn-sm" href="/admin/reports/<%= r.id %>">Read</a>
+          <a class="btn btn-sm btn-primary" href="/admin/suspensions/new?report=<%= r.id %>">Suspend…</a>
+          <form class="inline-form" method="post" action="/admin/reports/<%= r.id %>"><button class="btn btn-sm" name="action" value="close" data-confirm="Close this report with no suspension?">No suspension</button></form>
+        </td>
+      </tr>
+    <% } %>
+    </tbody>
+  </table></div>
+  <% } %>
+</div>
+
+<div class="section-title" id="review"><h2 style="font-size:20px">Penalties to review<% if (review.length) { %> <span class="nav-badge" style="font-size:13px;vertical-align:middle"><%= review.length %></span><% } %></h2><a class="more" href="/admin/settings">Review rules →</a></div>
 <div class="card" style="margin-bottom:22px">
   <% if (!review.length) { %><div class="empty">No serious penalties waiting for a decision.</div><% } else { %>
   <div class="tbl-wrap"><table class="tbl admin-tbl">

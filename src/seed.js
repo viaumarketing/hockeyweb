@@ -6,7 +6,7 @@
 const { db, all, get, run, tx, insert } = require('./db');
 const { setSettings } = require('./lib/settings');
 const { hashPassword } = require('./lib/auth');
-const { addDays, dayOfWeek, todayISO, slugify, periodLengthSec } = require('./lib/format');
+const { addDays, dayOfWeek, todayISO, slugify, periodLengthSec, zonedEpoch } = require('./lib/format');
 const { generate } = require('./lib/schedule');
 
 // ---------------------------------------------------------------------------
@@ -90,7 +90,7 @@ const OFFICIALS = ['M. Leduc', 'J. Brennan', 'S. Ouimet', 'K. Patterson', 'D. La
 // ---------------------------------------------------------------------------
 function wipe() {
   db.exec('PRAGMA foreign_keys = OFF');
-  for (const t of ['push_subs', 'alerts_sent', 'passes', 'videos', 'cameras', 'user_tokens', 'user_follows', 'email_log', 'home_dates', 'playoff_series', 'playoff_teams', 'playoffs', 'penalty_reviews', 'suspension_moves', 'suspensions', 'trade_items', 'trade_teams', 'trades', 'draft_picks', 'draft_prospects', 'draft_order', 'drafts', 'list_entries', 'player_lists',
+  for (const t of ['incident_reports', 'game_signoffs', 'game_officials', 'officials', 'roster_moves', 'push_subs', 'alerts_sent', 'passes', 'videos', 'cameras', 'user_tokens', 'user_follows', 'email_log', 'home_dates', 'playoff_series', 'playoff_teams', 'playoffs', 'penalty_reviews', 'suspension_moves', 'suspensions', 'trade_items', 'trade_teams', 'trades', 'draft_picks', 'draft_prospects', 'draft_order', 'drafts', 'list_entries', 'player_lists',
     'goal_onice', 'console_requests', 'game_player_stats', 'sessions', 'users', 'sponsors', 'news', 'game_lineups', 'game_shots', 'game_events', 'games', 'staff', 'roster', 'players', 'teams', 'divisions', 'seasons', 'settings']) {
     db.exec(`DELETE FROM ${t}`);
   }
@@ -511,6 +511,7 @@ function seedDemo() {
     // protected / affiliate lists, drafts and trades
     seedMovement({ prevId, curId, y, teamIds, rosters, today, admin: { id: adminId, role: 'admin' }, mgr: { id: mgrId, role: 'team', team_id: teamIds[1] } });
     seedDiscipline({ curId, teamIds, today, admin: { id: adminId, role: 'admin' } });
+    seedOfficials({ curId, adminId });
     out.users = [[adminEmail, adminPw, 'admin'], ['scorekeeper@example.com', 'score123', 'scorekeeper'], ['manager@example.com', 'team123', 'team manager (Stonebridge Stallions)']];
     out.games = prevGames.length + curGames.length;
   });
@@ -767,6 +768,107 @@ function seedDiscipline({ curId, teamIds, today, admin }) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Officials: the league's referees and linesmen, a crew for every game this season, game sheets
+// signed at the rink (the latest game day's still to sign), and reports officials sent
+// ---------------------------------------------------------------------------
+const REFEREES = [['Marc', 'Leduc'], ['Jordan', 'Brennan'], ['Simon', 'Ouimet'], ['Kyle', 'Patterson'], ['Denis', 'Lachance'], ['Ryan', 'Hughes'], ['Pierre', 'Gingras'],
+  ['Tyler', 'Morrow'], ['Adam', 'Fischer'], ['Chantal', 'Belisle'], ['Benoît', 'Sauvé'], ['Nathan', 'Kirkland'], ['Kelsey', 'Morin'], ['Graham', 'Doyle']];
+const LINESMEN = [['Luc', 'Tremblay'], ['Evan', 'MacLeod'], ['Sean', "O'Brien"], ['Patrick', 'Gauthier'], ['Matt', 'Kowalski'], ['Daniel', 'Roy'],
+  ['Chris', 'Hamelin'], ['Jacob', 'Ferris'], ['Olivier', 'Paquette'], ['Liam', 'Sinclair'], ['Josh', 'Bergeron'], ['Andrew', 'Wylie'], ['Tom', 'Reddick']];
+
+function seedOfficials({ curId, adminId }) {
+  const off = require('./lib/officials');
+  const tz = LEAGUE.timezone, now = Date.now();
+  const ascii = v => v.normalize('NFD').replace(/[^A-Za-z]/g, '').toLowerCase();
+  const used = new Set();
+  const sweater = () => { let n; do n = rnd(2, 99); while (used.has(n)); used.add(n); return String(n); };
+  const add = ([first_name, last_name], role, i, extra = {}) => insert('officials', {
+    first_name, last_name, role, number: sweater(), level: role === 'referee' ? (i < 5 ? 'Level 5' : 'Level 4') : 'Level 3',
+    email: `${ascii(first_name)}.${ascii(last_name)}@officials.example.com`, phone: `(555) 02${rnd(0, 9)}-${rnd(1000, 9999)}`, active: 1, created_at: now, ...extra,
+  });
+  REFEREES.forEach((n, i) => add(n, 'referee', i, i === REFEREES.length - 1 ? { active: 0, notes: 'Off for the season after knee surgery. Back next fall.' }
+    : i === 0 ? { notes: 'Referee-in-chief. Supervises the league\'s younger officials.' } : {}));
+  LINESMEN.forEach((n, i) => add(n, 'linesman', i, i === 4 ? { notes: 'Can also referee. Not on Sundays before 2 PM.' } : {}));
+
+  // a crew for every game this season, two referees and two linesmen, spread evenly
+  const pool = all('SELECT * FROM officials WHERE active = 1'), load = new Map(), byDay = new Map();
+  for (const g of all("SELECT id, date, time FROM games WHERE season_id = ? AND status != 'cancelled' AND auto_cancelled = 0 ORDER BY date, time, id", curId)) {
+    if (!byDay.has(g.date)) byDay.set(g.date, []);
+    byDay.get(g.date).push({ ...g, places: { referee: [null, null], linesman: [null, null] } });
+  }
+  for (const day of byDay.values()) {
+    off.suggest(day, pool, load);
+    for (const r of day) for (const role of Object.keys(off.ROLES)) {
+      r.places[role].filter(Boolean).forEach((oid, slot) => run('INSERT INTO game_officials (game_id, official_id, role, slot) VALUES (?, ?, ?, ?)', r.id, oid, role, slot));
+    }
+  }
+  run('UPDATE games SET officials = NULL WHERE season_id = ?', curId);   // the crews say it now
+
+  // the game sheets: a coach of each team signs, then the referee
+  const scorer = (get("SELECT id FROM users WHERE role = 'scorekeeper' ORDER BY id LIMIT 1") || {}).id || null;
+  const coach = tid => get("SELECT * FROM staff WHERE team_id = ? ORDER BY role = 'Head Coach' DESC, sort_order, id LIMIT 1", tid);
+  const referee = gid => off.crew(gid).find(o => o.crew_role === 'referee');
+  const sign = (g, side, who, at, { typed } = {}) => run(`INSERT INTO game_signoffs (game_id, side, name, title, official_id, staff_id, signature, signed_at, user_id)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, g.id, side, who.name, side === 'referee' ? 'Referee' : who.role, side === 'referee' ? who.id : null, side === 'referee' ? null : who.id,
+  typed ? null : off.scribble(who.name, R), at, scorer);
+  const finals = all("SELECT * FROM games WHERE season_id = ? AND status = 'final' ORDER BY date, time, id", curId);
+  const lastDay = finals.length ? finals[finals.length - 1].date : null;
+  const byOffice = finals[Math.max(0, finals.length - 40)];
+  finals.forEach((g, i) => {
+    const end = zonedEpoch(g.date, g.time, tz) + (150 + rnd(0, 25)) * 60000, ref = referee(g.id);
+    if (g === byOffice) { run('UPDATE games SET official_at = ?, official_by = ? WHERE id = ?', end + 86400000, adminId, g.id); return; }   // a paper game sheet
+    if (g.date === lastDay && i % 3) return;   // still to sign
+    sign(g, 'away', coach(g.away_team_id), end, { typed: i % 17 === 5 });
+    sign(g, 'home', coach(g.home_team_id), end + 60000);
+    if (g.date === lastDay || !ref) return;   // the coaches signed; the referee hasn't yet
+    sign(g, 'referee', ref, end + 120000);
+    run('UPDATE games SET official_at = ?, official_by = ? WHERE id = ?', end + 120000, scorer, g.id);
+  });
+
+  // reports: the one behind the head coach's suspension (decided), and two waiting for the league
+  const report = (g, data) => {
+    const ref = data.by || referee(g.id), at = (g.official_at || zonedEpoch(g.date, g.time, tz) + 160 * 60000) + 5 * 60000;
+    return insert('incident_reports', { game_id: g.id, reporter: ref.name, official_id: ref.id, created_by: scorer, created_at: Math.min(at, now - 3600000), ...data.row });
+  };
+  const s = get("SELECT * FROM suspensions WHERE staff_id IS NOT NULL AND infraction = 'Abuse of officials' ORDER BY id LIMIT 1");
+  if (s && s.game_id) {
+    const g = get('SELECT * FROM games WHERE id = ?', s.game_id);
+    report(g, { row: {
+      event_id: s.event_id, team_id: s.team_id, staff_id: s.staff_id, person_name: s.person_name, kind: 'Abuse of an official',
+      body: `After a goal was waved off in the third period, the head coach left the bench door and came onto the ice toward me, shouting and swearing. I warned the coach once and assessed a bench minor. The coach kept shouting from the bench, threw a water bottle onto the ice and had to be told twice to leave. I assessed a game misconduct for abuse of officials. Both linesmen saw and heard all of it.`,
+      status: 'closed', decision: 'suspension', suspension_id: s.id, decided_by: adminId, decided_at: now - 2 * 3600000,
+    } });
+  }
+  const kneeing = get("SELECT e.*, p.first_name, p.last_name FROM game_events e JOIN players p ON p.id = e.player_id WHERE e.infraction = 'Match penalty: kneeing' ORDER BY e.id LIMIT 1");
+  if (kneeing) {
+    report(get('SELECT * FROM games WHERE id = ?', kneeing.game_id), { row: {
+      event_id: kneeing.id, team_id: kneeing.team_id, player_id: kneeing.player_id, person_name: `${kneeing.first_name} ${kneeing.last_name}`, kind: 'Match penalty',
+      body: 'Late in the third period the player skated toward an opponent along the half boards and stuck out a knee as the opponent moved the puck. The two knees hit. The opponent left the game with a leg injury and did not return. I assessed a match penalty for kneeing, a deliberate attempt to injure. Both linesmen had a clear view from the bench side.',
+    } });
+  }
+  const recent = finals.filter(g => g.date === lastDay)[1];
+  if (recent) {
+    const lines = off.crew(recent.id).find(o => o.crew_role === 'linesman');
+    report(recent, { by: lines || undefined, row: {
+      person_name: "Spectators behind the visitors' bench", kind: 'Spectators',
+      body: "During the second intermission a spectator threw a cup of coffee at the visiting players as they left the ice. Arena staff removed the spectator and nobody was hurt. The home team's staff helped right away. The league may want to ask the arena about a screen behind that bench.",
+    } });
+  }
+}
+
+// A demo league from before officials existed gets its referees and linesmen, a crew for every game
+// this season, signed game sheets and a few reports (with the demo games, like the demo cameras)
+function ensureOfficials() {
+  if (get('SELECT 1 AS x FROM officials LIMIT 1')) return 0;
+  const cur = get('SELECT id FROM seasons WHERE is_current = 1 ORDER BY id DESC LIMIT 1');
+  const admin = get("SELECT id FROM users WHERE role = 'admin' ORDER BY id LIMIT 1");
+  if (!cur || !admin) return 0;
+  R = mulberry32(20261205);
+  tx(() => seedOfficials({ curId: cur.id, adminId: admin.id }));
+  return get('SELECT COUNT(*) AS n FROM officials').n;
+}
+
 function seedNews(seasonId, teamIds, rosters, today, champId) {
   const team = i => TEAMS[i];
   const tName = tid => { const t = TEAMS[teamIds.indexOf(tid)]; return `${t[0]} ${t[1]}`; };
@@ -858,7 +960,7 @@ function seedHomeDates() {
   require('./lib/homedates').saveMatchups({ mode: 'all', all: 4, div: 4, other: 2 });
 }
 
-module.exports = { seedDemo, seedBlank, isEmpty };
+module.exports = { seedDemo, seedBlank, isEmpty, ensureOfficials };
 
 if (require.main === module) {
   const blank = process.argv.includes('--blank');

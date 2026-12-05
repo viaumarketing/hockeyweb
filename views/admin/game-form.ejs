@@ -42,6 +42,45 @@
       <p class="small muted" style="margin-bottom:0">Postponed games stay on the schedule with a PPD tag — just edit the date when it's rescheduled.</p>
     </div></div>
     <% } %>
+    <div class="card" id="officials"><div class="card-h"><h3>Officials</h3><% if (isAdmin) { %><a class="more" href="/admin/officials/assign?from=<%= g.date %>&days=7">Assign crews →</a><% } %></div><div class="card-b">
+      <% if (isAdmin) { %>
+      <form method="post" action="/admin/games/<%= g.id %>/crew" class="form-grid">
+        <% for (const role of ['referee', 'linesman']) { const order = role === 'referee' ? ['referee', 'linesman'] : ['linesman', 'referee']; places[role].forEach((oid, i) => { %>
+        <label class="field"><span><%= role === 'referee' ? 'Referee' : 'Linesman' %> <%= i + 1 %></span><select name="<%= role %>_<%= i %>"><option value="">—</option>
+          <% for (const r of order) { const grp = officials.filter(o => o.role === r); if (!grp.length) continue; %><optgroup label="<%= r === 'referee' ? 'Referees' : 'Linesmen' %>"><% for (const o of grp) { %><option value="<%= o.id %>" <%= o.id === oid ? 'selected' : '' %>><%= o.name %><%= o.number ? ' #' + o.number : '' %><%= o.active ? '' : ' (inactive)' %></option><% } %></optgroup><% } %>
+        </select></label>
+        <% }) } %>
+        <div class="full"><button class="btn btn-sm btn-primary">Save crew</button><% if (!officials.length) { %> <span class="small muted">Add your officials on the <a href="/admin/officials">Officials</a> page first.</span><% } %></div>
+      </form>
+      <% if (conflicts.length) { %><p class="small" style="color:#b91c1c;margin-bottom:0">⚠ <%= conflicts.join('; ') %>.</p><% } %>
+      <% } else if (crew.length) { %>
+      <% for (const role of ['referee', 'linesman']) { const names = crew.filter(o => o.crew_role === role).map(o => o.name + (o.number ? ' #' + o.number : '')); if (!names.length) continue; %>
+      <p style="margin:0 0 6px"><b><%= role === 'referee' ? (names.length === 1 ? 'Referee' : 'Referees') : (names.length === 1 ? 'Linesman' : 'Linesmen') %></b><br><%= names.join(', ') %></p>
+      <% } %>
+      <% } else { %><p class="small muted" style="margin:0">No crew assigned yet.</p><% } %>
+      <% if (g.officials) { %><p class="small muted" style="margin:8px 0 0">Typed in the scorekeeper console: <%= g.officials %></p><% } %>
+    </div></div>
+    <% if (g.status === 'final' || sheet.signed) { %>
+    <div class="card" id="sheet"><div class="card-h"><h3>Game sheet</h3><% if (sheet.official) { %><span class="official-chip">✔ Official</span><% } %></div>
+      <ul class="sign-rows">
+        <% for (const [k, label] of [['away', A.abbr + ' · visitor'], ['home', H.abbr + ' · home'], ['referee', 'Referee']]) { const so = sheet.so[k]; %>
+        <li>
+          <div class="who"><small><%= label %></small><% if (so) { %><b><%= so.name %></b><%= so.title ? ' · ' + so.title : '' %><br><span class="small muted">Signed <%= fmt.fmtStamp(so.signed_at, s.timezone) %></span><% } else { %><span class="muted">Not signed</span><% } %></div>
+          <% if (so && so.signature) { %><svg class="sig" viewBox="0 0 600 200" role="img" aria-label="Signature of <%= so.name %>"><path d="<%= so.signature %>"/></svg><% } else if (so) { %><span class="sig sig-typed" title="Signed with the typed name"><%= so.name %></span><% } else { %><span></span><% } %>
+        </li>
+        <% } %>
+      </ul>
+      <div class="card-b" style="padding-top:10px">
+        <p class="small muted" style="margin-top:0"><% if (sheet.official) { %><%= sheet.byOffice ? 'Made official by the league office' : 'Official since the referee signed' %> (<%= fmt.fmtStamp(sheet.at, s.timezone) %>). Only the league office can change the game now.<% } else { %>A coach of each team and the referee sign in the scorekeeper console once the game is final. The referee's signature makes the result official.<% } %></p>
+        <% if (isAdmin) { %>
+        <form method="post" action="/admin/games/<%= g.id %>/sheet" class="form-actions" style="margin:0">
+          <% if (!sheet.official && g.status === 'final') { %><button class="btn btn-sm btn-ok" name="action" value="official" data-confirm="Make the result official without the referee's signature? Use this for a game sheet signed on paper.">Make it official</button><% } %>
+          <% if (sheet.official || sheet.signed) { %><button class="btn btn-sm" name="action" value="clear" data-confirm="Clear every signature so the game sheet can be signed again? The result stops being official.">Clear the signatures</button><% } %>
+        </form>
+        <% } %>
+      </div>
+    </div>
+    <% } %>
     <% if (suspended.length || isAdmin) { %>
     <div class="card"><div class="card-h"><h3>Suspensions</h3><% if (isAdmin) { %><a class="more" href="/admin/suspensions/new?game=<%= g.id %>&team=<%= A.id %>">+ Add a suspension</a><% } %></div>
       <% if (!suspended.length) { %><div class="empty small">Nobody is serving a suspension in this game.</div><% } else { %>
@@ -64,6 +103,17 @@
           <% if (ps) { %> <a class="desig susp" href="/admin/suspensions/<%= ps.id %>" title="<%= ps.lengthText %>">SUSP · <%= ps.lengthText %></a><% } else if (isAdmin && (x.pim >= 5 || /match|misconduct/i.test(x.infraction || '') || x.review)) { %> <a class="btn btn-sm" href="/admin/suspensions/new?event=<%= x.id %>">Suspend…</a><% } %></td></tr><% } %>
         </tbody>
       </table></div>
+    </div>
+    <% } %>
+    <% if (isAdmin && (reports.length || g.status === 'live' || g.status === 'final')) { %>
+    <div class="card" id="reports"><div class="card-h"><h3>Incident reports</h3><% if (g.status === 'live' || g.status === 'final') { %><a class="more" href="/admin/games/<%= g.id %>/report">+ Add a report</a><% } %></div>
+      <% if (!reports.length) { %><div class="empty small">No reports from the officials.</div><% } else { %>
+      <ul class="mini-list">
+        <% for (const r of reports) { %>
+        <li><span><a class="b" href="/admin/reports/<%= r.id %>"><%= r.kind %>: <%= r.about %></a><%= r.team && r.person_name ? ' (' + r.team.abbr + ')' : '' %><br><span class="small muted">From <%= r.reporter %><%= r.penalty ? ' · ' + r.penalty.infraction : '' %></span></span><span class="small nowrap"><%= r.open ? 'To review' : r.decision === 'suspension' ? 'Suspension' : 'No suspension' %></span></li>
+        <% } %>
+      </ul>
+      <% } %>
     </div>
     <% } %>
   </div>

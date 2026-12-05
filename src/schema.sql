@@ -647,3 +647,72 @@ CREATE TABLE IF NOT EXISTS roster_moves (
 );
 CREATE INDEX IF NOT EXISTS roster_moves_season ON roster_moves(season_id, date);
 CREATE INDEX IF NOT EXISTS roster_moves_player ON roster_moves(player_id);
+
+-- ---------------------------------------------------------------------------
+-- Officials: referees and linesmen, the crew working each game, the signed game sheet,
+-- and the reports officials write about incidents
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS officials (
+  id          INTEGER PRIMARY KEY,
+  first_name  TEXT NOT NULL,
+  last_name   TEXT NOT NULL,
+  role        TEXT NOT NULL DEFAULT 'referee',   -- referee | linesman: what they usually work
+  number      TEXT,                              -- sweater number
+  email       TEXT,
+  phone       TEXT,
+  level       TEXT,                              -- certification level
+  notes       TEXT,                              -- league office only
+  active      INTEGER NOT NULL DEFAULT 1,
+  created_at  INTEGER NOT NULL
+);
+
+-- The crew assigned to a game
+CREATE TABLE IF NOT EXISTS game_officials (
+  game_id      INTEGER NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+  official_id  INTEGER NOT NULL REFERENCES officials(id) ON DELETE CASCADE,
+  role         TEXT NOT NULL,                    -- referee | linesman, in this game
+  slot         INTEGER NOT NULL DEFAULT 0,       -- order within the role
+  PRIMARY KEY (game_id, official_id)
+);
+CREATE INDEX IF NOT EXISTS game_officials_official ON game_officials(official_id);
+
+-- The game sheet signed at the end of a game by a coach of each team and by the referee. The
+-- referee's signature makes the result official (games.official_at).
+CREATE TABLE IF NOT EXISTS game_signoffs (
+  game_id      INTEGER NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+  side         TEXT NOT NULL,                    -- away | home | referee
+  name         TEXT NOT NULL,
+  title        TEXT,                             -- Head Coach, Referee...
+  official_id  INTEGER REFERENCES officials(id) ON DELETE SET NULL,
+  staff_id     INTEGER REFERENCES staff(id) ON DELETE SET NULL,
+  signature    TEXT,                             -- drawn on the screen, as SVG path data; empty: a typed name
+  signed_at    INTEGER NOT NULL,
+  user_id      INTEGER REFERENCES users(id) ON DELETE SET NULL,   -- the account the console was signed in with
+  PRIMARY KEY (game_id, side)
+);
+
+-- What an official reports about a game (a fight, abuse of an official, an injury...). It waits in
+-- the league's discipline review until the league suspends someone for it or decides not to.
+CREATE TABLE IF NOT EXISTS incident_reports (
+  id             INTEGER PRIMARY KEY,
+  game_id        INTEGER NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+  event_id       INTEGER REFERENCES game_events(id) ON DELETE SET NULL,   -- the penalty it is about
+  team_id        INTEGER REFERENCES teams(id) ON DELETE SET NULL,
+  player_id      INTEGER REFERENCES players(id) ON DELETE SET NULL,
+  staff_id       INTEGER REFERENCES staff(id) ON DELETE SET NULL,
+  person_name    TEXT,                           -- who it is about, as written then
+  kind           TEXT NOT NULL,
+  body           TEXT NOT NULL,
+  reporter       TEXT NOT NULL,                  -- the official who wrote it
+  official_id    INTEGER REFERENCES officials(id) ON DELETE SET NULL,
+  status         TEXT NOT NULL DEFAULT 'open',   -- open | closed
+  decision       TEXT,                           -- suspension | none
+  suspension_id  INTEGER REFERENCES suspensions(id) ON DELETE SET NULL,
+  decision_note  TEXT,
+  decided_by     INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  decided_at     INTEGER,
+  created_by     INTEGER REFERENCES users(id) ON DELETE SET NULL,   -- the account it was sent from
+  created_at     INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS incident_reports_game ON incident_reports(game_id);
+CREATE INDEX IF NOT EXISTS incident_reports_status ON incident_reports(status);

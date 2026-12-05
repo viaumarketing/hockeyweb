@@ -173,8 +173,17 @@ v1.get('/games/:id', (req, res) => {
       lines: (d.lineups[t.id] || []).map(p => ({ id: p.id, number: p.number, name: p.name, pos: p.pos, letter: p.letter || null, affiliate: p.rstatus === 'AP', g: p.g, a: p.a, pts: p.pts, plus_minus: p.pm, shots: p.sog, pim: p.pim, toi: p.toi == null ? null : fmt.toi(p.toi) })),
     })),
     attendance: g.attendance, officials: g.officials,
+    // the crew the league assigned, once the game is under way, and whether the result is official (the referee signed the game sheet)
+    ...crewOf(g),
+    official: g.status === 'final' && !!g.official_at,
   });
 });
+
+function crewOf(g) {
+  const crew = g.status === 'live' || g.status === 'final' ? require('../lib/officials').crew(g.id) : [];
+  const role = r => crew.filter(o => o.crew_role === r).map(o => ({ name: o.name, number: o.number || null }));
+  return { referees: role('referee'), linesmen: role('linesman') };
+}
 
 v1.get('/stats/skaters', (req, res) => {
   const season = seasonOf(req);

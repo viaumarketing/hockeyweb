@@ -215,7 +215,12 @@
           <p><b>Venue</b><br><%= place || '—' %></p>
           <% if (fin && g.stream_url) { %><p class="no-print"><b>Video</b><br><a href="<%= g.stream_url %>" target="_blank" rel="noopener">Watch the game ↗</a></p><% } %>
           <% if (g.attendance) { %><p><b>Attendance</b><br><%= Number(g.attendance).toLocaleString('en-CA') %></p><% } %>
-          <% if (g.officials) { %><p><b>Officials</b><br><%= g.officials %></p><% } %>
+          <% if (crew) { %>
+          <% if (crew.referees.length) { %><p><b><%= crew.referees.length > 1 ? 'Referees' : 'Referee' %></b><br><%= crew.referees.join(', ') %></p><% } %>
+          <% if (crew.linesmen.length) { %><p><b><%= crew.linesmen.length > 1 ? 'Linesmen' : 'Linesman' %></b><br><%= crew.linesmen.join(', ') %></p><% } %>
+          <% if (g.officials) { %><p><b>Officials note</b><br><%= g.officials %></p><% } %>
+          <% } else if (g.officials) { %><p><b>Officials</b><br><%= g.officials %></p><% } %>
+          <% if (sheet) { %><p><b>Game sheet</b><br><span class="official-mark">✔ Official</span> <%= sheet.referee ? '· signed by referee ' + sheet.referee : '· approved by the league office' %></p><% } %>
           <% if (g.game_number) { %><p><b>Game</b><br>#<%= g.game_number %></p><% } %>
           <% if (g.notes) { %><p><b>Notes</b><br><%= g.notes %></p><% } %>
           <% if (d.goalieChanges.some(x => x.player_id === null)) { %><p><b>Empty net</b><br><% for (const x of d.goalieChanges.filter(y => y.player_id === null)) { %><%= x.team.abbr %> pulled goalie <%= x.periodLabel %> <%= x.time %><br><% } %></p><% } %>

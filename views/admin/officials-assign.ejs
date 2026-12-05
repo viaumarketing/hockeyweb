@@ -1,0 +1,42 @@
+<%- include('_head', { topActions: '<a class="btn" href="/admin/officials">← Officials</a>' }) %>
+<p class="muted" style="margin-top:-6px;max-width:840px">Choose up to two referees and two linesmen for each game, then save. <b>Suggest</b> fills the empty places with officials who are free that day, giving games to those with the fewest so far. Nothing is saved until you choose <b>Save crews</b>.</p>
+<form method="get" class="page-tools" style="margin-bottom:14px">
+  <label class="small muted">From <input class="input" type="date" name="from" value="<%= from %>"></label>
+  <label class="small muted">Show <select class="select" name="days"><% for (const d of DAYS) { %><option value="<%= d %>" <%= d === days ? 'selected' : '' %>><%= d === 7 ? '1 week' : d / 7 + ' weeks' %></option><% } %></select></label>
+  <button class="btn btn-sm">Show</button>
+  <span class="small muted"><span class="legend-chip clash"></span> works another game close to this one that day <span class="legend-chip suggested"></span> suggested, not saved yet</span>
+</form>
+<% if (!officials.length) { %><div class="notice" style="margin-bottom:14px">Add your referees and linesmen on the <a href="/admin/officials#add">Officials</a> page first.</div><% } %>
+<% if (!rows.length) { %>
+<div class="card"><div class="empty">No games from <%= fmt.fmtDate(from, 'medium') %> to <%= fmt.fmtDate(to, 'medium') %>.</div></div>
+<% } else { %>
+<form method="post" action="/admin/officials/assign" class="card">
+  <input type="hidden" name="from" value="<%= from %>"><input type="hidden" name="days" value="<%= days %>">
+  <div class="tbl-wrap"><table class="tbl admin-tbl assign-tbl">
+    <thead><tr><th>Date</th><th>Game</th><th>Referees</th><th>Linesmen</th></tr></thead>
+    <tbody>
+    <% let lastDate = null; for (const x of rows) { const first = x.date !== lastDate; lastDate = x.date; %>
+      <tr class="<%= first ? 'day-start' : '' %>">
+        <td class="nowrap small"><% if (first) { %><b><%= fmt.fmtDate(x.date, 'medium') %></b><br><% } %><%= fmt.fmtTime(x.time) %></td>
+        <td class="nowrap"><a href="/admin/games/<%= x.id %>#officials" class="pl-cell"><img src="<%= teamLogo(x.away) %>" alt=""><%= x.away.abbr %> @ <img src="<%= teamLogo(x.home) %>" alt=""><%= x.home.abbr %></a><br><span class="small muted"><%= x.venue || '' %><%= x.status !== 'scheduled' ? ' · ' + fmt.statusText(x) : '' %></span></td>
+        <% for (const role of ['referee', 'linesman']) { const order = role === 'referee' ? ['referee', 'linesman'] : ['linesman', 'referee']; %>
+        <td class="nowrap"><% x.places[role].forEach((oid, i) => { const bad = oid && clash.has(x.id + ':' + oid), sug = suggested.has(x.id + ':' + role + ':' + i); %>
+          <select class="select assign-sel<%= bad ? ' clash' : '' %><%= sug ? ' suggested' : '' %>" name="g<%= x.id %>_<%= role %>_<%= i %>" aria-label="<%= ROLES[role] %> <%= i + 1 %>, <%= x.away.abbr %> at <%= x.home.abbr %>"<%- bad ? ' title="Works another game close to this one that day"' : '' %>>
+            <option value="">—</option>
+            <% for (const r of order) { const group = officials.filter(o => o.role === r); if (!group.length) continue; %>
+            <optgroup label="<%= r === 'referee' ? 'Referees' : 'Linesmen' %>"><% for (const o of group) { %><option value="<%= o.id %>" <%= o.id === oid ? 'selected' : '' %>><%= o.last_name %>, <%= o.first_name %><%= o.number ? ' #' + o.number : '' %><%= o.active ? '' : ' (inactive)' %></option><% } %></optgroup>
+            <% } %>
+          </select>
+        <% }) %></td>
+        <% } %>
+      </tr>
+    <% } %>
+    </tbody>
+  </table></div>
+  <div class="form-actions" style="padding:14px 18px;margin:0">
+    <button class="btn" name="action" value="suggest">✨ Suggest officials for empty places</button>
+    <button class="btn btn-primary" name="action" value="save">Save crews</button>
+  </div>
+</form>
+<% } %>
+<%- include('_foot') %>

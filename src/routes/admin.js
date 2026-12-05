@@ -150,6 +150,7 @@ router.use(require('./admin-homedates'));
 router.use(require('./admin-fans'));
 router.use(require('./admin-video'));
 router.use(require('./admin-passes'));
+router.use(require('./admin-officials'));
 
 // ---------------------------------------------------------------------------
 // Dashboard
@@ -174,7 +175,8 @@ router.get('/', (req, res) => {
     live: get("SELECT COUNT(*) AS n FROM games WHERE status = 'live'").n,
     viewers: live.clientCount(),
   };
-  res.render('admin/dashboard', { title: 'Dashboard', todays, needs, upcoming, counts, canScore: g => canScore(req.user, g) });
+  const unsigned = req.user.role === 'admin' ? require('../lib/officials').awaitingSignoff({ days: 7 }) : [];
+  res.render('admin/dashboard', { title: 'Dashboard', todays, needs, upcoming, counts, unsigned, canScore: g => canScore(req.user, g) });
 });
 
 // ---------------------------------------------------------------------------
@@ -865,7 +867,14 @@ router.get('/games/:id', (req, res) => {
       ? "The teams can't change once the game has a scoresheet." : null;
   const cams = req.user.role === 'admin' ? all('SELECT id, name, provider FROM cameras ORDER BY name') : [];
   const homeCam = cams.find(c => c.id === (st.teamsMap().map.get(g.home_team_id) || {}).camera_id) || null;
-  res.render('admin/game-form', { title: `Game #${g.game_number || g.id}`, g, detail, teamsFixed, lock: resultLock(req.user, g), suspended: susp.forGame(g.id), penaltySusp: susp.byEvent(g.id), gameNote: susp.gameNote, cams, homeCam });
+  const off = require('../lib/officials');
+  const crew = off.crew(g.id);
+  const officials = req.user.role === 'admin' ? off.list({ activeOnly: true }).concat(crew.filter(o => !o.active)) : [];
+  res.render('admin/game-form', {
+    title: `Game #${g.game_number || g.id}`, g, detail, teamsFixed, lock: resultLock(req.user, g), suspended: susp.forGame(g.id), penaltySusp: susp.byEvent(g.id), gameNote: susp.gameNote, cams, homeCam,
+    crew, places: off.places(crew), officials, conflicts: crew.length ? off.conflicts(g.id) : [], sheet: off.sheet(g),
+    reports: req.user.role === 'admin' ? off.reports({ gameId: g.id }) : [],
+  });
 });
 router.post('/games/:id', (req, res) => {
   const g = games.getGame(req.params.id);
@@ -912,8 +921,10 @@ router.get('/games/:id/live', (req, res) => {
   res.render('admin/live', { title: 'Live Scorekeeper', g, home: teams.get(g.home_team_id), away: teams.get(g.away_team_id), layoutFull: true, infractions: require('../lib/penalties').types({ activeOnly: true }) });
 });
 
-function consoleState(gameId) {
+function consoleState(gameId, user) {
   const g = games.getGame(gameId);
+  const off = require('../lib/officials');
+  const crew = off.crew(g.id);
   const s = getSettings();
   const teams = st.teamsMap().map;
   const lineup = all('SELECT team_id, player_id FROM game_lineups WHERE game_id = ?', g.id);
@@ -929,6 +940,7 @@ function consoleState(gameId) {
         .map(p => ({ id: p.id, number: p.number || '', first: p.first_name, last: p.last_name, pos: p.position, status: p.status, letter: p.letter || null, apGames: p.status === 'AP' ? (apGames.get(`${tid}:${p.id}`) || 0) : null, susp: suspOf(p.id) })),
       staffSusp: suspended.filter(x => !x.s.player_id && x.team_id === tid).map(x => ({ who: x.s.who, note: suspLib.gameNote(x), why: x.s.infraction })),
       lineup: lineup.filter(l => l.team_id === tid).map(l => l.player_id),
+      staff: all('SELECT id, name, role FROM staff WHERE team_id = ? ORDER BY sort_order, id', tid),
       // before puck drop: the goalie who'll start unless the scorekeeper picks another
       expectedStarter: g.status === 'scheduled' || g.status === 'postponed' ? games.defaultStarter(g, tid) : null,
     };
@@ -945,9 +957,24 @@ function consoleState(gameId) {
       periodLabel: fmt.periodLabel(g.period, g.game_type), home_score: g.home_score, away_score: g.away_score, final_type: g.final_type,
       so_winner_team_id: g.so_winner_team_id, suggestedFinal: games.suggestFinalType(g), statusText: fmt.statusText(g),
       star1_id: g.star1_id, star2_id: g.star2_id, star3_id: g.star3_id, attendance: g.attendance, officials: g.officials, notes: g.notes,
-      clockMode: g.clock_mode || 'run',
+      clockMode: g.clock_mode || 'run', official: !!g.official_at, officialAt: g.official_at || null,
     },
     home: side(g.home_team_id), away: side(g.away_team_id),
+    // the officials: the game's crew, or everyone to choose from when it has none
+    crew: crew.map(o => ({ id: o.id, name: o.name, role: o.crew_role, number: o.number || '' })),
+    officials: crew.length ? [] : all('SELECT id, first_name, last_name, role FROM officials WHERE active = 1 ORDER BY last_name, first_name')
+      .map(o => ({ id: o.id, name: `${o.first_name} ${o.last_name}`, role: o.role })),
+    signoffs: g.status === 'final' ? Object.fromEntries(Object.entries(off.signoffs(g.id)).filter(([, x]) => x)
+      .map(([k, x]) => [k, { name: x.name, title: x.title, signature: x.signature, at: x.signed_at }])) : {},
+    // the reports sent about this game (on a team's own account, only the ones sent from it); never what they say
+    reports: off.reports({ gameId: g.id }).filter(r => !user || user.role !== 'team' || r.created_by === user.id)
+      .map(r => ({ id: r.id, kind: r.kind, about: r.about, team_id: r.team_id, reporter: r.reporter, at: r.created_at })),
+    reportKinds: off.KINDS,
+    // why this user may not change the result, sign the game sheet or send a report (null: they may)
+    lock: user ? resultLock(user, g) : null,
+    signLock: user ? sheetLock(user, g, '/signoff') : null,
+    reportLock: user ? sheetLock(user, g, '/incident') : null,
+    office: !!user && user.role === 'admin',
     events: all('SELECT * FROM game_events WHERE game_id = ? ORDER BY period, elapsed, id', g.id),
     shots: all('SELECT team_id, period, shots FROM game_shots WHERE game_id = ?', g.id),
     onIce: all('SELECT o.event_id, o.team_id, o.player_id FROM goal_onice o JOIN game_events e ON e.id = o.event_id WHERE e.game_id = ?', g.id),
@@ -957,19 +984,31 @@ function consoleState(gameId) {
   };
 }
 
+// Signing the game sheet and sending an incident report happen once the game is final, from any
+// console that can score it (a team manager's too); not for a past season's games, and reports about
+// games more than two days old go to the league office.
+const SHEET_PATHS = ['/signoff', '/signoff/remove', '/incident'];
+function sheetLock(u, g, path) {
+  if (!u || u.role === 'admin') return null;
+  const cur = require('../lib/settings').currentSeason();
+  if (!cur || g.season_id !== cur.id) return 'This game is from a past season. Only the league office can change it.';
+  if (path === '/incident' && g.date < fmt.addDays(fmt.todayISO(getSettings().timezone), -2)) return 'Reports about older games go to the league office.';
+  return null;
+}
+
 const api = express.Router({ mergeParams: true });
 router.use('/api/games/:id', api);
 api.use((req, res, next) => {
   try {
     const g = games.getGame(req.params.id);
     if (!canScore(req.user, g)) return res.status(403).json({ error: 'Not allowed to score this game' });
-    const lock = req.method === 'POST' && req.path !== '/meta' && resultLock(req.user, g);
+    const lock = req.method !== 'POST' ? null : SHEET_PATHS.includes(req.path) ? sheetLock(req.user, g, req.path) : req.path !== '/meta' && resultLock(req.user, g);
     if (lock) return res.status(403).json({ error: lock });
     req.game = g;
     next();
   } catch (e) { next(e); }
 });
-const ok = (req, res) => res.json({ state: consoleState(req.game.id) });
+const ok = (req, res) => res.json({ state: consoleState(req.game.id, req.user) });
 // The console queues changes on the device and sends each with an id. When the network drops
 // after the server saved a change, the console sends it again: answer the repeat without
 // saving it twice (a goal must not count double). The change and its id are saved together,
@@ -984,7 +1023,7 @@ const wrap = fn => (req, res, next) => {
     inSeason(req.game.season_id, () => {
       const gid = req.game.id;
       const rid = String(req.get('X-Request-Id') || '').slice(0, 64);
-      const reply = (id, extra) => res.json(Object.assign(id ? { id, state: consoleState(gid) } : { state: consoleState(gid) }, extra));
+      const reply = (id, extra) => res.json(Object.assign(id ? { id, state: consoleState(gid, req.user) } : { state: consoleState(gid, req.user) }, extra));
       if (rid) {
         const done = get('SELECT event_id FROM console_requests WHERE game_id = ? AND request_id = ?', gid, rid);
         if (done) return reply(done.event_id, { repeat: true });
@@ -1018,6 +1057,11 @@ api.post('/lineup/add', wrap(req => { games.addToLineup(req.game.id, req.body.te
 api.post('/final', wrap(req => { games.finalize(req.game.id, req.body.final_type, req.body.so_winner_team_id); }));
 api.post('/reopen', wrap(req => { games.reopen(req.game.id); }));
 api.post('/meta', wrap(req => { games.setMeta(req.game.id, req.body); }));
+// the game sheet: a coach of each team signs, then the referee, which makes the result official
+api.post('/signoff', wrap(req => { require('../lib/officials').sign(req.game.id, req.body, req.user); }));
+api.post('/signoff/remove', wrap(req => { require('../lib/officials').unsign(req.game.id, req.body.side); }));
+// an official's report about an incident, for the league's discipline review (the new report's id comes back)
+api.post('/incident', wrap(req => require('../lib/officials').fileReport(req.game.id, req.body, req.user)));
 
 // ---------------------------------------------------------------------------
 // News

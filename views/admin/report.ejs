@@ -1,0 +1,40 @@
+<%- include('_head', { topActions: '<a class="btn" href="/admin/suspensions#review">← Discipline review</a>' }) %>
+<div class="grid g-2" style="align-items:start">
+  <div class="stack">
+    <div class="card">
+      <div class="card-h"><h2><%= r.kind %></h2><span class="susp-chip <%= r.open ? 'upcoming' : r.decision === 'suspension' ? 'active' : 'served' %>"><%= r.open ? 'Waiting for review' : r.decision === 'suspension' ? 'Suspension' : 'No suspension' %></span></div>
+      <div class="card-b">
+        <dl class="report-meta">
+          <dt>Game</dt><dd><a href="/admin/games/<%= game.id %>"><%= game.away.city %> <%= game.away.name %> at <%= game.home.city %> <%= game.home.name %></a><br><span class="small muted"><%= fmt.fmtDate(game.date, 'long') %><%= game.status === 'final' ? ' · Final ' + game.away_score + '–' + game.home_score : '' %></span></dd>
+          <dt>About</dt><dd><b><%= r.about %></b><%= r.team && r.person_name ? ' · ' + r.team.city + ' ' + r.team.name : '' %></dd>
+          <% if (r.penalty) { %><dt>Penalty</dt><dd><%= r.penalty.infraction || 'Penalty' %> (<%= r.penalty.pim %> min), <%= r.penalty.periodLabel %> <%= r.penalty.time %></dd><% } %>
+          <dt>Written by</dt><dd><% if (r.official_id) { %><a href="/admin/officials/<%= r.official_id %>"><%= r.reporter %></a><% } else { %><%= r.reporter %><% } %></dd>
+          <dt>Sent</dt><dd><%= fmt.fmtStamp(r.created_at, s.timezone) %><%= sentBy ? ', from the account of ' + (sentBy.name || sentBy.email) : '' %></dd>
+        </dl>
+      </div>
+    </div>
+    <div class="card"><div class="card-h"><h3>The report</h3></div><div class="card-b"><p class="report-body"><%= r.body %></p></div></div>
+  </div>
+  <div class="stack">
+    <div class="card"><div class="card-h"><h3>The league's decision</h3></div><div class="card-b">
+      <% if (r.open) { %>
+      <p style="margin-top:0">Suspend someone for it, or close the report with no suspension.<% if (r.decision === 'suspension') { %> The suspension made for it was deleted.<% } %></p>
+      <p><a class="btn btn-primary" href="/admin/suspensions/new?report=<%= r.id %>">Suspend…</a></p>
+      <form method="post" action="/admin/reports/<%= r.id %>">
+        <label class="field"><span>Note <small class="muted">optional, league office only</small></span><textarea name="note" rows="2" maxlength="500"></textarea></label>
+        <p style="margin:12px 0 0"><button class="btn" name="action" value="close">No suspension</button></p>
+      </form>
+      <% } else { %>
+      <% if (suspension) { %>
+      <p style="margin-top:0">Suspended: <a class="b" href="/admin/suspensions/<%= suspension.id %>"><%= suspension.person_name %></a>, <%= suspension.lengthText.toLowerCase() %> <span class="susp-chip <%= suspension.state %>"><%= suspension.stateLabel %></span></p>
+      <% } else { %>
+      <p style="margin-top:0">No suspension.<%= r.decision_note ? ' ' + r.decision_note : '' %></p>
+      <% } %>
+      <p class="small muted">Decided <%= fmt.fmtStamp(r.decided_at, s.timezone) %><%= decidedBy ? ' by ' + (decidedBy.name || decidedBy.email) : '' %>.</p>
+      <form method="post" action="/admin/reports/<%= r.id %>" style="margin:0"><button class="btn btn-sm" name="action" value="reopen" data-confirm="Put this report back in the discipline review?">Back to the review</button></form>
+      <% } %>
+    </div></div>
+    <form method="post" action="/admin/reports/<%= r.id %>" style="text-align:right"><button class="btn btn-sm btn-danger" name="action" value="delete" data-confirm="Delete this report? It can't be brought back.">Delete the report</button></form>
+  </div>
+</div>
+<%- include('_foot') %>

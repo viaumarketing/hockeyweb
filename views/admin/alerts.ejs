@@ -3,7 +3,7 @@
   const _on = s.alerts_on !== '0';
   const _hour = Number.parseInt(s.alerts_gameday_hour, 10) || 9;
   const _when = ms => { const p = fmt.localParts(ms, s.timezone); return `${fmt.fmtDate(p.date)}, ${fmt.fmtTime(p.time)}`; };
-  const _kinds = { start: 'Game starting', goal: 'Goal', final: 'Final score', change: 'Postponed or cancelled', gameday: 'Game-day emails', trade: 'Trade', suspension: 'Suspension', review: 'Penalty to review' };
+  const _kinds = { start: 'Game starting', goal: 'Goal', final: 'Final score', change: 'Postponed or cancelled', gameday: 'Game-day emails', trade: 'Trade', suspension: 'Suspension', review: 'Penalty to review', report: 'Incident report' };
 %>
 <div class="stat-tiles">
   <div class="tile"><b><%= o.devices.n %></b><span>Phones and computers with alerts on<%= o.devices.people ? ` · ${o.devices.people} ${o.devices.people === 1 ? 'person' : 'people'}` : '' %></span></div>
@@ -45,7 +45,7 @@
   </div>
   <aside class="stack">
     <div class="card"><div class="card-h"><h3>Your alerts</h3></div><div class="card-b">
-      <p class="small" style="margin-top:0">League staff get alerts about the office's work: admins when a trade is waiting for approval and when a penalty needs review; team managers when a trade is proposed to their team, when the league decides on it, and when one of their players is suspended.</p>
+      <p class="small" style="margin-top:0">League staff get alerts about the office's work: admins when a trade is waiting for approval, when a penalty needs review and when an official sends an incident report; team managers when a trade is proposed to their team, when the league decides on it, and when one of their players is suspended.</p>
       <% if (mine.length) { %>
       <p class="small">Alerts are on for <b><%= mine.length %></b> of your devices.</p>
       <form method="post" action="/admin/alerts/test"><button class="btn btn-block">Send a test alert to my devices</button></form>

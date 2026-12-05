@@ -479,8 +479,23 @@
         assign(g, { status: 'final', final_type: b.final_type, so_winner_team_id: b.final_type === 'SO' ? Number(b.so_winner_team_id) : null, clockRunning: false, intermission: false });
         return 'soft';
       case '/reopen':
-        assign(g, { status: 'live', final_type: null, so_winner_team_id: null, clockRunning: false });
+        assign(g, { status: 'live', final_type: null, so_winner_team_id: null, clockRunning: false, official: false, officialAt: null });
+        state.signoffs = {};   // a reopened game is signed again once it is final
         return 'score';
+      case '/signoff':
+        state.signoffs = state.signoffs || {};
+        state.signoffs[b.side] = { name: b.name, title: b.title || (b.side === 'referee' ? 'Referee' : null), signature: b.signature || null, at: o.at || Date.now(), pending: true };
+        if (b.side === 'referee') {
+          g.official = true; g.officialAt = o.at || Date.now();
+          if (!state.office) state.lock = 'The game sheet is signed and official. Only the league office can change it now.';
+        }
+        return '';
+      case '/signoff/remove':
+        if (state.signoffs) delete state.signoffs[b.side];
+        return '';
+      case '/incident':
+        state.reports = (state.reports || []).concat([{ id: 'q' + item.id, kind: b.kind, about: o.about || '', reporter: o.reporter || b.reporter || '', at: o.at || Date.now(), pending: true }]);
+        return '';
       case '/meta':
         ['star1_id', 'star2_id', 'star3_id', 'attendance'].forEach(function (k) { if (k in b) g[k] = b[k] === '' || b[k] == null ? null : Number(b[k]); });
         ['officials', 'notes'].forEach(function (k) { if (k in b) g[k] = b[k]; });
@@ -659,8 +674,14 @@
     (t.staffSusp || []).forEach(function (s) { h += '<div class="sk-susp">🚫 ' + esc(s.who) + ': ' + esc(s.note) + (s.why ? ' (' + esc(s.why) + ')' : '') + '</div>'; });
     return h;
   }
+  // the crew the league office assigned, and a note for a change on the night (or, with no crew, the names typed in)
+  function officialsField(crew, cls) {
+    return (crew ? '<p class="sk-crew">' + esc(crew) + '</p>' : '') +
+      '<input class="' + cls + '" data-meta="officials" value="' + esc(state.game.officials || '') + '" placeholder="' + (crew ? 'A change tonight? e.g. a substitute linesman' : 'Referees and linesmen') + '"' +
+      ' aria-label="' + (crew ? 'Note about the officials' : 'Officials') + '" autocomplete="off" maxlength="200">';
+  }
   function preHtml() {
-    var g = state.game;
+    var g = state.game, crew = crewText();
     var head = '<div class="sk-pre-head">' + teams().map(function (t, i) {
       var team = '<div class="sk-pre-team" style="--tc:' + color(t.color) + '"><img src="' + esc(t.logo) + '" alt=""><div><small>' + sideName(t) + '</small>' + esc(t.city) + ' ' + esc(t.name) + '</div></div>';
       return i === 0 ? team + '<div class="sk-pre-vs"><span>' + (g.status === 'postponed' ? 'Postponed' : 'Puck drop') + '</span><b>' + esc(clockTime(g.time)) + '</b></div>' : team;
@@ -690,7 +711,7 @@
       '<ol class="sk-steps">' +
       step(1, luOk, 'Lineups', '<div class="sk-pre-cards">' + luCards + '</div>' + susps) +
       step(2, gOk, 'Starting goalies', '<div class="sk-pre-cards">' + gCards + '</div>') +
-      step(3, g.officials ? true : null, 'Officials <small>optional</small>', '<input class="sk-input" data-meta="officials" value="' + esc(g.officials || '') + '" placeholder="Referees and linesmen" aria-label="Officials" autocomplete="off">') +
+      step(3, crew || g.officials ? true : null, 'Officials' + (crew ? '' : ' <small>optional</small>'), officialsField(crew, 'sk-input')) +
       step(4, true, 'Time keeping', clockChoice(preClock, 'pre-clock')) +
       '</ol>' +
       '<button type="button" class="sk-btn go big sk-start" data-act="start">▶ Start game</button>' +
@@ -801,14 +822,27 @@
     }).join(sep || '');
   }
   function finalMid() {
-    var g = state.game, stars = starsLine();
+    var g = state.game, stars = starsLine(), so = state.signoffs || {}, reps = (state.reports || []).length, b = '';
+    if (g.official) {
+      b += '<button type="button" class="sk-official" data-act="signoff"><b>✔ Official</b><small>' + esc(so.referee ? 'Signed by ' + so.referee.name : 'Made official by the league office') + '</small></button>';
+    } else if (!state.signLock) {
+      b += '<button type="button" class="sk-btn sm go" data-act="signoff">✍ Sign the game sheet</button>' + signMini(so);
+    }
+    b += '<button type="button" class="sk-btn sm blue" data-act="stars">⭐ ' + (stars ? 'Change the three stars' : 'Pick the three stars') + '</button>';
+    if (!state.reportLock) b += '<button type="button" class="sk-btn sm ghost" data-act="report">📝 Incident report' + (reps ? ' <small>' + reps + ' sent</small>' : '') + '</button>';
+    var page = '<a class="sk-btn sm ghost" href="/games/' + GAME + '" target="_blank" rel="noopener">Game page ↗</a>';
+    b += state.lock ? page + '<p class="sk-hint">🔒 ' + esc(state.lock) + '</p>'
+      : '<div class="sk-row">' + page + '<button type="button" class="sk-btn sm ghost" data-act="reopen">Reopen</button></div><p class="sk-hint">To fix something, tap it in the game log below.</p>';
     return '<div class="sk-mid-a"><div class="sk-status">Final' + (g.final_type && g.final_type !== 'REG' ? ' / ' + esc(g.final_type) : '') + '</div>' +
       '<div class="sk-finalscore">' + g.away_score + ' – ' + g.home_score + '</div>' +
       '<p class="sk-hint">' + esc(state.away.abbr) + ' at ' + esc(state.home.abbr) + '</p>' + (stars ? '<div class="sk-stars">' + stars + '</div>' : '') + '</div>' +
-      '<div class="sk-mid-b"><button type="button" class="sk-btn sm blue" data-act="stars">⭐ ' + (stars ? 'Change the three stars' : 'Pick the three stars') + '</button>' +
-      '<a class="sk-btn sm ghost" href="/games/' + GAME + '" target="_blank" rel="noopener">Game page ↗</a>' +
-      '<button type="button" class="sk-btn sm ghost" data-act="reopen">Reopen game</button>' +
-      '<p class="sk-hint">To fix something, tap it in the game log below.</p></div>';
+      '<div class="sk-mid-b">' + b + '</div>';
+  }
+  // who has signed so far: the two coaches, then the referee
+  function signMini(so) {
+    return '<div class="sk-sign-mini" aria-label="Signatures">' + [['away', state.away.abbr + ' coach'], ['home', state.home.abbr + ' coach'], ['referee', 'Referee']].map(function (x) {
+      return '<span' + (so[x[0]] ? ' class="ok"' : '') + '>' + (so[x[0]] ? '✓ ' : '') + esc(x[1]) + '</span>';
+    }).join('') + '</div>';
   }
 
   // ---- shots only: two big buttons for a second scorekeeper
@@ -930,14 +964,18 @@
     return '<button type="button" class="sk-check' + (on ? ' on' : '') + '" data-act="' + act + '" data-k="' + k + '" role="switch" aria-checked="' + on + '"><span class="box"></span>' + label + '</button>';
   }
   function infoTab() {
-    var g = state.game, stars = starsLine(' ');
+    var g = state.game, stars = starsLine(' '), crew = crewText(), reps = state.reports || [];
     return '<div class="sk-form">' +
-      '<div class="sk-grid2"><label>Officials<input data-meta="officials" value="' + esc(g.officials || '') + '" placeholder="Referees and linesmen" autocomplete="off"></label>' +
+      (crew ? '<p class="sk-crew"><b>Officials</b> ' + esc(crew) + '</p>' : '') +
+      '<div class="sk-grid2"><label>' + (crew ? 'A change tonight' : 'Officials') + '<input data-meta="officials" value="' + esc(g.officials || '') + '" placeholder="' + (crew ? 'e.g. a substitute linesman' : 'Referees and linesmen') + '" autocomplete="off" maxlength="200"></label>' +
       '<label>Attendance<input type="number" min="0" inputmode="numeric" data-meta="attendance" value="' + esc(g.attendance == null ? '' : g.attendance) + '"></label></div>' +
       '<label>Game notes, shown on the game page<textarea rows="3" data-meta="notes">' + esc(g.notes || '') + '</textarea></label></div>' +
       '<div class="sk-set">' +
       '<div><h3>Three stars</h3>' + (stars ? '<div class="sk-stars">' + stars + '</div>' : '<p>Not picked yet.</p>') +
       '<button type="button" class="sk-btn sm blue" data-act="stars" style="margin-top:8px">⭐ Pick the three stars</button></div>' +
+      ((g.status === 'live' || g.status === 'final') && !state.reportLock ? '<div><h3>Incident reports</h3><p>For the referee or a linesman: a fight, abuse of an official or anything else the league office should look at. ' +
+        'It goes to the league\'s discipline review. Teams don\'t see it.' + (reps.length ? ' Sent for this game: ' + reps.length + '.' : '') + '</p>' +
+        '<button type="button" class="sk-btn sm ghost" data-act="report">📝 Write a report</button></div>' : '') +
       '<div><h3>Time keeping</h3>' + clockChoice(g.clockMode, 'clockmode') + '</div>' +
       '<div><h3>On this device</h3><div class="sk-lbl">Show times as</div><div class="sk-chips" role="group" aria-label="Show times as">' +
       [['remaining', 'Time left on the clock'], ['elapsed', 'Time elapsed']].map(function (x) {
@@ -993,6 +1031,7 @@
     sheetB.innerHTML = sh.body();
     sheetB.scrollTop = top;
     sheetF.innerHTML = (sh.err ? '<div class="sk-err" role="alert">' + esc(sh.err) + '</div>' : '') + (sh.foot ? sh.foot() : '');
+    if (sh.after) sh.after();   // e.g. draw a signature back onto its new pad
     if (sh.focus) { var f = sheetB.querySelector(sh.focus); sh.focus = null; if (f) f.focus(); }
   }
   function footBtns(sh, saveLabel, extra) {
@@ -1486,17 +1525,311 @@
       }).join('') + (sh.slots[sh.active] ? '<div class="sk-grid-x"><button type="button" class="sk-btn sm ghost" data-s="clear">No ' + ['1st', '2nd', '3rd'][order.indexOf(sh.active)] + ' star</button></div>' : '');
     };
     sh.foot = function () {
-      return '<span class="sp"></span><button type="button" class="sk-btn sm ghost" data-s="cancel">' + (afterFinal ? 'Skip' : 'Cancel') + '</button><button type="button" class="sk-btn sm blue" data-s="save">Save stars</button>';
+      return '<span class="sp"></span><button type="button" class="sk-btn sm ghost" data-s="' + (afterFinal ? 'skip' : 'cancel') + '">' + (afterFinal ? 'Skip' : 'Cancel') + '</button><button type="button" class="sk-btn sm blue" data-s="save">Save stars</button>';
     };
+    // right after the final: the game sheet is next, when the league has officials to sign it
+    function next() { if (afterFinal && ((state.crew || []).length || (state.officials || []).length)) openSignoff(); }
     sh.click = function (a, b) {
       if (a === 'slot') { var k = b.getAttribute('data-k'); sh.active = sh.active === k ? null : k; }
       else if (a === 'pick') sh.pick(Number(b.getAttribute('data-p')));
       else if (a === 'clear') { sh.slots[sh.active] = null; sh.active = null; }
+      else if (a === 'skip') { closeSheet(); next(); }
     };
     sh.save = function () {
       closeSheet();
       send('/meta', { star1_id: sh.slots.s1 || null, star2_id: sh.slots.s2 || null, star3_id: sh.slots.s3 || null });
       toast('Three stars saved', 'ok');
+      next();
+    };
+    openSheet(sh);
+  }
+
+  // ---- the game sheet: a coach of each team signs, then the referee, which makes the result official
+  var SIG_W = 600, SIG_H = 200, SIG_MAX = 38000;
+  function crewOf(role) { return (state.crew || []).filter(function (o) { return o.role === role; }); }
+  function offName(o) { return o.name + (o.number ? ' #' + o.number : ''); }
+  function crewText() {
+    var r = crewOf('referee'), l = crewOf('linesman'), out = [];
+    if (r.length) out.push((r.length > 1 ? 'Referees: ' : 'Referee: ') + r.map(offName).join(', '));
+    if (l.length) out.push((l.length > 1 ? 'Linesmen: ' : 'Linesman: ') + l.map(offName).join(', '));
+    return out.join(' · ');
+  }
+  function sideTeam(side) { return side === 'away' ? state.away : side === 'home' ? state.home : null; }
+  function sideLabel(side) { var t = sideTeam(side); return t ? t.abbr + ' coach' : 'Referee'; }
+  function stampText(ms) {
+    var d = new Date(ms), now = new Date(), h = d.getHours();
+    var day = d.toDateString() === now.toDateString() ? '' : d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) + ', ';
+    return day + (h % 12 || 12) + ':' + pad2(d.getMinutes()) + ' ' + (h >= 12 ? 'PM' : 'AM');
+  }
+  function sigSvg(path) { return '<svg class="sk-sig" viewBox="0 0 ' + SIG_W + ' ' + SIG_H + '" role="img" aria-label="Signature"><path d="' + esc(path) + '"/></svg>'; }
+  // the people who can sign for a side: the team's staff, or the referees on the crew
+  function signers(side) {
+    var t = sideTeam(side);
+    if (t) return (t.staff || []).map(function (s) { return { id: s.id, name: s.name, sub: s.role || '' }; });
+    var list = crewOf('referee');
+    if (!list.length) list = (state.crew || []).length ? state.crew : (state.officials || []).filter(function (o) { return o.role === 'referee'; });
+    return list.map(function (o) { return { id: o.id, name: o.name, sub: o.number ? '#' + o.number : o.role === 'linesman' ? 'Linesman' : 'Referee' }; });
+  }
+  function resultLine() {
+    var g = state.game, how = g.final_type === 'OT' ? ', in overtime' : g.final_type === 'SO' ? ', in a shootout' : '';
+    return state.away.abbr + ' ' + g.away_score + ', ' + state.home.abbr + ' ' + g.home_score + ' (final' + how + ')';
+  }
+  function openSignoff() {
+    var sh = { kind: 'signoff', tid: null, live: true };
+    sh.title = function () { return 'Game sheet'; };
+    sh.body = function () {
+      var g = state.game, so = state.signoffs || {};
+      var h = '<div class="sk-fin-score">' + esc(state.away.abbr) + ' ' + g.away_score + ' – ' + g.home_score + ' ' + esc(state.home.abbr) + '</div>';
+      if (g.status !== 'final') return h + '<p class="sk-hint">The game sheet is signed once the game is final.</p>';
+      h += '<ul class="sk-checks">' + finalChecks({ type: g.final_type, so: g.so_winner_team_id }).filter(function (c) { return !c.k; }).map(function (c) { return '<li><span>' + esc(c.text) + '</span></li>'; }).join('') +
+        (crewText() ? '<li><span>' + esc(crewText()) + '</span></li>' : '') + '</ul>';
+      if (g.official) h += '<div class="sk-ok">✔ The result is official' + (g.officialAt ? ' since ' + esc(stampText(g.officialAt)) : '') + '. Only the league office can change the game now.</div>';
+      else if (state.signLock) h += '<div class="sk-err">' + esc(state.signLock) + '</div>';
+      else h += '<p class="sk-hint">A coach of each team signs, then the referee. The referee\'s signature makes the result official: after that, only the league office can change the game.</p>';
+      return h + '<div class="sk-signs">' + ['away', 'home', 'referee'].map(function (side) {
+        var t = sideTeam(side), s = so[side], can = !g.official && !state.signLock;
+        var who = t ? sideName(t) + ' · ' + t.city + ' ' + t.name : 'Referee';
+        var btn = !can ? '' : s ? '<button type="button" class="sk-btn xs ghost danger" data-s="unsign" data-v="' + side + '" aria-label="Take off the ' + esc(sideLabel(side)) + '\'s signature">Take off</button>'
+          : '<button type="button" class="sk-btn sm go" data-s="sign" data-v="' + side + '">' + (side === 'referee' ? 'Referee signs' : 'Sign') + '</button>';
+        return '<div class="sk-sign' + (s ? ' done' : '') + '" style="--tc:' + (t ? color(t.color) : '#94a3b8') + '">' +
+          (t ? '<img src="' + esc(t.logo) + '" alt="">' : '<span class="ref" aria-hidden="true">🦓</span>') +
+          '<div class="who"><small>' + esc(who) + '</small><b>' + (s ? esc(s.name) + (s.title ? ' <i>' + esc(s.title) + '</i>' : '') : 'Not signed yet') + '</b>' +
+          '<span>' + (s ? (s.pending ? 'Sending…' : 'Signed ' + esc(stampText(s.at))) : side === 'referee' ? 'Signs last' : '') + '</span></div>' +
+          (s ? (s.signature ? sigSvg(s.signature) : '<span class="sk-sig typed">' + esc(s.name) + '</span>') : '') + btn + '</div>';
+      }).join('') + '</div>';
+    };
+    sh.foot = function () { return '<span class="sp"></span><button type="button" class="sk-btn sm blue" data-s="cancel">Done</button>'; };
+    sh.click = function (a, b) {
+      var side = b.getAttribute('data-v');
+      if (a === 'sign') { returnTo = sh; openSign(side); }
+      else if (a === 'unsign' && window.confirm('Take off the ' + sideLabel(side) + '\'s signature?')) {
+        send('/signoff/remove', { side: side });
+        toast('Signature taken off', 'quiet');
+      }
+    };
+    openSheet(sh);
+  }
+
+  // one signature: who is signing, and the signature drawn with a finger, a pen or the mouse
+  function sigPath(strokes) {
+    var out = '';
+    strokes.forEach(function (s) {
+      if (!s.length) return;
+      out += 'M' + s[0][0] + ' ' + s[0][1];
+      if (s.length === 1) out += 'L' + s[0][0] + ' ' + s[0][1];   // a dot
+      for (var i = 1; i < s.length; i++) out += 'L' + s[i][0] + ' ' + s[i][1];
+    });
+    return out;
+  }
+  function inkLength(strokes) {
+    var n = 0;
+    strokes.forEach(function (s) { for (var i = 1; i < s.length; i++) n += Math.abs(s[i][0] - s[i - 1][0]) + Math.abs(s[i][1] - s[i - 1][1]); });
+    return n;
+  }
+  function setupPad(sh) {
+    var cv = sheetB.querySelector('canvas.sk-pad'), ctx = cv && cv.getContext ? cv.getContext('2d') : null;
+    if (!ctx) return;
+    cv.width = SIG_W * 2; cv.height = SIG_H * 2;
+    ctx.scale(2, 2);
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.lineWidth = 4; ctx.strokeStyle = '#0f172a';
+    var line = function (a, b) { ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0] + (a === b ? 0.1 : 0), b[1]); ctx.stroke(); };
+    sh.strokes.forEach(function (s) { s.forEach(function (p, i) { line(i ? s[i - 1] : p, p); }); });
+    var drawing = null;
+    var at = function (e) {
+      var r = cv.getBoundingClientRect();
+      return [Math.max(0, Math.min(SIG_W, Math.round((e.clientX - r.left) / (r.width || 1) * SIG_W))), Math.max(0, Math.min(SIG_H, Math.round((e.clientY - r.top) / (r.height || 1) * SIG_H)))];
+    };
+    cv.addEventListener('pointerdown', function (e) {
+      if (e.button > 0) return;
+      e.preventDefault();
+      try { cv.setPointerCapture(e.pointerId); } catch (x) { /* older browsers */ }
+      if (sigPath(sh.strokes).length > SIG_MAX) return;
+      var p = at(e);
+      drawing = [p];
+      sh.strokes.push(drawing);
+      line(p, p);
+    });
+    cv.addEventListener('pointermove', function (e) {
+      if (!drawing) return;
+      e.preventDefault();
+      var list = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
+      (list.length ? list : [e]).forEach(function (ce) {
+        var p = at(ce), last = drawing[drawing.length - 1];
+        if (Math.abs(p[0] - last[0]) + Math.abs(p[1] - last[1]) < 2 || sh.chars > SIG_MAX) return;
+        sh.chars = (sh.chars || 0) + 9;
+        line(last, p);
+        drawing.push(p);
+      });
+    });
+    var end = function () { if (drawing) { drawing = null; sh.chars = sigPath(sh.strokes).length; } };
+    ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(function (k) { cv.addEventListener(k, end); });
+  }
+  function openSign(side) {
+    var t = sideTeam(side), choices = signers(side);
+    var sh = { kind: 'sign', tid: t ? t.id : null, side: side, strokes: [], chars: 0, useTyped: false, pickId: null, other: !choices.length, name: '', role: '' };
+    if (choices.length === 1) sh.pickId = choices[0].id;
+    sh.title = function () { return t ? 'Sign for ' + t.abbr : 'Referee signs'; };
+    sh.note = t ? sideName(t) : '';
+    function who() { return sh.pickId ? first(choices, function (c) { return c.id === sh.pickId; }) : null; }
+    function name() { var w = who(); return w ? w.name : String(sh.name || '').trim(); }
+    sh.body = function () {
+      var h = '<div class="sk-sign-say">By signing, ' + (t ? 'I agree that this game sheet is correct' : 'I confirm this game sheet') + ': <b>' + esc(resultLine()) + '</b>.' +
+        (t ? '' : ' My signature makes the result official.') + '</div>';
+      if (choices.length) {
+        h += '<div><div class="sk-lbl">' + (t ? 'Who is signing for ' + esc(t.abbr) : 'The referee') + '</div><div class="sk-chips sm" role="group" aria-label="Who is signing">' + choices.map(function (c) {
+          var on = !sh.other && sh.pickId === c.id;
+          return '<button type="button" class="sk-chip' + (on ? ' on' : '') + '" data-s="who" data-v="' + c.id + '" aria-pressed="' + on + '">' + esc(c.name) + (c.sub ? ' <small>' + esc(c.sub) + '</small>' : '') + '</button>';
+        }).join('') + '<button type="button" class="sk-chip' + (sh.other ? ' on' : '') + '" data-s="who" data-v="other" aria-pressed="' + sh.other + '">Someone else…</button></div></div>';
+      }
+      if (sh.other) {
+        h += '<div class="sk-form"><div class="sk-grid2"><label>' + (t ? 'Name' : 'The referee\'s name') + '<input data-f="name" value="' + esc(sh.name) + '" maxlength="80" autocomplete="off"></label>' +
+          (t ? '<label>Title<input data-f="role" value="' + esc(sh.role) + '" maxlength="60" placeholder="e.g. Head coach" autocomplete="off"></label>' : '') + '</div></div>';
+      }
+      h += '<div><div class="sk-lbl">Signature <span>' + (sh.useTyped ? 'the typed name is the signature' : 'sign in the white box with a finger, a pen or the mouse') + '</span></div>' +
+        '<div class="sk-pad-wrap">' + (sh.useTyped ? '<div class="sk-pad typed"><span id="sk-typed-sig">' + esc(name()) + '</span></div>' : '<canvas class="sk-pad" aria-label="Signature box"></canvas>') + '</div>' +
+        '<div class="sk-pad-tools">' + (sh.useTyped ? '' : '<button type="button" class="sk-btn xs ghost" data-s="clear-sig">Clear</button>') +
+        '<button type="button" class="sk-more" data-s="typed">' + (sh.useTyped ? 'Sign in the box instead' : 'Can\'t sign here? <span>Sign with the typed name</span>') + '</button></div></div>';
+      return h;
+    };
+    sh.after = function () {
+      if (!sh.useTyped) setupPad(sh);
+      // once the signer is chosen, bring the signature box into view (on a phone it can be below a long list of names)
+      if (sh.toPad) { sh.toPad = false; var w = sheetB.querySelector('.sk-pad-wrap'); if (w && w.scrollIntoView) w.scrollIntoView({ block: 'nearest' }); }
+    };
+    sh.foot = function () {
+      return '<span class="sp"></span><button type="button" class="sk-btn sm ghost" data-s="cancel">Cancel</button><button type="button" class="sk-btn sm go" data-s="save">' + (t ? 'Sign' : 'Sign · make it official') + '</button>';
+    };
+    sh.click = function (a, b) {
+      var v = b.getAttribute('data-v');
+      if (a === 'who') {
+        if (v === 'other') { sh.other = true; sh.pickId = null; sh.focus = 'input[data-f="name"]'; }
+        else { sh.other = false; sh.pickId = Number(v); sh.toPad = true; }
+      } else if (a === 'clear-sig') { sh.strokes = []; sh.chars = 0; }
+      else if (a === 'typed') sh.useTyped = !sh.useTyped;
+    };
+    sh.input = function (e) {
+      var f = e.target.getAttribute && e.target.getAttribute('data-f');
+      if (!f) return;
+      sh[f] = e.target.value;
+      var ty = document.getElementById('sk-typed-sig');
+      if (ty && f === 'name') ty.textContent = name();
+    };
+    sh.save = function () {
+      var w = who(), nm = name();
+      if (nm.length < 2) throw new Error(t ? 'Choose who is signing, or type their name.' : 'Choose the referee, or type their name.');
+      if (!sh.useTyped && inkLength(sh.strokes) < 40) throw new Error('Sign in the white box, or sign with the typed name.');
+      var body = { side: side, name: nm };
+      if (t) { if (w) body.staff_id = w.id; else if (String(sh.role || '').trim()) body.title = String(sh.role).trim(); }
+      else if (w) body.official_id = w.id;
+      if (sh.useTyped) body.typed = 1; else body.signature = sigPath(sh.strokes);
+      if (!t) {
+        var so = state.signoffs || {}, missing = ['away', 'home'].filter(function (k) { return !so[k]; }).map(sideLabel);
+        if (!window.confirm((missing.length ? 'Not signed yet: ' + missing.join(' and ') + '. ' : '') + 'Sign and make the result official? After this, only the league office can change the game.')) return;
+      }
+      closeSheet();
+      send('/signoff', body, { at: Date.now() });
+      toast(t ? 'Signed for ' + t.abbr : 'Signed. The result is official.', 'ok');
+    };
+    openSheet(sh);
+  }
+
+  // ---- incident report: from the referee or a linesman, for the league's discipline review
+  var reportDraft = null;   // kept if the sheet is closed before sending
+  function openReport() {
+    var writers = (state.crew || []).length ? state.crew : (state.officials || []);
+    var sh = reportDraft || { kind: 'report', tid: null, rkind: '', team: null, aboutType: 'team', aboutId: null, person: '', eventId: null, text: '', byId: null, byOther: !writers.length, byName: '', showAll: false };
+    reportDraft = sh;
+    sh.err = ''; sh.back = null; sh.typed = '';
+    sh.title = function () { return 'Incident report'; };
+    function aboutLabel() {
+      if (sh.team === 0) return String(sh.person || '').trim();
+      var t = teamById(sh.team);
+      if (!t) return '';
+      if (sh.aboutType === 'player') return pname(sh.aboutId);
+      if (sh.aboutType === 'staff') { var s = first(t.staff || [], function (x) { return x.id === sh.aboutId; }); return s ? s.name : ''; }
+      return t.city + ' ' + t.name;
+    }
+    // this game's penalties to the person (or the team) the report is about
+    function penalties() {
+      if (!sh.team) return [];
+      return sortedEvents().filter(function (e) {
+        if (e.type !== 'penalty' || e.pending || !/^\d+$/.test(String(e.id)) || e.team_id !== sh.team) return false;
+        return sh.aboutType === 'player' ? e.player_id === sh.aboutId : sh.aboutType === 'staff' ? !e.player_id : true;
+      });
+    }
+    sh.candidates = function () { return sh.team ? gridPlayers(teamById(sh.team), { showAll: sh.showAll }) : null; };
+    sh.pick = function (pid) {
+      if (sh.aboutType === 'player' && sh.aboutId === pid) { sh.aboutType = 'team'; sh.aboutId = null; } else { sh.aboutType = 'player'; sh.aboutId = pid; }
+      sh.eventId = null;
+    };
+    sh.body = function () {
+      var reps = state.reports || [], h = '<p class="sk-hint">For the referee or a linesman. The report goes straight to the league office for its discipline review. Teams don\'t see it.</p>';
+      if (reps.length) h += '<ul class="sk-checks">' + reps.map(function (r) {
+        return '<li class="info"><span>Sent: ' + esc(r.kind + (r.about ? ' · ' + r.about : '') + (r.reporter ? ' · from ' + r.reporter : '')) + (r.pending ? ' · sending…' : '') + '</span></li>';
+      }).join('') + '</ul>';
+      h += '<div><div class="sk-lbl">What happened</div><div class="sk-chips" role="group" aria-label="What happened">' + (state.reportKinds || []).map(function (k) {
+        return '<button type="button" class="sk-chip' + (sh.rkind === k ? ' on' : '') + '" data-s="kind" data-v="' + esc(k) + '" aria-pressed="' + (sh.rkind === k) + '">' + esc(k) + '</button>';
+      }).join('') + '</div></div>';
+      h += '<div><div class="sk-lbl">Who it is about</div><div class="sk-chips" role="group" aria-label="Team">' + teams().map(function (t) {
+        return '<button type="button" class="sk-chip team' + (sh.team === t.id ? ' on' : '') + '" style="--c:' + color(t.color) + '" data-s="team" data-v="' + t.id + '" aria-pressed="' + (sh.team === t.id) + '">' + esc(t.city + ' ' + t.name) + '</button>';
+      }).join('') + '<button type="button" class="sk-chip' + (sh.team === 0 ? ' on' : '') + '" data-s="team" data-v="0" aria-pressed="' + (sh.team === 0) + '">Someone else</button></div></div>';
+      if (sh.team === 0) {
+        h += '<div class="sk-form"><label>Their name<input data-f="person" value="' + esc(sh.person) + '" maxlength="80" placeholder="e.g. A spectator" autocomplete="off"></label></div>';
+      } else if (sh.team) {
+        var t = teamById(sh.team), marks = {};
+        if (sh.aboutType === 'player') marks[sh.aboutId] = '✓';
+        h += '<div class="sk-chips sm" role="group" aria-label="The team or its staff"><button type="button" class="sk-chip' + (sh.aboutType === 'team' ? ' on' : '') + '" data-s="about" data-v="team" aria-pressed="' + (sh.aboutType === 'team') + '">The team or its bench</button>' +
+          (t.staff || []).map(function (s) {
+            var on = sh.aboutType === 'staff' && sh.aboutId === s.id;
+            return '<button type="button" class="sk-chip' + (on ? ' on' : '') + '" data-s="about" data-v="' + s.id + '" aria-pressed="' + on + '">' + esc(s.name) + (s.role ? ' <small>' + esc(s.role) + '</small>' : '') + '</button>';
+          }).join('') + '</div>' +
+          '<div class="sk-lbl" style="margin:0">A player <span>tap the jersey number' + typedHtml(sh) + '</span></div>' + gridHtml(t, { showAll: sh.showAll, marks: marks, keep: sh.aboutType === 'player' ? [sh.aboutId] : [], goalies: 'first' });
+        var pens = penalties();
+        if (pens.length) {
+          h += '<div><div class="sk-lbl">The penalty it is about <span>optional</span></div><div class="sk-chips sm" role="group" aria-label="Penalty">' + pens.map(function (e) {
+            var on = sh.eventId === e.id;
+            return '<button type="button" class="sk-chip' + (on ? ' on' : '') + '" data-s="pen" data-v="' + e.id + '" aria-pressed="' + on + '">' +
+              esc(periodLabel(e.period) + ' ' + evTime(e.period, e.elapsed) + ' · ' + (e.player_id ? pname(e.player_id, true) : 'Bench') + ': ' + (e.infraction || 'Penalty') + ' (' + (Number(e.pim) || 0) + ' min)') + '</button>';
+          }).join('') + '</div></div>';
+        }
+      }
+      h += '<div class="sk-form"><label>What happened, in your words<textarea data-f="text" rows="6" maxlength="5000">' + esc(sh.text) + '</textarea></label></div>';
+      h += '<div><div class="sk-lbl">Written by</div>' + (writers.length ? '<div class="sk-chips" role="group" aria-label="Written by">' + writers.map(function (o) {
+        var on = !sh.byOther && sh.byId === o.id;
+        return '<button type="button" class="sk-chip' + (on ? ' on' : '') + '" data-s="by" data-v="' + o.id + '" aria-pressed="' + on + '">' + esc(o.name) + ' <small>' + (o.role === 'linesman' ? 'Linesman' : 'Referee') + '</small></button>';
+      }).join('') + '<button type="button" class="sk-chip' + (sh.byOther ? ' on' : '') + '" data-s="by" data-v="other" aria-pressed="' + sh.byOther + '">Someone else…</button></div>' : '') +
+        (sh.byOther ? '<div class="sk-form"' + (writers.length ? ' style="margin-top:8px"' : '') + '><input data-f="byName" value="' + esc(sh.byName) + '" maxlength="80" placeholder="The official\'s name" aria-label="The official\'s name" autocomplete="off"></div>' : '') + '</div>';
+      return h;
+    };
+    sh.foot = function () { return '<span class="sp"></span><button type="button" class="sk-btn sm ghost" data-s="cancel">Close</button><button type="button" class="sk-btn sm go" data-s="save">Send the report</button>'; };
+    sh.click = function (a, b) {
+      var v = b.getAttribute('data-v');
+      if (a === 'kind') sh.rkind = sh.rkind === v ? '' : v;
+      else if (a === 'team') { var n = Number(v); if (sh.team !== n) { sh.team = n; sh.aboutType = 'team'; sh.aboutId = null; sh.eventId = null; } if (!n) sh.focus = 'input[data-f="person"]'; }
+      else if (a === 'about') { if (v === 'team') { sh.aboutType = 'team'; sh.aboutId = null; } else { sh.aboutType = 'staff'; sh.aboutId = Number(v); } sh.eventId = null; }
+      else if (a === 'pick') sh.pick(Number(b.getAttribute('data-p')));
+      else if (a === 'pen') { var id = Number(v); sh.eventId = sh.eventId === id ? null : id; }
+      else if (a === 'by') { if (v === 'other') { sh.byOther = true; sh.byId = null; sh.focus = 'input[data-f="byName"]'; } else { sh.byOther = false; sh.byId = Number(v); } }
+    };
+    sh.input = function (e) { var f = e.target.getAttribute && e.target.getAttribute('data-f'); if (f) sh[f] = e.target.value; };
+    sh.save = function () {
+      var w = !sh.byOther && sh.byId ? first(writers, function (o) { return o.id === sh.byId; }) : null, by = w ? w.name : String(sh.byName || '').trim();
+      if (!sh.rkind) throw new Error('Choose what happened.');
+      if (sh.team === null) throw new Error('Choose who the report is about.');
+      if (sh.team === 0 && String(sh.person || '').trim().length < 2) throw new Error('Type the name of the person it is about.');
+      if (String(sh.text || '').trim().length < 10) throw new Error('Write what happened.');
+      if (by.length < 2) throw new Error('Choose who is writing the report, or type their name.');
+      var body = { kind: sh.rkind, body: String(sh.text).trim() };
+      if (sh.team === 0) body.person_name = String(sh.person).trim();
+      else if (sh.aboutType === 'player') body.player_id = sh.aboutId;
+      else if (sh.aboutType === 'staff') body.staff_id = sh.aboutId;
+      else body.team_id = sh.team;
+      if (sh.eventId) body.event_id = sh.eventId;
+      if (w) body.official_id = w.id; else body.reporter = by;
+      reportDraft = null;
+      closeSheet();
+      send('/incident', body, { at: Date.now(), about: aboutLabel(), reporter: by });
+      toast('Report sent to the league office', 'ok');
     };
     openSheet(sh);
   }
@@ -1649,7 +1982,9 @@
         '<li><b>Shots:</b> tap <b>＋ Shot</b> for the team. A second scorekeeper can count shots on another device with <b>Shots only</b>.</li>' +
         '<li><b>Mistakes:</b> every goal, penalty and goalie change shows <b>Undo</b> for a few seconds. After that, tap it in the game log to change or delete it.</li>' +
         '<li><b>No Wi-Fi?</b> Keep scoring. Changes are kept on this device and sent when the connection is back; the top right shows how many are waiting. Don\'t clear the browser until they are sent.</li>' +
-        '<li><b>End of the game:</b> tap <b>End game</b>, check the summary, tap <b>Make it final</b>, then pick the three stars.</li></ol>' +
+        '<li><b>End of the game:</b> tap <b>End game</b>, check the summary, tap <b>Make it final</b>, then pick the three stars.</li>' +
+        '<li><b>Game sheet:</b> a coach of each team signs on the screen, then the referee. The referee\'s signature makes the result official, and after that only the league office can change the game. ' +
+        'The referee or a linesman can send the league an <b>Incident report</b> from the same screen.</li></ol>' +
         '<h3 class="sk-help-h">Keyboard</h3>' + keysList();
     };
     sh.foot = function () { return '<span class="sp"></span><button type="button" class="sk-btn sm blue" data-s="cancel">Got it</button>'; };
@@ -1667,6 +2002,9 @@
   }
 
   // ------------------------------------------------------------------ events: the main screen
+  // the actions that change the game's result: refused at once when the server says this user can't
+  var SCORING = { start: 1, clock: 1, 'set-clock': 1, resume: 1, 'end-period': 1, 'next-period': 1, 'prev-period': 1, 'end-game': 1, goal: 1, shot: 1, unshot: 1,
+    penalty: 1, goalie: 1, pull: 1, 'back-in': 1, 'fix-scorers': 1, edit: 1, lineup: 1, starter: 1, reopen: 1, 'toi-apply': 1 };
   function onAct(e) {
     var b = e.target.closest ? e.target.closest('[data-act],[data-tab]') : null;
     if (!b || !state || b.disabled) return;
@@ -1674,7 +2012,10 @@
     var a = b.getAttribute('data-act'), tid = Number(b.getAttribute('data-t')) || null, v = b.getAttribute('data-v'), g = state.game;
     // a tapped button gives the keyboard back to the page, so the space bar keeps working the clock
     if (e.detail && b.blur && b.tagName !== 'A') b.blur();
+    if (state.lock && SCORING[a]) { toast(state.lock, 'err'); return; }   // e.g. the referee signed the game sheet
     switch (a) {
+      case 'signoff': openSignoff(); break;
+      case 'report': openReport(); break;
       case 'start':
         if (window.confirm('Start the game now? The clock is set for the ' + periodName(1) + '.')) {
           send('/start', { clock_mode: preClock }, { at: Date.now() });
@@ -1707,7 +2048,8 @@
       case 'edit': openEvent(b.getAttribute('data-id')); break;
       case 'stars': openStars(false); break;
       case 'reopen':
-        if (window.confirm('Reopen this game? It goes back to live until you make it final again.')) send('/reopen', {});
+        if (window.confirm('Reopen this game? It goes back to live until you make it final again.' +
+          (g.official || Object.keys(state.signoffs || {}).length ? ' The signatures come off the game sheet, and it is signed again after the game.' : ''))) send('/reopen', {});
         break;
       case 'toggle-view':
         view = view === 'shots' ? 'full' : 'shots';
@@ -1740,6 +2082,9 @@
       body[k] = k === 'attendance' ? (t.value === '' ? null : Math.max(0, Math.round(Number(t.value) || 0))) : t.value;
       send('/meta', body);
       toast('Saved', 'quiet');
+    } else if (state.lock && (t.hasAttribute('data-shots') || t.hasAttribute('data-pstat'))) {
+      toast(state.lock, 'err');
+      renderPanel();   // put the number back
     } else if ((k = t.getAttribute('data-shots'))) {
       var parts = k.split(':');
       send('/shots', { team_id: Number(parts[0]), period: Number(parts[1]), shots: Math.max(0, Math.min(200, Math.round(Number(t.value) || 0))) });

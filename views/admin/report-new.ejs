@@ -1,0 +1,28 @@
+<%- include('_head', { topActions: `<a class="btn" href="/admin/games/${g.id}#reports">← Back to the game</a>` }) %>
+<p class="muted" style="margin-top:-6px;max-width:840px">For a report an official sent by email or on paper about <b><%= g.away.city %> <%= g.away.name %> at <%= g.home.city %> <%= g.home.name %></b>, <%= fmt.fmtDate(g.date, 'medium') %>. It goes to the discipline review. Officials can also send reports from the scorekeeper console at the end of a game.</p>
+<div class="card" style="max-width:920px"><div class="card-b">
+  <form method="post" action="/admin/games/<%= g.id %>/report" class="form-grid">
+    <label class="field"><span>What happened</span><input type="text" name="kind" list="report-kinds" required maxlength="60" value="<%= f.kind || '' %>" placeholder="e.g. Fight"><datalist id="report-kinds"><% for (const k of KINDS) { %><option><%= k %></option><% } %></datalist></label>
+    <label class="field"><span>Who it is about</span><select name="about" required>
+      <option value="">Choose…</option>
+      <% for (const c of choices) { %>
+      <optgroup label="<%= c.team.city %> <%= c.team.name %>">
+        <option value="team:<%= c.team.id %>" <%= f.about === 'team:' + c.team.id ? 'selected' : '' %>>The team or its bench</option>
+        <% for (const p of c.players) { const v = 'player:' + p.id; %><option value="<%= v %>" <%= f.about === v ? 'selected' : '' %>><%= p.number ? '#' + p.number + ' ' : '' %><%= p.first_name %> <%= p.last_name %></option><% } %>
+        <% for (const m of c.staff) { const v = 'staff:' + m.id; %><option value="<%= v %>" <%= f.about === v ? 'selected' : '' %>><%= m.name %> · <%= m.role %></option><% } %>
+      </optgroup>
+      <% } %>
+      <option value="other" <%= f.about === 'other' ? 'selected' : '' %>>Someone else (type the name)…</option>
+    </select></label>
+    <label class="field" data-show-if="about=other"><span>Their name</span><input type="text" name="person_name" maxlength="80" value="<%= f.person_name || '' %>" placeholder="e.g. A spectator"></label>
+    <label class="field full"><span>The penalty it is about <small class="muted">optional</small></span><select name="event_id"><option value="">None</option><% for (const e of penalties) { %><option value="<%= e.id %>" <%= Number(f.event_id) === e.id ? 'selected' : '' %>><%= e.when %> · <%= e.team.abbr %> · <%= e.who %>: <%= e.infraction || 'Penalty' %> (<%= e.pim %> min)</option><% } %></select><small>A penalty given to the person the report is about.</small></label>
+    <label class="field full"><span>The report</span><textarea name="body" rows="8" required maxlength="5000"><%= f.body || '' %></textarea></label>
+    <% const _who = crew.length ? crew : officials; %>
+    <% if (_who.length) { %>
+    <label class="field"><span>Written by</span><select name="reporter_id"><option value="">Someone else (type the name)…</option><% for (const o of _who) { %><option value="<%= o.id %>" <%= Number(f.reporter_id) === o.id ? 'selected' : '' %>><%= o.name %> · <%= crew.length ? (o.crew_role === 'referee' ? 'Referee' : 'Linesman') : o.roleName %></option><% } %></select></label>
+    <% } %>
+    <label class="field"<%- _who.length ? ' data-show-if="reporter_id="' : '' %>><span><%= _who.length ? "The official's name" : 'Written by' %></span><input type="text" name="reporter" maxlength="80" required value="<%= f.reporter || '' %>"></label>
+    <div class="full"><button class="btn btn-primary">Save the report</button></div>
+  </form>
+</div></div>
+<%- include('_foot') %>

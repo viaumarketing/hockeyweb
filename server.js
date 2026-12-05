@@ -178,7 +178,7 @@ app.use((err, req, res, next) => {
     const u = req.user;
     let backUrl = null;
     try { const r = new URL(req.get('Referer') || '', `${req.protocol}://${req.get('host')}`); if (r.host === req.get('host') && r.pathname.startsWith('/admin') && r.pathname !== req.path) backUrl = r.pathname + r.search; } catch { /* none */ }
-    Object.assign(res.locals, { u, isAdmin: u.role === 'admin', myTeam: u.team_id ? stats.teamsMap().map.get(u.team_id) || null : null, tradeBadge: 0, liveDraft: null, disc: { review: 0, current: 0 }, playoffBadge: null, topActions: '' });
+    Object.assign(res.locals, { u, isAdmin: u.role === 'admin', myTeam: u.team_id ? stats.teamsMap().map.get(u.team_id) || null : null, tradeBadge: 0, liveDraft: null, disc: { review: 0, penalties: 0, reports: 0, current: 0 }, playoffBadge: null, topActions: '' });
     return res.status(code).render('admin/error', { title: code === 403 ? 'Not allowed' : code === 404 ? 'Not found' : 'Something went wrong', code, message, back: backUrl });
   }
   res.status(code).render('public/error', { title: code === 403 ? 'Not allowed' : 'Something went wrong', code, message });
@@ -186,6 +186,7 @@ app.use((err, req, res, next) => {
 
 if (process.env.DEMO_SIMULATOR) {
   video.ensureDemo();   // a demo league from before cameras existed gets its demo cameras
+  seed.ensureOfficials();   // and from before officials, its referees, linesmen and signed game sheets
   require('./src/lib/simulator').start();
 }
 

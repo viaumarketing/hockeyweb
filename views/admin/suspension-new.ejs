@@ -1,4 +1,7 @@
 <%- include('_head', { topActions: '<a class="btn" href="/admin/suspensions">← All suspensions</a>' }) %>
+<% if (report) { %>
+<div class="notice" style="margin-bottom:16px">From the incident report: <b><%= report.kind %></b> about <%= report.about %>, <%= fmt.fmtDate(report.date, 'medium') %>, by <%= report.reporter %>. <a href="/admin/reports/<%= report.id %>" style="text-decoration:underline">Read the report</a>. Saving the suspension closes the report.</div>
+<% } %>
 <% if (ev) { %>
 <div class="notice" style="margin-bottom:16px">From the penalty: <b><%= ev.infraction %></b> (<%= ev.pim %> min) on <%= fmt.fmtDate(ev.date, 'medium') %>. <a href="/admin/games/<%= ev.game_id %>" style="text-decoration:underline">Open the game</a></div>
 <% } %>
@@ -6,7 +9,7 @@
   <div class="card-h"><h2><%= team ? 'Suspend a player or staff member: ' + team.city + ' ' + team.name : 'Choose the team' %></h2></div>
   <div class="card-b">
     <form method="get" class="page-tools" style="margin-bottom:<%= team ? '16px' : '0' %>">
-      <% if (f.game_id) { %><input type="hidden" name="game" value="<%= f.game_id %>"><% } %>
+      <% if (f.report_id) { %><input type="hidden" name="report" value="<%= f.report_id %>"><% } else if (f.game_id) { %><input type="hidden" name="game" value="<%= f.game_id %>"><% } %>
       <label class="small muted">Team <select class="select" name="team" data-autosubmit><option value="">Choose…</option><% for (const t of teams) { %><option value="<%= t.id %>" <%= team && team.id === t.id ? 'selected' : '' %>><%= t.city %> <%= t.name %></option><% } %></select></label>
     </form>
     <% if (team) { %>

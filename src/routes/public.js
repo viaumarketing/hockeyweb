@@ -11,6 +11,7 @@ const { getSettings } = require('../lib/settings');
 const video = require('../lib/video');
 const passes = require('../lib/passes');
 const clinch = require('../lib/clinch');
+const officials = require('../lib/officials');
 
 const router = express.Router();
 
@@ -367,7 +368,7 @@ function gamePageData(id) {
   const description = g.status === 'final' ? `${fmt.statusText(g)}: ${A} ${g.away_score}, ${H} ${g.home_score} on ${fmt.fmtDate(g.date, 'long')}. Box score, scoring summary, penalties and player stats.`
     : g.status === 'live' ? `Live: ${A} ${g.away_score}, ${H} ${g.home_score}. Follow every goal and penalty as it happens.`
     : `${A} at ${H}, ${fmt.fmtDate(g.date, 'long')}${g.time && g.status === 'scheduled' ? ' at ' + fmt.fmtTime(g.time) : ''}${g.venue ? ', ' + g.venue : ''}${g.status === 'scheduled' ? '' : ' (' + fmt.statusText(g).toLowerCase() + ')'}. Game preview, season series and players to watch.`;
-  const data = { title, description, d, g, ...gameSuspensions(g), video: video.summary(g) };
+  const data = { title, description, d, g, ...gameSuspensions(g), video: video.summary(g), ...gameOfficials(g, played) };
   if (g.status === 'scheduled' || g.status === 'postponed' || g.status === 'cancelled') {
     const h2h = st.headToHead(g.season_id, g.home_team_id, g.away_team_id);
     const recH = teamRecord(g.season_id, g.home_team_id), recA = teamRecord(g.season_id, g.away_team_id);
@@ -384,6 +385,17 @@ function gamePageData(id) {
   return data;
 }
 helpers.gamePageData = gamePageData;
+
+// The crew who worked the game, and whether the referee signed the game sheet (the names only: the
+// signatures stay with the league office)
+function gameOfficials(g, played) {
+  if (!played) return { crew: null, sheet: null };
+  const crew = officials.crew(g.id), sh = g.status === 'final' ? officials.sheet(g) : null;
+  return {
+    crew: crew.length ? officials.crewNames(crew) : null,
+    sheet: sh && sh.official ? { referee: sh.so.referee ? sh.so.referee.name : null, coaches: ['away', 'home'].filter(k => sh.so[k]).length } : null,
+  };
+}
 
 // Players and staff serving a (published) suspension in this game, for the game sheet
 function gameSuspensions(g) {

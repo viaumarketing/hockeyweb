@@ -229,6 +229,12 @@ function localParts(ms, tz) {
     return { date: d.slice(0, 10), time: d.slice(11, 16) };
   }
 }
+// a moment, in the league's time zone: "Fri, Dec 5, 2026, 9:47 PM"
+function fmtStamp(ms, tz) {
+  if (!ms) return '';
+  const p = localParts(ms, tz);
+  return `${fmtDate(p.date, 'medium')}, ${fmtTime(p.time)}`;
+}
 // how long a video runs: "2 h 31 min", "48 min"
 function runtime(sec) {
   const m = Math.round((Number(sec) || 0) / 60);
@@ -242,5 +248,5 @@ module.exports = {
   desig, desigName, toi, plusMinus,
   parseISO, toISO, addDays, dayOfWeek, todayISO, nowLocal, nowMinutes, fmtDate, fmtTime, mmss, parseMMSS,
   periodLabel, periodLengthSec, clockRemaining, statusText, pct, num, age, slugify, teamName, ordinal,
-  posName, isGoalie, initials, safeColor, contrastText, relTime, safeUrl, zonedEpoch, POSITIONS, DAYS, MONTHS, runtime, localParts,
+  posName, isGoalie, initials, safeColor, contrastText, relTime, safeUrl, zonedEpoch, POSITIONS, DAYS, MONTHS, runtime, localParts, fmtStamp,
 };

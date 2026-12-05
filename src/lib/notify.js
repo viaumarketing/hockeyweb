@@ -2,8 +2,8 @@
 // Alerts. Fans who follow a team get an alert on their phone or computer when its game starts,
 // after each goal and at the final score, and when a game is postponed or cancelled; by email, if
 // they ask for it, on game day and at the final score. League staff get alerts about the office's
-// work: a trade waiting for the league, a penalty to review, their own team's trades and
-// suspensions.
+// work: a trade waiting for the league, a penalty or an official's report to review, their own
+// team's trades and suspensions.
 //
 // Each person picks what they get on their account page and turns alerts on there, on each phone
 // or computer (push.js does the sending). Game alerts go out only around game day, so a score put
@@ -456,6 +456,8 @@ async function tradeAlert(event, tradeId, actorId) {
 
 // A suspension was entered: the team's managers are told
 async function suspensionAlert(id, actorId) {
+  // gone already (deleted, or its save rolled back)
+  if (!get('SELECT id FROM suspensions WHERE id = ?', Number(id))) return null;
   const s = require('./suspensions').getSuspension(id);
   const team = st.teamsMap().map.get(s.team_id);
   const length = s.kind === 'games' ? `for ${s.lengthText}` : s.kind === 'date' ? s.lengthText.replace(/^Through/, 'through') : 'until reinstated';
@@ -481,6 +483,17 @@ async function reviewAlert(eventId) {
     body: `${who} (${team ? team.abbr : '?'}${opp ? ` vs ${opp.abbr}` : ''}): ${e.infraction || 'Penalty'}${e.pim ? `, ${e.pim} min` : ''}, ${fmt.periodLabel(e.period, e.game_type)} ${fmt.mmss(e.elapsed)}`,
   });
 }
+// An official sent a report about a game: the league's admins are told (not whoever sent it)
+async function reportAlert(id, actorId) {
+  const r = get('SELECT id FROM incident_reports WHERE id = ?', Number(id)) && require('./officials').getReport(id);
+  if (!r || !r.open) return null;
+  const who = r.team && r.person_name ? `${r.about} (${r.team.abbr})` : r.about;
+  return toStaff(admins().filter(u => u !== actorId), {
+    key: `report:${r.id}`, kind: 'report', url: `/admin/reports/${r.id}`, tag: `report-${r.id}`, title: 'Incident report',
+    body: `${r.kind}: ${who}, ${r.away ? r.away.abbr : '?'} at ${r.home ? r.home.abbr : '?'} on ${fmt.fmtDate(r.date, 'day')}. From ${r.reporter}.`,
+  });
+}
+
 const reviewTimers = new Map();
 function laterReview(eventId) {
   if (!eventId) return;
@@ -507,6 +520,7 @@ live.onPublish(onGame);
 
 const trade = (event, tradeId, actor) => track(() => tradeAlert(event, tradeId, actor ? actor.id : null));
 const suspension = (id, actor) => track(() => suspensionAlert(id, actor ? actor.id : null));
+const report = (id, actor) => track(() => reportAlert(id, actor ? actor.id : null));
 
 // A test alert to one person's devices (or one of them)
 function test(userId, deviceId) {
@@ -565,5 +579,5 @@ function start() {
 
 module.exports = {
   PUSH_KINDS, EMAIL_KINDS, LABELS, EMAIL_NAMES, prefs, setPrefs, devices, addDevice, removeDevice, renew,
-  deliver, deliverable, unsubToken, unsubUrl, checkUnsub, turnOff, onGame, trade, suspension, gameDay, test, forAccount, overview, settled, start,
+  deliver, deliverable, unsubToken, unsubUrl, checkUnsub, turnOff, onGame, trade, suspension, report, gameDay, test, forAccount, overview, settled, start,
 };

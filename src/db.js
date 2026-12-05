@@ -44,6 +44,9 @@ addColumn('games', 'free_video', 'INTEGER NOT NULL DEFAULT 0');   // free to wat
 addColumn('users', 'stripe_customer', 'TEXT');   // the fan at the payment service: "test:cus_..." or "live:cus_..."
 addColumn('users', 'alerts', 'TEXT');   // which alerts the user wants, JSON (notify.js); empty: the defaults
 addColumn('seasons', 'games_per_team', 'INTEGER');   // regular-season games each team plays, when the schedule doesn't have them all yet (clinch.js)
+// the result is official: the referee signed the game sheet, or the league office confirmed it (officials.js)
+addColumn('games', 'official_at', 'INTEGER');
+addColumn('games', 'official_by', 'INTEGER REFERENCES users(id) ON DELETE SET NULL');
 db.exec('CREATE INDEX IF NOT EXISTS games_series ON games(series_id)');
 
 // Links typed in the office show on the public sites, so they must be web addresses: "www.x.ca"

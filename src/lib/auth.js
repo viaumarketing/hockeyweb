@@ -102,11 +102,13 @@ const canScore = (u, game) => !!u && (u.role === 'admin' || u.role === 'scorekee
   || (u.role === 'team' && !!u.team_id && game && (u.team_id === game.home_team_id || u.team_id === game.away_team_id)));
 // Why a user who can see a game's scoresheet may not change it (null when they may): a team
 // manager can score their own team's games until they are final, and only the league office
-// changes a past season's games.
+// changes a past season's games, or a game whose sheet the referee signed.
 function resultLock(u, game) {
   if (!u || u.role === 'admin') return null;
   const cur = require('./settings').currentSeason();
   if (!cur || game.season_id !== cur.id) return 'This game is from a past season. Only the league office can change it.';
+  // the referee signed the game sheet (officials.js)
+  if (game.official_at) return 'The game sheet is signed and official. Only the league office can change it now.';
   if (u.role === 'team' && game.status === 'final') return 'This game is final. Ask the league office or a scorekeeper to change it.';
   return null;
 }

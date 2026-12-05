@@ -340,6 +340,37 @@ dialog.sk-sheet .sk-toast { box-shadow: none; justify-content: space-between; }
 .sk-help b { color: #fff; }
 .sk-help-h { color: #fff; font-size: 17px; text-transform: uppercase; margin: 6px 0 0; }
 
+/* ---- the game sheet: signatures, the official result, incident reports ---- */
+.sk-official { display: flex; flex-direction: column; align-items: center; gap: 2px; background: #052e16; border: 1px solid #166534; color: #bbf7d0; border-radius: 12px; padding: 9px 10px; cursor: pointer; font: inherit; }
+.sk-official b { font-family: var(--display); font-size: 21px; text-transform: uppercase; letter-spacing: .04em; }
+.sk-official small { color: #86efac; font-size: 12.5px; font-weight: 600; }
+.sk-official:hover { background: #064e3b; }
+.sk-sign-mini { display: flex; gap: 5px; justify-content: center; flex-wrap: wrap; margin-top: -4px; }
+.sk-sign-mini span { background: var(--sk-bg); color: var(--sk-dim); border-radius: 999px; padding: 3px 9px; font-size: 12px; font-weight: 800; }
+.sk-sign-mini span.ok { background: #14532d; color: #bbf7d0; }
+.sk-mid .sk-btn small { font-family: var(--body); font-size: 12px; text-transform: none; letter-spacing: 0; color: var(--sk-muted); }
+.sk-crew { margin: 0 0 8px; color: #dbe4f0; font-size: 14.5px; line-height: 1.4; }
+.sk-form .sk-crew { margin: 0; }
+.sk-crew b { color: #fff; margin-right: 6px; font-size: 12.5px; text-transform: uppercase; letter-spacing: .06em; }
+.sk-signs { display: flex; flex-direction: column; gap: 8px; }
+.sk-sign { display: grid; grid-template-columns: 38px minmax(0, 1fr) auto auto; gap: 10px 12px; align-items: center; background: var(--sk-bg); border-left: 5px solid var(--tc); border-radius: 12px; padding: 10px 12px; min-height: 70px; }
+.sk-sign img, .sk-sign .ref { width: 36px; height: 36px; object-fit: contain; display: grid; place-items: center; font-size: 26px; }
+.sk-sign small { display: block; font-size: 11.5px; font-weight: 800; text-transform: uppercase; letter-spacing: .08em; color: var(--sk-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sk-sign b { display: block; color: var(--sk-muted); font-size: 16px; margin-top: 2px; }
+.sk-sign.done b { color: #fff; }
+.sk-sign b i { font-style: normal; font-weight: 600; font-size: 13px; color: var(--sk-muted); margin-left: 4px; }
+.sk-sign .who span { display: block; color: var(--sk-dim); font-size: 12.5px; margin-top: 1px; }
+.sk-sig { display: block; width: 156px; height: 52px; background: #f8fafc; border-radius: 8px; }
+.sk-sig path { fill: none; stroke: #0f172a; stroke-width: 6; stroke-linecap: round; stroke-linejoin: round; }
+.sk-sig.typed { display: grid; place-items: center; padding: 0 8px; color: #0f172a; font: italic 22px 'Brush Script MT', 'Segoe Script', 'Bradley Hand', cursive; white-space: nowrap; overflow: hidden; }
+.sk-sign-say { background: var(--sk-bg); border-radius: 11px; padding: 10px 12px; font-size: 14.5px; color: #dbe4f0; line-height: 1.4; }
+.sk-sign-say b { color: #fff; }
+.sk-pad-wrap { position: relative; width: 100%; aspect-ratio: 3 / 1; background: #f8fafc; border-radius: 14px; overflow: hidden; box-shadow: inset 0 0 0 2px #cbd5e1; }
+.sk-pad-wrap::after { content: '✕'; position: absolute; left: 5%; right: 5%; bottom: 20%; border-bottom: 2px solid #94a3b8; color: #64748b; font-size: 22px; font-weight: 700; line-height: 1.2; pointer-events: none; }
+.sk-pad { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: crosshair; z-index: 1; }
+.sk-pad.typed { display: grid; place-items: center; padding: 0 8%; color: #0f172a; font: italic clamp(30px, 7vw, 56px) 'Brush Script MT', 'Segoe Script', 'Bradley Hand', cursive; cursor: default; white-space: nowrap; overflow: hidden; }
+.sk-pad-tools { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; margin-top: 8px; }
+
 /* keyboard hints only where there is a keyboard */
 @media (hover: none) and (pointer: coarse) { .kb { display: none; } }
 @media (prefers-reduced-motion: reduce) {
@@ -419,5 +450,8 @@ dialog.sk-sheet .sk-toast { box-shadow: none; justify-content: space-between; }
   .sk-chips.str .sn { display: inline; }
   .sk-time-v { min-height: 52px; font-size: 30px; }
   .sk-sheet-b { gap: 12px; }
+  .sk-sign { grid-template-columns: 30px minmax(0, 1fr) auto; gap: 8px; padding: 8px 10px; }
+  .sk-sign img, .sk-sign .ref { width: 28px; height: 28px; font-size: 20px; }
+  .sk-sign .sk-sig { grid-column: 2 / -1; grid-row: 2; }
   .sk-toasts { bottom: calc(12px + env(safe-area-inset-bottom)); }
 }

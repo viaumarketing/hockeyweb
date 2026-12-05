@@ -111,6 +111,16 @@ function finish(g, type) {
       grp.forEach((p, i) => games.setPlayerStats(g.id, p.id, { toi: Math.round(sec * slots * w[i] / sum) }));
     }
   }
+  // the game sheet, signed at the bench: a coach of each team, then the referee, which makes the result official
+  const off = require('./officials');
+  const ref = off.crew(g.id).find(o => o.crew_role === 'referee');
+  if (ref) {
+    for (const [side, tid] of [['away', g.away_team_id], ['home', g.home_team_id]]) {
+      const coach = get("SELECT id, name FROM staff WHERE team_id = ? ORDER BY role = 'Head Coach' DESC, sort_order, id LIMIT 1", tid);
+      if (coach) off.sign(g.id, { side, staff_id: coach.id, signature: off.scribble(coach.name) });
+    }
+    off.sign(g.id, { side: 'referee', official_id: ref.id, signature: off.scribble(ref.name) });
+  }
   intermissionSince.delete(g.id);
   lastPenalty.delete(g.id);
 }

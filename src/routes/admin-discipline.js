@@ -2,10 +2,11 @@
 // Admin: suspensions for players and staff, and the queue of serious penalties waiting for league review.
 // The league enters and changes suspensions; team managers see their own team's.
 const express = require('express');
-const { all, get } = require('../db');
+const { all, get, tx } = require('../db');
 const { requireRole } = require('../lib/auth');
 const { currentSeason } = require('../lib/settings');
 const susp = require('../lib/suspensions');
+const officials = require('../lib/officials');
 const st = require('../lib/stats');
 const { forbid, back, str, attempt } = require('./admin-util');
 
@@ -25,6 +26,7 @@ router.get('/suspensions', notScorekeeper, (req, res) => {
     current: rows.filter(s => s.current),
     history: rows.filter(s => !s.current).slice(0, 100),
     review: req.user.role === 'admin' ? susp.reviewQueue({ teamId }) : [],
+    reports: req.user.role === 'admin' ? officials.reports({ open: true }).filter(r => !teamId || r.team_id === teamId) : [],
     teams: st.teamsMap().rows.filter(t => t.active),
   });
 });
@@ -50,6 +52,16 @@ router.get('/suspensions/new', adminOnly, (req, res) => {
   } else if (req.query.game) {
     f.game_id = Number(req.query.game);
   }
+  // started from an official's incident report
+  const report = req.query.report ? officials.getReport(req.query.report) : null;
+  if (report) {
+    teamId = report.team_id || teamId;
+    Object.assign(f, {
+      report_id: report.id, game_id: report.game_id, start_date: report.date, event_id: report.event_id || undefined,
+      infraction: report.penalty ? report.penalty.infraction : report.kind,
+      person: report.player_id ? `player:${report.player_id}` : report.staff_id ? `staff:${report.staff_id}` : '',
+    });
+  }
   if (req.query.player) {
     const pid = Number(req.query.player);
     f.person = `player:${pid}`;
@@ -62,15 +74,21 @@ router.get('/suspensions/new', adminOnly, (req, res) => {
   if (req.query.staff) f.person = `staff:${Number(req.query.staff)}`;
   const team = teamId ? st.teamsMap().map.get(teamId) : null;
   res.render('admin/suspension-new', {
-    title: 'New Suspension', f, ev, teams: st.teamsMap().rows.filter(t => t.active), REASONS: susp.REASONS,
+    title: 'New Suspension', f, ev, report, teams: st.teamsMap().rows.filter(t => t.active), REASONS: susp.REASONS,
     ...(team ? formOptions(team.id) : { team: null }),
   });
 });
 
 router.post('/suspensions', adminOnly, (req, res) => {
-  const url = `/admin/suspensions/new?team=${Number(req.body.team_id) || ''}${req.body.event_id ? `&event=${Number(req.body.event_id)}` : ''}`;
+  const url = `/admin/suspensions/new?team=${Number(req.body.team_id) || ''}${req.body.report_id ? `&report=${Number(req.body.report_id)}`
+    : req.body.event_id ? `&event=${Number(req.body.event_id)}` : ''}`;
   attempt(res, url, () => {
-    const id = susp.create(req.body, req.user);
+    const report = req.body.report_id ? officials.getReport(req.body.report_id) : null;
+    const id = tx(() => {
+      const sid = susp.create(req.body, req.user);
+      if (report) officials.linkSuspension(report.id, sid, req.user);   // the report is dealt with
+      return sid;
+    });
     const s = susp.getSuspension(id);
     back(res, `/admin/suspensions/${id}`, `${s.person_name} suspended (${s.lengthText.toLowerCase()}). It now shows on the profile, rosters and game sheets.`);
   });
@@ -115,10 +133,14 @@ router.post('/suspensions/:id', adminOnly, (req, res) => {
 });
 
 // For the dashboard and side menu
+// review: penalties and officials' reports waiting for the league
 function counts(user) {
-  if (user.role === 'admin') return { review: susp.reviewQueue().length, current: susp.list({ states: ['active', 'upcoming'] }).length };
-  if (user.role === 'team') return { review: 0, current: susp.list({ teamId: user.team_id, states: ['active', 'upcoming'] }).length };
-  return { review: 0, current: 0 };
+  if (user.role === 'admin') {
+    const penalties = susp.reviewQueue().length, reports = officials.openCount();
+    return { review: penalties + reports, penalties, reports, current: susp.list({ states: ['active', 'upcoming'] }).length };
+  }
+  if (user.role === 'team') return { review: 0, penalties: 0, reports: 0, current: susp.list({ teamId: user.team_id, states: ['active', 'upcoming'] }).length };
+  return { review: 0, penalties: 0, reports: 0, current: 0 };
 }
 
 module.exports = router;

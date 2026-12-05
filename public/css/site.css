@@ -206,6 +206,8 @@ select, input, textarea { font: inherit; }
 .clinch { display: inline-grid; place-items: center; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 9px; font-size: 10.5px; font-weight: 800; line-height: 1; letter-spacing: 0; text-transform: lowercase; background: #dcfce7; color: #166534; flex: none; }
 .clinch-y, .clinch-z { background: #166534; color: #fff; }
 .clinch-e { background: #eef2f7; color: #64748b; }
+/* a game whose sheet the referee signed (or the league office approved) */
+.official-mark { display: inline-block; padding: 1px 8px; border-radius: 999px; background: #dcfce7; color: #166534; font-weight: 700; font-size: 12px; }
 .clinch-key { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0; padding: 10px 16px 12px; font-size: 12.5px; color: var(--muted); }
 .clinch-key > span { display: inline-flex; align-items: center; gap: 6px; }
 .legend .clinch-key, .stack > .clinch-key { padding: 8px 0 0; }
