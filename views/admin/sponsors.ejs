@@ -5,7 +5,7 @@
   <tbody>
   <% for (const sp of items) { const fid = 'sp' + sp.id; %>
     <tr>
-      <td><% if (sp.logo_url) { %><img class="logo-prev" src="<%= sp.logo_url %>" alt=""><% } %><input form="<%= fid %>" type="file" name="logo_url" accept="image/png,image/jpeg,image/webp,image/gif" style="max-width:180px"></td>
+      <td><% if (sp.logo_url) { %><img class="logo-prev" src="<%= sp.logo_url %>" alt=""><% } %><input form="<%= fid %>" type="file" name="logo_url" accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml" style="max-width:180px"></td>
       <td><input class="input" form="<%= fid %>" name="name" value="<%= sp.name %>"><input class="input" form="<%= fid %>" name="url" value="<%= sp.url || '' %>" placeholder="https://" style="margin-top:4px"></td>
       <% if (isAdmin) { %><td><select class="select" form="<%= fid %>" name="team_id"><option value="">League</option><% for (const x of navTeams) { %><option value="<%= x.id %>" <%= sp.team_id === x.id ? 'selected' : '' %>><%= x.abbr %></option><% } %></select></td><% } %>
       <td><input class="input" form="<%= fid %>" name="tier" value="<%= sp.tier || '' %>" placeholder="Gold" style="width:110px"></td>
@@ -19,10 +19,10 @@
 <div class="card"><div class="card-h"><h2>Add a sponsor</h2></div><div class="card-b">
   <form method="post" action="/admin/sponsors" enctype="multipart/form-data" class="form-grid">
     <label class="field"><span>Name</span><input type="text" name="name" required></label>
-    <label class="field"><span>Website</span><input type="url" name="url" placeholder="https://"></label>
+    <label class="field"><span>Website</span><input type="text" inputmode="url" name="url" placeholder="www.example.com"></label>
     <label class="field"><span>Tier</span><input type="text" name="tier" placeholder="Presenting, Gold, Community…"></label>
     <% if (isAdmin) { %><label class="field"><span>Shown on</span><select name="team_id"><option value="">League site</option><% for (const x of navTeams) { %><option value="<%= x.id %>"><%= x.city %> <%= x.name %> site</option><% } %></select></label><% } %>
-    <label class="field"><span>Logo</span><input type="file" name="logo_url" accept="image/png,image/jpeg,image/webp,image/gif"></label>
+    <label class="field"><span>Logo</span><input type="file" name="logo_url" accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml"></label>
     <label class="field"><span>Order</span><input type="number" name="sort_order" value="0"></label>
     <div class="full"><button class="btn btn-primary">Add sponsor</button></div>
   </form>

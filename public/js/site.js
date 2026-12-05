@@ -96,6 +96,18 @@
     setInterval(upd, 1000);
   });
 
+  // ---------- file uploads (league office) ----------
+  // A file that's too big is caught before the form is sent, so nothing typed is lost.
+  document.addEventListener('change', function (e) {
+    var el = e.target;
+    if (!el || el.type !== 'file' || !el.files || !el.files[0]) return;
+    var limit = /image/.test(el.accept || '') ? 5 : 2, f = el.files[0];
+    if (f.size > limit * 1048576) {
+      window.alert('"' + f.name + '" is ' + (f.size / 1048576).toFixed(1) + ' MB. The limit is ' + limit + ' MB: pick a smaller file.');
+      el.value = '';
+    }
+  });
+
   // ---------- LIVE scoring ----------
   var state = {};
   function mmss(s) { s = Math.max(0, Math.round(s)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }

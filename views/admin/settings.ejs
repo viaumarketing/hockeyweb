@@ -8,7 +8,7 @@
       <label class="field"><span>Primary colour</span><input type="color" name="primary_color" value="<%= s.primary_color %>"></label>
       <label class="field"><span>Accent colour</span><input type="color" name="accent_color" value="<%= s.accent_color %>"></label>
       <div class="field"><span>League logo</span>
-        <div style="display:flex;gap:10px;align-items:center"><img class="logo-prev" src="<%= leagueLogo %>" alt=""><input type="file" name="logo_url" accept="image/png,image/jpeg,image/webp,image/gif"></div>
+        <div style="display:flex;gap:10px;align-items:center"><img class="logo-prev" src="<%= leagueLogo %>" alt=""><input type="file" name="logo_url" accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml"></div>
         <input type="text" name="logo_url" placeholder="…or paste an image URL" value="<%= s.logo_url %>">
         <% if (s.logo_url) { %><label class="check"><input type="checkbox" name="logo_url_clear" value="1"> Use generated logo</label><% } %>
       </div>
@@ -45,4 +45,18 @@
   </div></div>
   <button class="btn btn-primary">Save settings</button>
 </form>
+<div class="card" id="backups" style="margin-top:28px"><div class="card-h"><h2>Backups</h2></div><div class="card-b">
+  <p class="small muted" style="margin-top:0">A copy of the league's data (teams, players, games, stats, news and accounts) is saved on the server every night, and the last 7 are kept. Now and then, download a copy and keep it somewhere else as well: a copy on the server can't help if the server itself is lost. Logos and photos aren't in the copy: they are kept in the <code>uploads</code> folder next to the data.</p>
+  <form method="post" action="/admin/backups/download" style="margin-bottom:14px"><button class="btn btn-primary">Download a copy now</button></form>
+  <% if (backups.length) { %>
+  <div class="tbl-wrap"><table class="tbl compact">
+    <thead><tr><th class="l">Nightly copy</th><th>Saved</th><th>Size</th><th></th></tr></thead>
+    <tbody>
+    <% for (const b of backups) { %>
+      <tr><td class="l"><%= b.name %></td><td class="nowrap"><%= b.at.toLocaleString('en-CA', { timeZone: s.timezone || 'America/Toronto', dateStyle: 'medium', timeStyle: 'short' }) %></td><td class="nowrap"><%= b.size >= 1048576 ? (b.size / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b.size / 1024)) + ' KB' %></td><td><a class="btn btn-sm" href="/admin/backups/<%= b.name %>">Download</a></td></tr>
+    <% } %>
+    </tbody>
+  </table></div>
+  <% } else { %><p class="small muted" style="margin:0">No nightly copies yet. The first is saved a minute after the site starts.</p><% } %>
+</div></div>
 <%- include('_foot') %>

@@ -13,7 +13,7 @@
       <label class="field"><span>Height</span><input type="text" name="height" value="<%= p.height || '' %>"></label>
       <label class="field"><span>Weight (lbs)</span><input type="number" name="weight" value="<%= p.weight || '' %>"></label>
       <div class="field full"><span>Photo</span>
-        <div style="display:flex;gap:10px;align-items:center"><% if (p.photo_url) { %><img class="logo-prev" src="<%= p.photo_url %>" alt=""><% } %><input type="file" name="photo_url" accept="image/png,image/jpeg,image/webp,image/gif"></div>
+        <div style="display:flex;gap:10px;align-items:center"><% if (p.photo_url) { %><img class="logo-prev" src="<%= p.photo_url %>" alt=""><% } %><input type="file" name="photo_url" accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml"></div>
         <input type="text" name="photo_url" value="<%= p.photo_url || '' %>" placeholder="…or image URL">
         <% if (p.photo_url) { %><label class="check"><input type="checkbox" name="photo_url_clear" value="1"> Remove photo</label><% } %>
       </div>

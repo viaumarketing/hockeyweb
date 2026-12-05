@@ -7,7 +7,7 @@ const { getSettings, currentSeason, allSeasons } = require('./src/lib/settings')
 const fmt = require('./src/lib/format');
 const md = require('./src/lib/markdown');
 const { teamLogoUrl, leagueLogoUrl } = require('./src/lib/logo');
-const { loadUser, sameOrigin } = require('./src/lib/auth');
+const { loadUser, sameOrigin, parseCookies } = require('./src/lib/auth');
 const stats = require('./src/lib/stats');
 const { get } = require('./src/db');
 const seed = require('./src/seed');
@@ -25,7 +25,10 @@ if (seed.isEmpty()) {
 }
 
 const app = express();
-app.set('trust proxy', true);
+// one proxy (Railway's) sits in front: the address it saw is the visitor's, and earlier
+// X-Forwarded-For entries, which anyone can send, are ignored
+const hops = Number.parseInt(process.env.TRUST_PROXY_HOPS, 10);
+app.set('trust proxy', Number.isInteger(hops) && hops >= 0 ? hops : 1);
 app.set('view engine', 'ejs');
 app.set('views', path.join(__dirname, 'views'));
 app.disable('x-powered-by');
@@ -33,6 +36,12 @@ app.disable('x-powered-by');
 app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  // only the widgets are meant to be shown inside other sites
+  if (!req.path.startsWith('/embed/')) {
+    res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+    res.setHeader('Content-Security-Policy', "frame-ancestors 'self'");
+  }
+  if (req.secure) res.setHeader('Strict-Transport-Security', 'max-age=31536000');
   next();
 });
 
@@ -51,7 +60,11 @@ app.use('/static', (req, res, next) => {
   res.setHeader('Cache-Control', req.query.v ? 'public, max-age=31536000, immutable' : 'public, max-age=3600');
   next();
 }, express.static(path.join(__dirname, 'public'), { cacheControl: false }));
-app.use('/uploads', express.static(UPLOAD_DIR, { maxAge: '7d' }));
+// uploaded images (an SVG among them) can't run scripts even when opened on their own
+app.use('/uploads', (req, res, next) => {
+  res.setHeader('Content-Security-Policy', "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; sandbox");
+  next();
+}, express.static(UPLOAD_DIR, { maxAge: '7d' }));
 app.get('/favicon.ico', (req, res) => res.redirect(leagueLogoUrl(getSettings())));
 app.get('/healthz', (req, res) => res.json({ ok: true }));
 
@@ -96,8 +109,14 @@ app.use((req, res, next) => {
     today: fmt.todayISO(s.timezone), path: req.path, query: req.query,
     navTeams: stats.teamsMap().rows.filter(t => t.active),
     L: '', LG: '', ticker: () => [],
-    title: '', msg: typeof req.query.ok === 'string' ? req.query.ok : '', err: typeof req.query.err === 'string' ? req.query.err : '',
+    title: '', msg: '', err: '',
   });
+  // a message left by the last change (see back() in the admin routes), shown once
+  const flash = parseCookies(req.headers.cookie).hw_flash;
+  if (flash && req.method === 'GET' && !req.path.startsWith('/api/') && !req.path.startsWith('/admin/api/')) {
+    res.locals[flash[0] === 'e' ? 'err' : 'msg'] = flash.slice(1);
+    res.append('Set-Cookie', 'hw_flash=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0');
+  }
   next();
 });
 
@@ -115,6 +134,7 @@ app.use((req, res) => {
 
 // eslint-disable-next-line no-unused-vars
 app.use((err, req, res, next) => {
+  if (err.code === 'LIMIT_FILE_SIZE') Object.assign(err, { status: 413, message: 'That file is too big. Pick a smaller one.' });
   const code = err.status || err.statusCode || 500;
   if (code >= 500) console.error(err);
   if (req.path.startsWith('/api/') || req.path.startsWith('/admin/api/') || (req.headers.accept || '').includes('application/json')) {
@@ -127,6 +147,7 @@ if (process.env.DEMO_SIMULATOR) require('./src/lib/simulator').start();
 
 const PORT = Number(process.env.PORT) || 3000;
 if (require.main === module) {
+  require('./src/lib/backup').start();   // a copy of the data every night, the last 7 kept
   app.listen(PORT, () => console.log(`${getSettings().league_name} running on http://localhost:${PORT}`));
 }
 

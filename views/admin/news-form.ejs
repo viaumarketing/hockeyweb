@@ -23,7 +23,7 @@
     </div></div>
     <div class="card"><div class="card-h"><h3>Image</h3></div><div class="card-b stack">
       <% if (n.image_url) { %><img src="<%= n.image_url %>" alt="" style="width:100%;border-radius:10px"><% } %>
-      <input type="file" name="image_url" accept="image/png,image/jpeg,image/webp,image/gif">
+      <input type="file" name="image_url" accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml">
       <input class="input" type="text" name="image_url" value="<%= n.image_url || '' %>" placeholder="…or image URL">
       <% if (n.image_url) { %><label class="check"><input type="checkbox" name="image_url_clear" value="1"> Remove image</label><% } %>
       <small class="muted">No image? A branded graphic with the team colours is generated automatically.</small>

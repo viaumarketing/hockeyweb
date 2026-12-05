@@ -47,7 +47,7 @@
       <div><dt><%= isG ? 'Catches' : 'Shoots' %></dt><dd><%= p.shoots || '—' %></dd></div>
       <div><dt>Height</dt><dd><%= p.height || '—' %></dd></div>
       <div><dt>Weight</dt><dd><%= p.weight ? p.weight + ' lb' : '—' %></dd></div>
-      <div><dt>Born</dt><dd><%= p.birthdate ? fmt.fmtDate(p.birthdate, 'medium').replace(/^\w+, /, '') : '—' %></dd></div>
+      <div><dt>Born</dt><dd><%= p.birthdate ? p.birthdate.slice(0, 4) : '—' %></dd></div>
       <div><dt>Age</dt><dd><%= fmt.age(p.birthdate) || '—' %></dd></div>
       <div><dt>Hometown</dt><dd><%= p.hometown || '—' %></dd></div>
     </dl>

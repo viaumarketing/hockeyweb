@@ -44,6 +44,8 @@ function seasonOf(req) {
   return currentSeason();
 }
 const abs = (req, url) => (url && url.startsWith('/') ? `${req.protocol}://${req.get('host')}${url}` : url);
+// players' birthdates stay private: the public pages and the API show the year
+const birthYear = p => (p.birthdate ? Number(p.birthdate.slice(0, 4)) : null);
 function team(req, t) {
   if (!t) return null;
   return {
@@ -94,7 +96,7 @@ v1.get('/teams/:slug', (req, res) => {
   res.json({
     ...team(req, t),
     record: rec ? { gp: rec.gp, w: rec.w, l: rec.l, otl: rec.otl, sol: rec.sol, pts: rec.pts, gf: rec.gf, ga: rec.ga, streak: rec.streak } : null,
-    roster: st.teamRoster(sid, t.id).map(p => ({ id: p.id, number: p.number, first_name: p.first_name, last_name: p.last_name, position: p.position, shoots: p.shoots, birthdate: p.birthdate, hometown: p.hometown, height: p.height, weight: p.weight, status: p.status, letter: p.letter })),
+    roster: st.teamRoster(sid, t.id).map(p => ({ id: p.id, number: p.number, first_name: p.first_name, last_name: p.last_name, position: p.position, shoots: p.shoots, birth_year: birthYear(p), hometown: p.hometown, height: p.height, weight: p.weight, status: p.status, letter: p.letter })),
     staff: all('SELECT name, role FROM staff WHERE team_id = ? ORDER BY sort_order, id', t.id),
   });
 });
@@ -207,7 +209,7 @@ v1.get('/players/:id', (req, res) => {
   const p = get('SELECT * FROM players WHERE id = ?', Number(req.params.id));
   if (!p) return res.status(404).json({ error: 'Player not found' });
   const seasons = st.playerSeasons(p.id).map(r => ({ season: r.season_name, season_id: r.season_id, team: st.teamsMap().map.get(r.team_id).abbr, number: r.number }));
-  res.json({ id: p.id, first_name: p.first_name, last_name: p.last_name, position: p.position, shoots: p.shoots, birthdate: p.birthdate, hometown: p.hometown, height: p.height, weight: p.weight, seasons, url: abs(req, `/players/${p.id}`) });
+  res.json({ id: p.id, first_name: p.first_name, last_name: p.last_name, position: p.position, shoots: p.shoots, birth_year: birthYear(p), hometown: p.hometown, height: p.height, weight: p.weight, seasons, url: abs(req, `/players/${p.id}`) });
 });
 
 v1.get('/news', (req, res) => {

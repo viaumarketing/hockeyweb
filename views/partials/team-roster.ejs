@@ -12,7 +12,7 @@
         <td class="b"><%= p.number %></td>
         <td class="l sticky"><a class="pl-cell" href="<%= L %>/players/<%= p.id %>"><%= p.first_name %> <%= p.last_name %><%- fmt.desig(p) %><% if (!['active', 'AP'].includes(p.status)) { %> <span class="badge badge-ppd"><%= p.status %></span><% } %></a></td>
         <td><%= p.position %></td><td><%= p.shoots || '' %></td><td><%= p.height || '' %></td><td><%= p.weight || '' %></td>
-        <td><%= p.birthdate || '' %></td><td><%= fmt.age(p.birthdate) %></td><td class="l"><%= p.hometown || '' %></td>
+        <td><%= p.birthdate ? p.birthdate.slice(0, 4) : '' %></td><td><%= fmt.age(p.birthdate) %></td><td class="l"><%= p.hometown || '' %></td>
         <% if (isG) { %><td><%= st ? st.gp : 0 %></td><td><%= st ? st.w : 0 %></td><td><%= st ? fmt.num(st.gaa) : '-' %></td><td><%= st ? fmt.pct(st.svp) : '-' %></td>
         <% } else { %><td><%= st ? st.gp : 0 %></td><td><%= st ? st.g : 0 %></td><td><%= st ? st.a : 0 %></td><td class="b"><%= st ? st.pts : 0 %></td><td><%= st ? fmt.plusMinus(st.pm) : 0 %></td><td><%= st ? st.pim : 0 %></td><% } %>
       </tr>

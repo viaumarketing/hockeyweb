@@ -13,7 +13,7 @@
       <label class="field"><span>Primary colour</span><input type="color" name="primary_color" value="<%= t.primary_color %>"></label>
       <label class="field"><span>Secondary colour</span><input type="color" name="secondary_color" value="<%= t.secondary_color %>"></label>
       <div class="field"><span>Logo</span>
-        <div style="display:flex;gap:10px;align-items:center"><% if (t.id) { %><img class="logo-prev" src="<%= teamLogo(t) %>" alt=""><% } %><input type="file" name="logo_url" accept="image/png,image/jpeg,image/webp,image/gif"></div>
+        <div style="display:flex;gap:10px;align-items:center"><% if (t.id) { %><img class="logo-prev" src="<%= teamLogo(t) %>" alt=""><% } %><input type="file" name="logo_url" accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml"></div>
         <input type="text" name="logo_url" value="<%= t.logo_url || '' %>" placeholder="…or image URL">
         <% if (t.logo_url) { %><label class="check"><input type="checkbox" name="logo_url_clear" value="1"> Use generated logo</label><% } %>
       </div>

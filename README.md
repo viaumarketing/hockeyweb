@@ -304,8 +304,21 @@ Any host that runs Node 22 works. With **Railway**:
 | `DEMO_DATA` | `true` | `false` creates a blank league on first start |
 | `ADMIN_EMAIL` / `ADMIN_PASSWORD` | demo logins | First admin account |
 | `DEMO_SIMULATOR` / `DEMO_SPEED` | off / `1` | Auto-play today's games (demo only) |
+| `TRUST_PROXY_HOPS` | `1` | Proxies in front of the app (Railway has one); used to find visitors' addresses for the sign-in limit |
 
-Back up the league by copying the `DATA_DIR` folder.
+### Backups
+
+Every night the site saves a copy of its database in `DATA_DIR/backups` and keeps the last 7. On **Settings & Branding → Backups**, the league office can download any of them, or a fresh copy made on the spot. Keep a downloaded copy somewhere other than the server as well. The copies hold the data (teams, players, games, stats, news and accounts). Logos and photos are files in `DATA_DIR/uploads`: copy that folder to keep them too.
+
+To restore a copy, stop the service, put the copy in place of `DATA_DIR/league.db`, delete `league.db-wal` and `league.db-shm` next to it if they are there, and start the service again.
+
+### Security
+
+- Passwords are stored as scrypt hashes, and sessions as hashes of their tokens. Changing a password signs that account out on its other devices.
+- After 8 failed sign-ins to one account, or 20 from one address, sign-in is paused for 15 minutes.
+- Team managers can change their own team's games until they are final; after that, only the league office and scorekeepers can.
+- Uploaded images are checked by their content, not their name, and served so that they can't run scripts.
+- Players' birthdates show only the year on the public site and in the API.
 
 ## Development
 
@@ -317,7 +330,7 @@ npm run dev
 npm test
 ```
 
-`npm run dev` restarts the server when files change. `npm test` runs the stats engine, schedule generator, lists, trades, draft, routes and permissions tests.
+`npm run dev` restarts the server when files change. `npm test` runs the stats engine, schedule generator, lists, trades, draft, routes, permissions and security tests.
 
 ```
 server.js              app setup, team-domain routing, error pages

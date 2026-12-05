@@ -391,7 +391,11 @@ function setStatus(gameId, status) {
 function quickResult(gameId, { home_score, away_score, final_type }) {
   const g = getGame(gameId);
   const ft = ['REG', 'OT', 'SO'].includes(final_type) ? final_type : 'REG';
-  const hs = Math.max(0, Number(home_score) || 0), as = Math.max(0, Number(away_score) || 0);
+  const hs = Math.max(0, Math.floor(Number(home_score)) || 0), as = Math.max(0, Math.floor(Number(away_score)) || 0);
+  if (get("SELECT 1 FROM game_events WHERE game_id = ? AND type = 'goal' LIMIT 1", g.id)) {
+    throw badReq('This game has a scoresheet: the score comes from its goals. Open the scoresheet to change them.');
+  }
+  if (ft !== 'REG' && Math.abs(hs - as) !== 1) throw badReq(`A game decided in ${ft === 'OT' ? 'overtime' : 'a shootout'} is won by one goal`);
   run(`UPDATE games SET status = 'final', home_score = ?, away_score = ?, final_type = ?, so_winner_team_id = ?, clock_running = 0 WHERE id = ?`,
     hs, as, ft, ft === 'SO' ? (hs > as ? g.home_team_id : g.away_team_id) : null, g.id);
   touch(g.id);

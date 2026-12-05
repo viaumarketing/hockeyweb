@@ -19,6 +19,19 @@ function verifyPassword(pw, stored) {
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
+// The same check off the main thread, so sign-ins never hold up the site. An unknown account is
+// checked against a made-up hash, so the answer takes as long either way.
+const DUMMY_HASH = hashPassword(crypto.randomBytes(12).toString('hex'));
+function checkPassword(pw, stored) {
+  const real = !!stored && stored.startsWith('scrypt$');
+  const [, salt, h] = (real ? stored : DUMMY_HASH).split('$');
+  return new Promise((resolve, reject) => crypto.scrypt(String(pw), salt, 64, (err, a) => {
+    if (err) return reject(err);
+    const b = Buffer.from(h, 'hex');
+    resolve(real && a.length === b.length && crypto.timingSafeEqual(a, b));
+  }));
+}
+
 function parseCookies(header) {
   const out = {};
   if (!header) return out;
@@ -31,27 +44,42 @@ function parseCookies(header) {
   return out;
 }
 
+// The database keeps only a hash of each session token, so a copy of it can't be used to sign in.
+const tokenHash = t => crypto.createHash('sha256').update(String(t)).digest('hex');
+function sessionToken(req) {
+  const t = parseCookies(req.headers.cookie)[COOKIE];
+  return t && /^[a-f0-9]{64}$/.test(t) ? t : null;
+}
+
 function createSession(res, req, userId) {
   const token = crypto.randomBytes(32).toString('hex');
   const expires = Date.now() + SESSION_DAYS * 86400 * 1000;
-  run('INSERT INTO sessions (token, user_id, expires_at) VALUES (?, ?, ?)', token, userId, expires);
+  run('INSERT INTO sessions (token, user_id, expires_at) VALUES (?, ?, ?)', tokenHash(token), userId, expires);
   run('DELETE FROM sessions WHERE expires_at < ?', Date.now());
   const secure = req.secure ? '; Secure' : '';
-  res.setHeader('Set-Cookie', `${COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${SESSION_DAYS * 86400}${secure}`);
+  res.append('Set-Cookie', `${COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${SESSION_DAYS * 86400}${secure}`);
 }
 
 function destroySession(req, res) {
-  const token = parseCookies(req.headers.cookie)[COOKIE];
-  if (token) run('DELETE FROM sessions WHERE token = ?', token);
-  res.setHeader('Set-Cookie', `${COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`);
+  const token = sessionToken(req);
+  if (token) run('DELETE FROM sessions WHERE token IN (?, ?)', tokenHash(token), token);
+  res.append('Set-Cookie', `${COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`);
+}
+
+// Sign a user out everywhere, except (optionally) on the device making this request.
+function endSessions(userId, keepReq) {
+  const token = keepReq && sessionToken(keepReq);
+  if (token) run('DELETE FROM sessions WHERE user_id = ? AND token NOT IN (?, ?)', userId, tokenHash(token), token);
+  else run('DELETE FROM sessions WHERE user_id = ?', userId);
 }
 
 function loadUser(req, res, next) {
-  const token = parseCookies(req.headers.cookie)[COOKIE];
+  const token = sessionToken(req);
   req.user = null;
-  if (token && /^[a-f0-9]{64}$/.test(token)) {
+  if (token) {
+    // sessions started before tokens were hashed are still found by the token itself
     const row = get(`SELECT u.id, u.email, u.name, u.role, u.team_id FROM sessions s JOIN users u ON u.id = s.user_id
-      WHERE s.token = ? AND s.expires_at > ?`, token, Date.now());
+      WHERE s.token IN (?, ?) AND s.expires_at > ?`, tokenHash(token), token, Date.now());
     if (row) req.user = { ...row };
   }
   res.locals.user = req.user;
@@ -59,9 +87,12 @@ function loadUser(req, res, next) {
 }
 
 const isAdmin = u => !!u && u.role === 'admin';
-const canManageTeam = (u, teamId) => !!u && (u.role === 'admin' || (u.role === 'team' && u.team_id === Number(teamId)));
+const canManageTeam = (u, teamId) => !!u && (u.role === 'admin' || (u.role === 'team' && !!u.team_id && u.team_id === Number(teamId)));
 const canScore = (u, game) => !!u && (u.role === 'admin' || u.role === 'scorekeeper'
-  || (u.role === 'team' && game && (u.team_id === game.home_team_id || u.team_id === game.away_team_id)));
+  || (u.role === 'team' && !!u.team_id && game && (u.team_id === game.home_team_id || u.team_id === game.away_team_id)));
+// A team manager can score their own team's games, but once a game is final only the league
+// office and scorekeepers change it.
+const canChangeResult = (u, game) => canScore(u, game) && (u.role !== 'team' || game.status !== 'final');
 
 function requireLogin(req, res, next) {
   if (req.user) return next();
@@ -91,23 +122,37 @@ function sameOrigin(req, res, next) {
   res.status(403).send('Cross-site request blocked');
 }
 
-// Tiny in-memory login throttle
-const attempts = new Map();
+// Login throttle: failed sign-ins are counted per address and per account, so neither guessing
+// from many addresses nor many accounts from one address gets far.
+const FAIL_WINDOW = 15 * 60 * 1000;
+const fails = new Map();   // 'ip:<address>' or 'email:<email>' -> times of failed sign-ins
+function recentFails(key, now) {
+  const a = (fails.get(key) || []).filter(t => now - t < FAIL_WINDOW);
+  if (a.length) fails.set(key, a); else fails.delete(key);
+  return a.length;
+}
+const loginEmail = req => String((req.body && req.body.email) || '').trim().toLowerCase().slice(0, 200);
 function loginThrottle(req, res, next) {
-  const key = req.ip;
   const now = Date.now();
-  const a = (attempts.get(key) || []).filter(t => now - t < 15 * 60 * 1000);
-  attempts.set(key, a);
-  if (a.length >= 10) return res.status(429).send('Too many login attempts. Try again in a few minutes.');
+  if (fails.size > 5000) for (const k of [...fails.keys()]) recentFails(k, now);
+  const email = loginEmail(req);
+  if (recentFails('ip:' + req.ip, now) >= 20 || (email && recentFails('email:' + email, now) >= 8)) {
+    return res.status(429).render('admin/login', { title: 'Sign in', next: '/admin', error: 'Too many sign-in attempts. Wait 15 minutes, then try again.' });
+  }
   next();
 }
 function recordFailedLogin(req) {
-  const a = attempts.get(req.ip) || [];
-  a.push(Date.now());
-  attempts.set(req.ip, a);
+  const now = Date.now(), email = loginEmail(req);
+  for (const k of ['ip:' + req.ip, email ? 'email:' + email : null]) {
+    if (!k) continue;
+    const a = fails.get(k) || [];
+    a.push(now);
+    fails.set(k, a);
+  }
 }
+function clearFailedLogins(req) { fails.delete('email:' + loginEmail(req)); }
 
 module.exports = {
-  hashPassword, verifyPassword, parseCookies, createSession, destroySession, loadUser,
-  isAdmin, canManageTeam, canScore, requireLogin, requireRole, sameOrigin, loginThrottle, recordFailedLogin,
+  hashPassword, verifyPassword, checkPassword, parseCookies, createSession, destroySession, endSessions, loadUser,
+  isAdmin, canManageTeam, canScore, canChangeResult, requireLogin, requireRole, sameOrigin, loginThrottle, recordFailedLogin, clearFailedLogins,
 };

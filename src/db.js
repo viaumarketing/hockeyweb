@@ -38,17 +38,19 @@ const all = (sql, ...p) => stmt(sql).all(...p);
 const get = (sql, ...p) => stmt(sql).get(...p);
 function run(sql, ...p) { bump(); return stmt(sql).run(...p); }
 
+// One transaction around fn; a tx() inside another just runs as part of the outer one.
 let depth = 0;
 function tx(fn) {
   if (depth > 0) return fn();
+  db.exec('BEGIN');   // if this fails, nothing has started and nothing needs undoing
   depth++;
-  db.exec('BEGIN');
   try {
     const r = fn();
     db.exec('COMMIT');
     return r;
   } catch (e) {
-    db.exec('ROLLBACK');
+    // SQLite may already have rolled back (a full disk, say): keep the error that caused it
+    try { db.exec('ROLLBACK'); } catch { /* already ended */ }
     throw e;
   } finally {
     depth--;

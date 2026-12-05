@@ -1,13 +1,14 @@
 'use strict';
 // Admin panel: league setup, teams, rosters, schedule, results, live scorekeeping, news, sponsors, users.
 const express = require('express');
+const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const multer = require('multer');
 
 const { all, get, run, tx, insert, update, UPLOAD_DIR } = require('../db');
 const { getSettings, setSettings, DEFAULTS } = require('../lib/settings');
-const { requireLogin, requireRole, canManageTeam, canScore, hashPassword, verifyPassword } = require('../lib/auth');
+const { requireLogin, requireRole, canManageTeam, canScore, canChangeResult, hashPassword, checkPassword, endSessions } = require('../lib/auth');
 const st = require('../lib/stats');
 const fmt = require('../lib/format');
 const games = require('../lib/games');
@@ -17,20 +18,69 @@ const live = require('../lib/live');
 
 const router = express.Router();
 
-const IMG_TYPES = { 'image/png': '.png', 'image/jpeg': '.jpg', 'image/gif': '.gif', 'image/webp': '.webp' };
-const upload = multer({
+const IMG_TYPES = { 'image/png': '.png', 'image/jpeg': '.jpg', 'image/gif': '.gif', 'image/webp': '.webp', 'image/svg+xml': '.svg' };
+const IMG_MB = 5;
+const multerImages = multer({
   storage: multer.diskStorage({
     destination: UPLOAD_DIR,
     filename: (req, file, cb) => cb(null, crypto.randomBytes(12).toString('hex') + IMG_TYPES[file.mimetype]),
   }),
-  limits: { fileSize: 5 * 1024 * 1024, files: 4 },
-  fileFilter: (req, file, cb) => cb(null, !!IMG_TYPES[file.mimetype]),
+  limits: { fileSize: IMG_MB * 1024 * 1024, files: 4 },
+  fileFilter: (req, file, cb) => {
+    const ok = !!IMG_TYPES[file.mimetype];
+    if (!ok && file.originalname) req.badUpload = true;
+    cb(null, ok);
+  },
 });
+// What a file really is, from its first bytes: the browser's word for it isn't trusted.
+function sniffImage(file) {
+  let b = Buffer.alloc(512), n = 0;
+  try { const fd = fs.openSync(file.path, 'r'); n = fs.readSync(fd, b, 0, 512, 0); fs.closeSync(fd); } catch { return null; }
+  b = b.subarray(0, n);
+  if (b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return '.png';
+  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return '.jpg';
+  if (b.subarray(0, 4).toString('latin1') === 'GIF8') return '.gif';
+  if (b.subarray(0, 4).toString('latin1') === 'RIFF' && b.subarray(8, 12).toString('latin1') === 'WEBP') return '.webp';
+  if (/^\uFEFF?\s*(<\?xml[^>]*>\s*)?(<!--[\s\S]*?-->\s*)*(<!DOCTYPE svg[^>]*>\s*)?<svg[\s>]/i.test(b.toString('utf8'))) return '.svg';
+  return null;
+}
+// Image uploads: files that aren't what they claim, or that the request didn't keep (refused,
+// failed or replaced), are deleted; a file over the size limit is a message, not an error page.
+const upload = {
+  any: () => (req, res, next) => multerImages.any()(req, res, err => {
+    const files = req.files || [];
+    res.on('finish', () => { for (const f of files) if (!f.used) fs.unlink(f.path, () => {}); });
+    if (err) {
+      const msg = err.code === 'LIMIT_FILE_SIZE' ? `That image is larger than ${IMG_MB} MB. Pick a smaller one.` : 'The upload failed. Try again.';
+      return back(res, backTo(req), msg, true);
+    }
+    req.files = files.filter(f => {
+      if (sniffImage(f) === path.extname(f.filename)) return true;
+      req.badUpload = true;
+      return false;
+    });
+    next();
+  }),
+};
+// the page a form was sent from (this site only), to go back to it
+function backTo(req) {
+  try {
+    const u = new URL(req.get('Referer') || '', `${req.protocol}://${req.get('host')}`);
+    if (u.host === req.get('host') && u.pathname.startsWith('/admin')) return u.pathname + u.search;
+  } catch { /* fall back */ }
+  return req.originalUrl;
+}
 const csvUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 2 * 1024 * 1024 } });
 
 router.use(requireLogin);
 router.use((req, res, next) => {
   res.set('Cache-Control', 'no-store');
+  // a team manager's account that isn't linked to a team yet can't change anything
+  if (req.user.role === 'team' && !req.user.team_id && req.path !== '/account') {
+    const e = new Error('Your account is not linked to a team yet. Ask the league office to link it.');
+    e.status = 403;
+    throw e;
+  }
   if (req.path.startsWith('/api/')) return next();   // the console's JSON calls need no menu badges
   res.locals.u = req.user;
   res.locals.isAdmin = req.user.role === 'admin';
@@ -50,13 +100,26 @@ const adminOnly = requireRole('admin');
 function forbid() { const e = new Error('You do not have permission to do that.'); e.status = 403; return e; }
 function notFound() { const e = new Error('Not found'); e.status = 404; return e; }
 function guardTeam(req, teamId) { if (!canManageTeam(req.user, teamId)) throw forbid(); }
-function back(res, url, msg, isErr) { res.redirect(`${url}${url.includes('?') ? '&' : '?'}${isErr ? 'err' : 'ok'}=${encodeURIComponent(msg)}`); }
+// The message for the next page goes in a cookie it reads once, not in the address, so a link
+// can't put words on the league office's pages.
+function back(res, url, msg, isErr) {
+  if (res.req && res.req.badUpload && !isErr) msg += ". The image wasn't saved: use a PNG, JPEG, GIF, WebP or SVG file";
+  res.append('Set-Cookie', `hw_flash=${encodeURIComponent((isErr ? 'e' : 'o') + String(msg).slice(0, 600))}; Path=/; HttpOnly; SameSite=Lax; Max-Age=120`);
+  res.redirect(url);
+}
 const str = v => (v == null ? '' : String(v).trim());
 const nul = v => (str(v) === '' ? null : str(v));
+// a link typed by a user: a web address only (no javascript: or data: links); "www.x.com" gets https://
+function webUrl(v) {
+  let u = str(v);
+  if (!u) return null;
+  if (/^www\./i.test(u)) u = 'https://' + u;
+  return /^https?:\/\/[^\s<>"']+$/i.test(u) ? u.slice(0, 500) : null;
+}
 const color = (v, d) => fmt.safeColor(str(v), d);
 function imageField(req, field, current) {
   const f = (req.files || []).find(x => x.fieldname === field);
-  if (f) return `/uploads/${f.filename}`;
+  if (f) { f.used = true; return `/uploads/${f.filename}`; }
   if (req.body[`${field}_clear`]) return null;
   const url = str(req.body[field]);
   if (url) return fmt.safeUrl(url) || current || null;
@@ -105,7 +168,7 @@ router.get('/', (req, res) => {
 // Settings
 // ---------------------------------------------------------------------------
 router.get('/settings', adminOnly, (req, res) => {
-  res.render('admin/settings', { title: 'League Settings', tzs: Intl.supportedValuesOf ? Intl.supportedValuesOf('timeZone').filter(z => /^America\//.test(z)) : ['America/Toronto'] });
+  res.render('admin/settings', { title: 'League Settings', tzs: Intl.supportedValuesOf ? Intl.supportedValuesOf('timeZone').filter(z => /^America\//.test(z)) : ['America/Toronto'], backups: require('../lib/backup').list() });
 });
 router.post('/settings', adminOnly, upload.any(), (req, res) => {
   const s = getSettings();
@@ -124,6 +187,24 @@ router.post('/settings', adminOnly, upload.any(), (req, res) => {
   if (!out.league_name) out.league_name = s.league_name;
   setSettings(out);
   back(res, '/admin/settings', 'Settings saved');
+});
+
+// Backups: the nightly copies kept on the server, and a fresh copy made on the spot
+const backup = require('../lib/backup');
+router.post('/backups/download', adminOnly, (req, res, next) => {
+  let file;
+  try { file = backup.fresh(); } catch (e) { return back(res, '/admin/settings', `The copy could not be made: ${e.message}`, true); }
+  const tz = getSettings().timezone, m = fmt.nowMinutes(tz);
+  const name = `league-${fmt.todayISO(tz)}-${String(Math.floor(m / 60)).padStart(2, '0')}${String(m % 60).padStart(2, '0')}.db`;
+  res.download(file, name, err => {
+    fs.rm(file, { force: true }, () => {});
+    if (err && !res.headersSent) next(err);
+  });
+});
+router.get('/backups/:name', adminOnly, (req, res, next) => {
+  const file = backup.fileFor(req.params.name);
+  if (!file) return next();
+  res.download(file, req.params.name);
 });
 
 // ---------------------------------------------------------------------------
@@ -291,21 +372,37 @@ function playerFields(b) {
   };
 }
 
+const ROSTER_STATUSES = ['active', 'injured', 'suspended', 'released', 'traded', 'AP'];
+const rosterStatus = v => (ROSTER_STATUSES.includes(v) ? v : 'active');
+const rosterLetter = v => (['C', 'A'].includes(v) ? v : null);
+// Team managers work on the current season's roster; past seasons are the league office's.
+function guardSeason(req, seasonId) {
+  const cur = require('../lib/settings').currentSeason();
+  if (req.user.role !== 'admin' && (!cur || cur.id !== seasonId)) throw forbid();
+}
+
 router.post('/teams/:id/roster', (req, res) => {
   const t = get('SELECT * FROM teams WHERE id = ?', Number(req.params.id));
   if (!t) throw notFound();
   guardTeam(req, t.id);
   const season = seasonParam(req);
+  guardSeason(req, season.id);
   const url = `/admin/teams/${t.id}/roster?season=${season.id}`;
   let pid = Number(req.body.player_id);
-  if (!pid) {
+  if (pid) {
+    if (!get('SELECT 1 FROM players WHERE id = ?', pid)) return back(res, url, 'That player was not found', true);
+    // a player already on another team this season moves by a trade or the league office
+    const elsewhere = get(`SELECT t.city, t.name FROM roster r JOIN teams t ON t.id = r.team_id
+      WHERE r.season_id = ? AND r.player_id = ? AND r.team_id != ? AND r.status NOT IN ('released', 'traded')`, season.id, pid, t.id);
+    if (elsewhere && req.user.role !== 'admin') return back(res, url, `That player is on the ${elsewhere.city} ${elsewhere.name} roster. Ask the league office to move them.`, true);
+  } else {
     const f = playerFields(req.body);
     if (!f.first_name || !f.last_name) return back(res, url, 'First and last name are required', true);
     pid = insert('players', f);
   }
   run(`INSERT INTO roster (season_id, team_id, player_id, number, status, letter) VALUES (?, ?, ?, ?, ?, ?)
-    ON CONFLICT(season_id, team_id, player_id) DO UPDATE SET number = excluded.number, status = excluded.status`,
-  season.id, t.id, pid, nul(req.body.number), str(req.body.status) || 'active', nul(req.body.letter));
+    ON CONFLICT(season_id, team_id, player_id) DO UPDATE SET number = excluded.number, status = excluded.status, letter = excluded.letter`,
+  season.id, t.id, pid, nul(req.body.number), rosterStatus(req.body.status), rosterLetter(req.body.letter));
   back(res, url, 'Player added to roster');
 });
 
@@ -314,6 +411,7 @@ router.post('/teams/:id/roster/import', csvUpload.single('file'), (req, res) => 
   if (!t) throw notFound();
   guardTeam(req, t.id);
   const season = seasonParam(req);
+  guardSeason(req, season.id);
   const url = `/admin/teams/${t.id}/roster?season=${season.id}`;
   const text = req.file ? req.file.buffer.toString('utf8') : str(req.body.csv);
   const rows = csv.parseObjects(text);
@@ -340,6 +438,7 @@ router.post('/roster/:id', (req, res) => {
   const r = get('SELECT * FROM roster WHERE id = ?', Number(req.params.id));
   if (!r) throw notFound();
   guardTeam(req, r.team_id);
+  guardSeason(req, r.season_id);
   const url = `/admin/teams/${r.team_id}/roster?season=${r.season_id}`;
   if (req.body.action === 'delete') {
     run('DELETE FROM roster WHERE id = ?', r.id);
@@ -353,10 +452,11 @@ router.post('/roster/:id', (req, res) => {
         run(`INSERT INTO roster (season_id, team_id, player_id, number, status) VALUES (?, ?, ?, ?, 'active')
           ON CONFLICT(season_id, team_id, player_id) DO UPDATE SET status = 'active'`, r.season_id, to, r.player_id, r.number);
       });
-      return back(res, url, 'Player moved (trade/transfer recorded)');
+      const dest = st.teamsMap().map.get(to);
+      return back(res, url, `Player moved to ${dest ? dest.city + ' ' + dest.name : 'the new team'}`);
     }
   }
-  update('roster', r.id, { number: nul(req.body.number), status: ['active', 'injured', 'suspended', 'released', 'traded', 'AP'].includes(req.body.status) ? req.body.status : 'active', letter: ['C', 'A'].includes(req.body.letter) ? req.body.letter : null });
+  update('roster', r.id, { number: nul(req.body.number), status: rosterStatus(req.body.status), letter: rosterLetter(req.body.letter) });
   back(res, url, 'Roster updated');
 });
 
@@ -373,10 +473,12 @@ router.get('/players', (req, res) => {
   res.render('admin/players', { title: 'Players', players, q });
 });
 
+// A team manager edits the players on their team now, not ones who were traded or released.
 function canEditPlayer(user, playerId) {
   if (user.role === 'admin') return true;
-  if (user.role !== 'team') return false;
-  return !!get('SELECT 1 FROM roster WHERE player_id = ? AND team_id = ?', playerId, user.team_id);
+  if (user.role !== 'team' || !user.team_id) return false;
+  const cur = require('../lib/settings').currentSeason();
+  return !!(cur && get("SELECT 1 FROM roster WHERE player_id = ? AND team_id = ? AND season_id = ? AND status NOT IN ('released', 'traded')", playerId, user.team_id, cur.id));
 }
 router.get('/players/:id', (req, res) => {
   const p = get('SELECT * FROM players WHERE id = ?', Number(req.params.id));
@@ -599,8 +701,9 @@ router.post('/games/:id', (req, res) => {
   const url = `/admin/games/${g.id}`;
   const a = req.body.action;
   if (a === 'result') {
-    if (!canScore(req.user, g)) throw forbid();
-    games.quickResult(g.id, req.body);
+    if (!canChangeResult(req.user, g)) throw forbid();
+    if (g.date > fmt.todayISO(getSettings().timezone)) return back(res, url, "This game hasn't been played yet. If it was played on another day, change its date first.", true);
+    try { games.quickResult(g.id, req.body); } catch (e) { if (e.status === 400) return back(res, url, e.message, true); throw e; }
     return back(res, url, 'Final score saved');
   }
   if (req.user.role !== 'admin') throw forbid();
@@ -680,6 +783,9 @@ api.use((req, res, next) => {
   try {
     const g = games.getGame(req.params.id);
     if (!canScore(req.user, g)) return res.status(403).json({ error: 'Not allowed to score this game' });
+    if (req.method === 'POST' && req.path !== '/meta' && !canChangeResult(req.user, g)) {
+      return res.status(403).json({ error: 'This game is final. Ask the league office or a scorekeeper to change it.' });
+    }
     req.game = g;
     next();
   } catch (e) { next(e); }
@@ -797,11 +903,11 @@ router.post('/sponsors', upload.any(), (req, res) => {
     const sp = get('SELECT * FROM sponsors WHERE id = ?', id);
     if (!sp || (req.user.role !== 'admin' && sp.team_id !== req.user.team_id)) throw forbid();
     if (req.body.action === 'delete') { run('DELETE FROM sponsors WHERE id = ?', id); return back(res, '/admin/sponsors', 'Sponsor removed'); }
-    update('sponsors', id, { name: str(req.body.name) || sp.name, url: nul(req.body.url), tier: nul(req.body.tier), sort_order: Number(req.body.sort_order) || 0, logo_url: imageField(req, 'logo_url', sp.logo_url), team_id: teamId });
+    update('sponsors', id, { name: str(req.body.name) || sp.name, url: webUrl(req.body.url), tier: nul(req.body.tier), sort_order: Number(req.body.sort_order) || 0, logo_url: imageField(req, 'logo_url', sp.logo_url), team_id: teamId });
     return back(res, '/admin/sponsors', 'Sponsor saved');
   }
   if (!str(req.body.name)) return back(res, '/admin/sponsors', 'Sponsor name is required', true);
-  insert('sponsors', { name: str(req.body.name), url: nul(req.body.url), tier: nul(req.body.tier), sort_order: Number(req.body.sort_order) || 0, logo_url: imageField(req, 'logo_url', null), team_id: teamId });
+  insert('sponsors', { name: str(req.body.name), url: webUrl(req.body.url), tier: nul(req.body.tier), sort_order: Number(req.body.sort_order) || 0, logo_url: imageField(req, 'logo_url', null), team_id: teamId });
   back(res, '/admin/sponsors', 'Sponsor added');
 });
 
@@ -823,25 +929,29 @@ router.post('/users', adminOnly, (req, res) => {
     }
     const f = { name: nul(b.name), role, team_id: role === 'team' ? Number(b.team_id) || null : null };
     if (id === req.user.id && role !== 'admin') return back(res, '/admin/users', "You can't remove your own admin access", true);
+    if (role === 'team' && !f.team_id) return back(res, '/admin/users', 'Pick the team this manager runs', true);
     if (str(b.password)) { if (str(b.password).length < 8) return back(res, '/admin/users', 'Passwords must be at least 8 characters', true); f.password_hash = hashPassword(str(b.password)); }
     update('users', id, f);
+    if (f.password_hash) endSessions(id, id === req.user.id ? req : null);   // the old password stops working everywhere
     return back(res, '/admin/users', 'User saved');
   }
   const email = str(b.email).toLowerCase();
   if (!/^[^@\s]+@[^@\s]+$/.test(email)) return back(res, '/admin/users', 'A valid email is required', true);
   if (str(b.password).length < 8) return back(res, '/admin/users', 'Passwords must be at least 8 characters', true);
-  if (get('SELECT id FROM users WHERE email = ?', email)) return back(res, '/admin/users', 'That email already has an account', true);
+  if (get('SELECT id FROM users WHERE lower(email) = ?', email)) return back(res, '/admin/users', 'That email already has an account', true);
+  if (role === 'team' && !Number(b.team_id)) return back(res, '/admin/users', 'Pick the team this manager runs', true);
   insert('users', { email, name: nul(b.name), role, team_id: role === 'team' ? Number(b.team_id) || null : null, password_hash: hashPassword(str(b.password)) });
   back(res, '/admin/users', 'User created');
 });
 
 router.get('/account', (req, res) => res.render('admin/account', { title: 'My Account' }));
-router.post('/account', (req, res) => {
+router.post('/account', async (req, res) => {
   const u = get('SELECT * FROM users WHERE id = ?', req.user.id);
-  if (!verifyPassword(str(req.body.current), u.password_hash)) return back(res, '/admin/account', 'Current password is incorrect', true);
+  if (!(await checkPassword(str(req.body.current), u.password_hash))) return back(res, '/admin/account', 'Current password is incorrect', true);
   if (str(req.body.password).length < 8) return back(res, '/admin/account', 'New password must be at least 8 characters', true);
   update('users', u.id, { password_hash: hashPassword(str(req.body.password)), name: nul(req.body.name) || u.name });
-  back(res, '/admin/account', 'Password updated');
+  endSessions(u.id, req);   // other devices signed in with the old password are signed out
+  back(res, '/admin/account', 'Password updated. Other devices were signed out.');
 });
 
 // ---------------------------------------------------------------------------
