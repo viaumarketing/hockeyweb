@@ -7,8 +7,8 @@
 <title><%= title %> · Admin · <%= s.league_short %></title>
 <link rel="icon" href="<%= leagueLogo %>">
 <%- include('../partials/fonts') %>
-<link rel="stylesheet" href="/static/css/site.css">
-<link rel="stylesheet" href="/static/css/admin.css">
+<link rel="stylesheet" href="<%= asset('/static/css/site.css') %>">
+<link rel="stylesheet" href="<%= asset('/static/css/admin.css') %>">
 <%- include('../partials/brandvars') %>
 </head>
 <body class="admin">

@@ -187,7 +187,8 @@ function deleteType(id) {
 function forConsole() {
   return {
     classes: classes().map(c => ({ id: c.id, name: c.name, minutes: c.minutes, pp: !!c.power_play, active: !!c.active })),
-    types: types({ activeOnly: true }).map(t => ({ name: t.name, class_id: t.class_id })),
+    // how often each infraction has been called: the console shows the most used ones as buttons
+    types: (u => types({ activeOnly: true }).map(t => ({ name: t.name, class_id: t.class_id, uses: u.byName.get(t.name.toLowerCase()) || 0 })))(usage()),
   };
 }
 

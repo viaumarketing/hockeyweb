@@ -4,36 +4,39 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex">
-<meta name="theme-color" content="#0b1220">
-<title>🔴 <%= away.abbr %> @ <%= home.abbr %> · Scorekeeper · <%= s.league_short %></title>
+<meta name="theme-color" content="#0a1020">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title><%= away.abbr %> @ <%= home.abbr %> · Scorekeeper · <%= s.league_short %></title>
 <link rel="icon" href="<%= leagueLogo %>">
 <%- include('../partials/fonts') %>
-<link rel="stylesheet" href="/static/css/site.css">
-<link rel="stylesheet" href="/static/css/admin.css">
+<link rel="stylesheet" href="<%= asset('/static/css/site.css') %>">
+<link rel="stylesheet" href="<%= asset('/static/css/scorekeeper.css') %>">
 <%- include('../partials/brandvars') %>
 </head>
 <body class="sk-body">
 <div class="sk" id="sk" data-game="<%= g.id %>" data-api="/admin/api/games/<%= g.id %>">
-  <div class="sk-top">
-    <a href="/admin/schedule?season=<%= g.season_id %>">← Schedule</a>
-    <h1><%= away.city %> @ <%= home.city %> <span class="small" style="color:#94a3b8;font-weight:600">· <%= fmt.fmtDate(g.date, 'medium') %> <%= fmt.fmtTime(g.time) %><%= g.venue ? ' · ' + g.venue : '' %></span></h1>
-    <span class="conn" id="conn"><span class="d"></span><span id="conn-t">Connecting…</span></span>
-    <a href="/games/<%= g.id %>" target="_blank">Public game centre ↗</a>
-  </div>
+  <header class="sk-top">
+    <a class="sk-back" href="/admin">← Games</a>
+    <div class="sk-title"><b><%= away.city %> @ <%= home.city %></b><small><%= fmt.fmtDate(g.date, 'medium') %><%= g.time ? ' · ' + fmt.fmtTime(g.time) : '' %><%= g.venue ? ' · ' + g.venue : '' %></small></div>
+    <span class="sk-conn" id="conn" role="status"><span class="d"></span><span id="conn-t">Connecting…</span></span>
+    <nav class="sk-tools" aria-label="Console tools">
+      <button type="button" data-act="toggle-view" id="tool-view" hidden>Shots only</button>
+      <button type="button" data-act="fullscreen" id="tool-fs" hidden>⛶ Full screen</button>
+      <button type="button" data-act="help">? Help</button>
+      <a href="/games/<%= g.id %>" target="_blank" rel="noopener">Game page ↗</a>
+    </nav>
+  </header>
 
-  <div id="app"><div class="sk-empty">Loading scoresheet…</div></div>
+  <div id="app"><div class="sk-empty">Loading the scoresheet…</div></div>
 </div>
 
-<!-- Goal / penalty / goalie dialog (filled by scorekeeper.js) -->
-<dialog class="sk-dlg" id="dlg"><form method="dialog" id="dlg-form" class="sk-form" autocomplete="off">
-  <div class="sk-dlg-h" id="dlg-h"></div>
-  <div class="sk-dlg-b" id="dlg-b"></div>
-  <div class="sk-dlg-f"><button type="button" class="sk-btn sm ghost" data-close>Cancel</button><button type="submit" class="sk-btn sm blue" id="dlg-ok">Save</button></div>
-</form></dialog>
-
-<datalist id="infractions">
-  <% for (const x of infractions) { %><option value="<%= x.name %>"><% } %>
-</datalist>
-<script src="/static/js/scorekeeper.js" defer></script>
+<!-- Goal, penalty, goalie and other sheets (filled by scorekeeper.js) -->
+<dialog class="sk-sheet" id="sheet" aria-labelledby="sheet-title">
+  <div class="sk-sheet-h" id="sheet-h"></div>
+  <div class="sk-sheet-b" id="sheet-b"></div>
+  <div class="sk-sheet-f" id="sheet-f"></div>
+</dialog>
+<div class="sk-toasts" id="toasts" aria-live="polite"></div>
+<script src="<%= asset('/static/js/scorekeeper.js') %>" defer></script>
 </body>
 </html>

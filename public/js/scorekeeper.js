@@ -1,8 +1,11 @@
 /* Live scorekeeper console.
- * - Every change is queued locally (localStorage) and sent in order, so a flaky rink Wi-Fi
- *   connection never loses a goal: queued changes are shown immediately and retried.
- * - Several devices can score the same game (e.g. one on shots, one on goals): each listens
- *   to the live stream and refreshes when another device changes something.
+ * Built for the scorekeeper's bench on a tablet; works on a phone and a laptop.
+ * - Every change is kept on this device first and sent in order, so a dropped rink Wi-Fi
+ *   connection never loses a goal. Waiting changes show at once and are retried. Each carries
+ *   an id, so a change the server already saved is never applied twice.
+ * - Several devices can score one game (one on shots, one on goals): each listens to the live
+ *   stream and refreshes when another device changes something.
+ * Plain ES5 on purpose: it has to run on whatever tablet the rink has.
  */
 (function () {
   'use strict';
@@ -11,31 +14,59 @@
   var API = root.getAttribute('data-api');
   var GAME = Number(root.getAttribute('data-game'));
   var app = document.getElementById('app');
+  var topBar = root.querySelector('.sk-top');
+  var sheetEl = document.getElementById('sheet');
+  var sheetH = document.getElementById('sheet-h');
+  var sheetB = document.getElementById('sheet-b');
+  var sheetF = document.getElementById('sheet-f');
+  var toastsEl = document.getElementById('toasts');
   var QKEY = 'hw-sk-queue-' + GAME;
 
-  var state = null;
-  var receivedAt = 0;
-  var queue = loadQueue();
-  var flushing = false;
-  var online = true;
-  var streamUp = false;
-  var dirty = false; // unsaved form in the lower panel
-  var tab = localStorage.getItem('hw-sk-tab') || 'log';
-  var timeMode = localStorage.getItem('hw-sk-timemode') || 'remaining';
-  var trackShooters = localStorage.getItem('hw-sk-shooters') === '1';
-  var retryTimer = null;
-  var endingPeriod = false;
+  // ------------------------------------------------------------------ preferences (this device)
+  function pref(k, d) { try { var v = localStorage.getItem('hw-sk-' + k); return v == null ? d : v; } catch (e) { return d; } }
+  function setPref(k, v) { try { localStorage.setItem('hw-sk-' + k, String(v)); } catch (e) { /* private mode */ } }
+  var tab = pref('tab', 'log');
+  var timeMode = pref('timemode', 'remaining') === 'elapsed' ? 'elapsed' : 'remaining';
+  var trackShooters = pref('shooters', '0') === '1';
+  var autoStop = pref('autostop', '1') === '1';
+  var view = pref('view-' + GAME, 'full') === 'shots' ? 'shots' : 'full';
+  var preClock = pref('clockmode', 'run') === 'arena' ? 'arena' : 'run';
 
-  // ------------------------------------------------------------------ utils
+  // ------------------------------------------------------------------ state
+  var base = null;          // the last state the server sent
+  var state = null;         // base + the changes still waiting to be sent
+  var queue = loadQueue();
+  var flushing = false, online = true, streamUp = false, signedOut = false;
+  var retryTimer = null, refreshTimer = null, postsDone = 0;
+  var sentIds = {};         // queue item id -> id of the event the server created (for Undo)
+  var undoAfterSend = {};   // queue item id -> true: delete it as soon as the server has it
+  var mainStale = false, panelStale = false, penKey = '', ending = false;
+  var cur = null;           // the open sheet
+  var returnTo = null;      // a sheet to go back to when the next one closes
+
+  // ------------------------------------------------------------------ small helpers
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
     });
   }
-  function mmss(sec) {
-    sec = Math.max(0, Math.round(sec));
-    return Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0');
+  function pad2(n) { n = String(n); return n.length < 2 ? '0' + n : n; }
+  function mmss(sec) { sec = Math.max(0, Math.round(sec)); return Math.floor(sec / 60) + ':' + pad2(sec % 60); }
+  function cap(s) { return s ? s.charAt(0).toUpperCase() + s.slice(1) : ''; }
+  function plural(n, one, many) { return n + ' ' + (n === 1 ? one : (many || one + 's')); }
+  function clone(o) { return JSON.parse(JSON.stringify(o)); }
+  function assign(t) {
+    for (var i = 1; i < arguments.length; i++) {
+      var s = arguments[i];
+      if (s) for (var k in s) if (Object.prototype.hasOwnProperty.call(s, k)) t[k] = s[k];
+    }
+    return t;
   }
+  function first(arr, fn) { for (var i = 0; i < arr.length; i++) if (fn(arr[i], i)) return arr[i]; return null; }
+  function uniq(arr) { var out = []; arr.forEach(function (x) { if (x && out.indexOf(x) < 0) out.push(x); }); return out; }
+  function color(c) { return /^#[0-9a-fA-F]{3,8}$/.test(String(c || '')) ? c : '#334155'; }
+  function ordinal(n) { return n + (['th', 'st', 'nd', 'rd'][(n % 100 > 10 && n % 100 < 14) ? 0 : n % 10] || 'th'); }
+  // time on ice typed as 18:32, 18.32 or 1832
   function parseTime(v) {
     v = String(v == null ? '' : v).trim().replace(/[.,;]/, ':');
     if (!v) return null;
@@ -47,1014 +78,1851 @@
     if (!isFinite(m) || !isFinite(s) || m < 0 || s < 0 || s >= 60) return null;
     return m * 60 + s;
   }
-  function periodLabel(p) {
-    p = Number(p);
-    if (!p) return '';
-    return ['', '1st', '2nd', '3rd'][p] || (p === 4 ? 'OT' : (p - 3) + 'OT');
+
+  // ------------------------------------------------------------------ periods and game time
+  function periodLabel(p) { p = Number(p); if (!p) return ''; return p <= 3 ? ordinal(p) : (p === 4 ? 'OT' : (p - 3) + 'OT'); }
+  function periodName(p) { p = Number(p) || 1; return p <= 3 ? ordinal(p) + ' period' : (p === 4 ? 'overtime' : ordinal(p - 3) + ' overtime'); }
+  function startLabel(p) { return p <= 3 ? 'Start the ' + ordinal(p) + ' period' : p === 4 ? 'Start overtime' : 'Start the ' + ordinal(p - 3) + ' overtime'; }
+  function periodLen(p) { var a = state.game.periodLengths || []; return a[p] || a[a.length - 1] || 1200; }
+  function gameTime(p, el) { var t = 0; for (var i = 1; i < p; i++) t += periodLen(i); return t + el; }
+  function fromGameTime(gt) { var p = 1; while (p < 12 && gt >= periodLen(p)) { gt -= periodLen(p); p++; } return { period: p, elapsed: gt }; }
+  // the number the scorekeeper sees for a moment in a period: time left, or time elapsed
+  function showSec(p, el) { return timeMode === 'remaining' ? periodLen(p) - el : el; }
+  function evTime(p, el) { return mmss(showSec(p, el)); }
+  function timeWords() { return timeMode === 'remaining' ? 'time left on the clock' : 'time elapsed in the period'; }
+  function clockTime(t) {   // "19:30" -> "7:30 PM"
+    if (!t) return 'TBA';
+    var p = String(t).split(':'), h = Number(p[0]);
+    return (h % 12 || 12) + ':' + (p[1] || '00') + ' ' + (h >= 12 ? 'PM' : 'AM');
   }
-  function periodLen(p) {
-    var arr = state.game.periodLengths || [];
-    return arr[p] || arr[arr.length - 1] || 1200;
-  }
-  function gameTime(period, elapsed) {
-    var t = 0;
-    for (var p = 1; p < period; p++) t += periodLen(p);
-    return t + elapsed;
-  }
-  function el(html) { var d = document.createElement('div'); d.innerHTML = html.trim(); return d.firstChild; }
-  function toast(msg, ok) {
-    var t = document.createElement('div');
-    t.className = 'sk-toast' + (ok ? ' ok' : '');
-    t.textContent = msg;
-    document.body.appendChild(t);
-    setTimeout(function () { t.remove(); }, ok ? 2200 : 4500);
-  }
+
+  // ------------------------------------------------------------------ teams and players
+  function teams() { return [state.away, state.home]; }
   function teamById(id) { id = Number(id); return state.home.id === id ? state.home : state.away.id === id ? state.away : null; }
   function other(id) { return Number(id) === state.home.id ? state.away : state.home; }
+  function sideName(t) { return t.id === state.home.id ? 'Home' : 'Visitor'; }
   function player(id) {
     id = Number(id);
     if (!id) return null;
-    var all = state.home.roster.concat(state.away.roster);
-    for (var i = 0; i < all.length; i++) if (all[i].id === id) return all[i];
-    return null;
+    var f = function (p) { return p.id === id; };
+    return first(state.home.roster, f) || first(state.away.roster, f);
   }
+  function teamOf(pid) { pid = Number(pid); return first(teams(), function (t) { return t.roster.some(function (p) { return p.id === pid; }); }); }
   function pname(id, short) {
     var p = player(id);
-    if (!p) return id ? 'Player #' + id : '';
-    return (p.number ? '#' + p.number + ' ' : '') + (short ? p.first.charAt(0) + '. ' : p.first + ' ') + p.last;
+    if (!p) return id ? 'Player ' + id : '';
+    return (p.number !== '' && p.number != null ? '#' + p.number + ' ' : '') + (short ? p.last : p.first + ' ' + p.last);
+  }
+  function byNumber(a, b) { return (parseInt(a.number, 10) || 999) - (parseInt(b.number, 10) || 999) || String(a.last).localeCompare(String(b.last)); }
+  function isG(p) { return p && p.pos === 'G'; }
+  // who dresses when nobody has set a lineup: the active roster, minus suspended players
+  function defaultLineup(t) { return t.roster.filter(function (p) { return p.status === 'active' && !p.susp; }).map(function (p) { return p.id; }); }
+  function dressedIds(t) { return t.lineup.length ? t.lineup : defaultLineup(t); }
+  function desig(p) {
+    var h = '';
+    if (p.letter === 'C' || p.letter === 'A') h += '<span class="sk-desig">' + p.letter + '</span>';
+    if (p.status === 'AP') h += '<span class="sk-desig ap">AP</span>';
+    if (p.susp) h += '<span class="sk-desig susp">SUSP</span>';
+    return h;
   }
 
-  // -------------------------------------------------------------- clock
+  // ------------------------------------------------------------------ shots, player lines, events
+  function shotsFor(tid, period) {
+    var n = 0;
+    state.shots.forEach(function (r) { if (r.team_id === tid && (period == null || r.period === period)) n += r.shots; });
+    return n;
+  }
+  function shotRow(tid, period) {
+    var r = first(state.shots, function (x) { return x.team_id === tid && x.period === period; });
+    if (!r) { r = { team_id: tid, period: period, shots: 0 }; state.shots.push(r); }
+    return r;
+  }
+  function bumpTeamShots(tid, period, d) { var r = shotRow(Number(tid), Number(period)); r.shots = Math.max(0, r.shots + d); }
+  function pstat(pid, create) {
+    pid = Number(pid);
+    var r = first(state.pstats, function (x) { return x.player_id === pid; });
+    if (!r && create) { var t = teamOf(pid); r = { player_id: pid, team_id: t ? t.id : null, shots: null, toi: null }; state.pstats.push(r); }
+    return r;
+  }
+  function bumpPlayerShots(pid, d) { var r = pstat(pid, true); r.shots = Math.max(0, (r.shots || 0) + d); }
+  function sortedEvents() {
+    return state.events.slice().sort(function (a, b) {
+      return a.period - b.period || a.elapsed - b.elapsed || (a.pending ? 1 : 0) - (b.pending ? 1 : 0) ||
+        (a.pending || b.pending ? 0 : a.id - b.id);
+    });
+  }
+  function eventById(id) { return first(state.events, function (e) { return String(e.id) === String(id); }); }
+  function onIceOf(eid) { return state.onIce.filter(function (o) { return String(o.event_id) === String(eid); }); }
+  function penClasses() { return (state.pen && state.pen.classes) || []; }
+  function classById(id) { return first(penClasses(), function (c) { return c.id === Number(id); }); }
+  function penClass(e) {
+    var pim = Number(e.pim);
+    return classById(e.penalty_class_id) || first(penClasses(), function (c) { return c.minutes === pim && c.active; }) ||
+      first(penClasses(), function (c) { return c.minutes === pim; });
+  }
+  function typeByName(n) { n = String(n || '').toLowerCase(); return first((state.pen && state.pen.types) || [], function (t) { return t.name.toLowerCase() === n; }); }
+  function goalsWithoutScorer() { return sortedEvents().filter(function (e) { return e.type === 'goal' && !e.player_id && !e.pending; }); }
+  function starterOf(t) {
+    var e = first(sortedEvents(), function (x) { return x.type === 'goalie' && x.team_id === t.id; });
+    return e ? e.player_id : t.expectedStarter;
+  }
+  function currentGoalie(tid) {   // undefined: none recorded, null: net empty
+    var g;
+    sortedEvents().forEach(function (e) { if (e.type === 'goalie' && e.team_id === tid) g = e.player_id || null; });
+    return g;
+  }
+  function goalieAt(tid, gt) {
+    var g;
+    sortedEvents().forEach(function (e) { if (e.type === 'goalie' && e.team_id === tid && gameTime(e.period, e.elapsed) <= gt) g = e.player_id || null; });
+    return g;
+  }
+  function lastRealGoalie(tid) {
+    var g = null;
+    sortedEvents().forEach(function (e) { if (e.type === 'goalie' && e.team_id === tid && e.player_id) g = e.player_id; });
+    return g;
+  }
+
+  // ------------------------------------------------------------------ penalties and manpower
+  // Every penalty as a window of game time, worked out in game order. A power-play goal ends
+  // the shorthanded team's minor that runs out first (during the first half of a double minor
+  // it ends that half). Penalties of the same length given to both teams at one stoppage
+  // offset: substitutes go on and nobody is short, except one minor each with nothing else on
+  // the penalty clocks, which is played 4 on 4.
+  function penWindows(skipId) {
+    var pens = [], goals = [], times = [];
+    sortedEvents().forEach(function (e, i) {
+      if (skipId != null && String(e.id) === String(skipId)) return;
+      var t = gameTime(e.period, e.elapsed);
+      if (e.type === 'penalty') {
+        var c = penClass(e), pim = Number(e.pim) || 0;
+        var counts = pim > 0 && (c ? !!c.pp : pim !== 10 && pim < 20);
+        pens.push({ e: e, i: i, team: e.team_id, pim: pim, start: t, end: t + pim * 60, counts: counts, minor: counts && pim <= 4, dbl: counts && pim === 4, cut: false, off: false });
+      } else if (e.type === 'goal' && e.strength === 'PP') goals.push({ e: e, i: i, t: t });
+      else return;
+      if (times.indexOf(t) < 0) times.push(t);
+    });
+    times.sort(function (x, y) { return x - y; }).forEach(function (t) {
+      goals.forEach(function (gl) {
+        if (gl.t !== t) return;
+        var best = null;
+        pens.forEach(function (p) {
+          if (p.team !== gl.e.team_id && p.minor && (p.start < t || p.i < gl.i) && t < p.end && (!best || p.end < best.end)) best = p;
+        });
+        if (!best) return;
+        if (best.dbl && !best.cut && t - best.start < 120) { best.end = t + 120; best.cut = true; } else best.end = t;
+      });
+      offsetAt(pens, t);
+    });
+    return pens;
+  }
+  function offsetAt(pens, t) {
+    var list = pens.filter(function (p) { return p.counts && p.start === t && p.end > t; });
+    var tids = uniq(list.map(function (p) { return p.team; }));
+    if (tids.length !== 2) return;
+    var side = function (tid, major) { return list.filter(function (p) { return p.team === tid && !p.off && (p.pim >= 5) === major; }); };
+    var pair = function (major) {
+      side(tids[0], major).forEach(function (p) {
+        var q = first(side(tids[1], major), function (x) { return x.pim === p.pim; });
+        if (q) { p.off = q.off = true; p.counts = q.counts = p.minor = q.minor = false; }
+      });
+    };
+    pair(true);
+    var a = side(tids[0], false), b = side(tids[1], false);
+    var busy = list.some(function (p) { return p.counts && p.pim >= 5; }) ||
+      pens.some(function (p) { return p.counts && p.start < t && t < p.end; });
+    if (a.length === 1 && b.length === 1 && a[0].pim === b[0].pim && !busy) return;   // 4 on 4
+    pair(false);
+  }
+  function boxAt(gt, skipId) { return penWindows(skipId).filter(function (p) { return p.start <= gt && gt < p.end; }); }
+  function manpowerAt(tid, gt, pens) {
+    var n = 0;
+    pens.forEach(function (p) { if (p.team === tid && p.counts && p.start <= gt && gt < p.end) n++; });
+    return 5 - Math.min(2, n);
+  }
+  function strengthAt(tid, gt, skipId) {
+    var o = other(tid).id;
+    if (goalieAt(o, gt) === null) return { s: 'EN', why: 'their net was empty' };
+    var pens = penWindows(skipId), a = manpowerAt(tid, gt, pens), b = manpowerAt(o, gt, pens);
+    if (a > b) return { s: 'PP', why: a + ' on ' + b };
+    if (a < b) return { s: 'SH', why: a + ' on ' + b };
+    return { s: 'EV', why: a === 5 ? 'full strength' : a + ' on ' + b };
+  }
+
+  // ------------------------------------------------------------------ the clock
+  function runMode() { return state.game.clockMode !== 'arena'; }
   function remainingNow() {
     var g = state.game;
-    if (g.clockRemaining == null) return g.periodLength;
+    if (g.clockRemaining == null) return periodLen(g.period || 1);
     if (!g.clockRunning) return g.clockRemaining;
-    return Math.max(0, g.clockRemaining - (Date.now() - receivedAt) / 1000);
+    return Math.max(0, g.clockRemaining - (Date.now() - (g._at || Date.now())) / 1000);
   }
-  function elapsedNow() {
-    if (state.game.status !== 'live') return 0;
-    return Math.max(0, Math.min(state.game.periodLength, Math.round(state.game.periodLength - remainingNow())));
+  function elapsedNow() {   // whole seconds into the current period, from the clock
+    var g = state.game, len = periodLen(g.period || 1);
+    if (g.intermission) return len;
+    return Math.max(0, Math.min(len, len - Math.ceil(remainingNow())));
   }
-  function nowGameTime() { return gameTime(state.game.period || 1, elapsedNow()); }
-  function fmtEventTime(period, elapsed) {
-    return timeMode === 'remaining' ? mmss(periodLen(period) - elapsed) : mmss(elapsed);
+  // the moment of the game the board shows (seconds from the opening face-off)
+  function nowGT() {
+    var g = state.game, p = g.period || 1;
+    if (g.status === 'final') return Infinity;
+    if (g.status !== 'live') return 0;
+    if (g.intermission) return gameTime(p, periodLen(p));
+    if (runMode()) return gameTime(p, periodLen(p) - remainingNow());
+    // on the arena clock this device only knows the latest time typed in this period
+    var t = gameTime(p, 0);
+    state.events.forEach(function (e) { if (e.period === p) t = Math.max(t, gameTime(e.period, e.elapsed)); });
+    return t;
+  }
+  function clockAction(action, value) {
+    var g = state.game, now = Date.now(), rem = remainingNow(), p;
+    switch (action) {
+      case 'start':
+        if (!runMode()) return;
+        if (rem <= 0) { toast('The clock is at 0:00. Tap it to set the time, or end the period.', 'quiet'); return; }
+        send('/clock', { action: 'start' }, { clock: { running: true, remaining: rem, at: now } });
+        return;
+      case 'stop':
+        rem = Math.ceil(rem);
+        send('/clock', { action: 'stop', value: rem }, { clock: { running: false, remaining: rem, at: now } });
+        return;
+      case 'set':
+        send('/clock', { action: 'set', value: value }, { clock: { running: g.clockRunning, remaining: value, at: now } });
+        return;
+      case 'resume':
+        send('/clock', { action: 'resume', value: value }, { clock: { running: false, remaining: value, at: now, intermission: false } });
+        return;
+      case 'end-period':
+        send('/clock', { action: 'end-period' }, { clock: { running: false, remaining: 0, at: now, intermission: true } });
+        return;
+      case 'next-period':
+      case 'prev-period':
+        p = action === 'next-period' ? Math.min(12, (g.period || 0) + 1) : Math.max(1, (g.period || 1) - 1);
+        send('/clock', { action: action }, { clock: { running: false, remaining: periodLen(p), at: now, period: p, intermission: false } });
+    }
+  }
+  // the whistle went: stop a running clock before typing in a goal or a penalty
+  function stopForWhistle() {
+    var g = state.game;
+    if (!autoStop || g.status !== 'live' || !runMode() || !g.clockRunning || g.intermission) return '';
+    clockAction('stop');
+    return 'Clock stopped at ' + mmss(Math.ceil(remainingNow()));
   }
 
-  // -------------------------------------------------------------- queue
+  // ------------------------------------------------------------------ queue and network
   function loadQueue() {
-    try { return JSON.parse(localStorage.getItem(QKEY) || '[]'); } catch (e) { return []; }
+    try { var q = JSON.parse(localStorage.getItem(QKEY) || '[]'); return Array.isArray(q) ? q : []; } catch (e) { return []; }
   }
-  function saveQueue() {
-    try { localStorage.setItem(QKEY, JSON.stringify(queue)); } catch (e) { /* storage full */ }
-  }
+  function saveQueue() { try { localStorage.setItem(QKEY, JSON.stringify(queue)); } catch (e) { /* storage full */ } }
+  function newId() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
   function send(path, body, opt) {
-    var item = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), path: path, body: body || {}, opt: opt || {} };
+    var item = { id: newId(), path: path, body: body || {}, opt: opt || {} };
     queue.push(item);
     saveQueue();
-    applyOptimistic(item);
-    render();
+    rebuild();
     flush();
+    return item.id;
+  }
+  function netError(auth) { var e = new Error(auth ? 'auth' : 'net'); e.auth = auth; return e; }
+  function parse(r) {
+    var ct = r.headers.get('content-type') || '';
+    if (r.status === 401) throw netError(true);
+    if (ct.indexOf('json') < 0) throw netError(r.status < 500);   // the sign-in page, or a proxy error page
+    return r.json().then(function (j) { return { ok: r.ok, status: r.status, j: j || {} }; });
   }
   function flush() {
     if (flushing || !queue.length) { updateConn(); return; }
     flushing = true;
+    var item = queue[0], body = item.body;
+    if (item.path === '/clock' && body.action === 'start' && item.opt.clock) {
+      // start the server's clock where this device's clock is now, even if this waited offline
+      var c = item.opt.clock;
+      body = { action: 'start', value: Math.max(0, Math.round(c.remaining - (Date.now() - c.at) / 1000)) };
+    }
     updateConn();
-    var item = queue[0];
     fetch(API + item.path, {
-      method: 'POST', credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify(item.body),
-    }).then(function (r) {
-      var ct = r.headers.get('content-type') || '';
-      if (r.redirected || ct.indexOf('json') < 0) { var e = new Error('auth'); e.auth = true; throw e; }
-      return r.json().then(function (j) { return { ok: r.ok, status: r.status, j: j }; });
-    }).then(function (res) {
-      online = true;
-      queue.shift();
-      saveQueue();
-      if (res.ok && res.j.state) {
-        setState(res.j.state);
+      method: 'POST', credentials: 'same-origin', cache: 'no-store',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-Request-Id': item.id },
+      body: JSON.stringify(body),
+    }).then(parse).then(function (res) {
+      online = true; signedOut = false; postsDone++;
+      queue = queue.filter(function (q) { return q.id !== item.id; });
+      if (res.ok) {
+        if (res.j.id && item.path === '/events') {
+          sentIds[item.id] = res.j.id;
+          if (undoAfterSend[item.id]) queue.unshift({ id: newId(), path: '/events/' + res.j.id + '/delete', body: {}, opt: {} });
+        }
+        delete undoAfterSend[item.id];
+        saveQueue();
+        if (res.j.state) setBase(res.j.state); else rebuild();
       } else {
-        toast((res.j && res.j.error) || 'That change was rejected');
+        delete undoAfterSend[item.id];
+        saveQueue();
+        rebuild();
+        toast((res.j && res.j.error) || 'That change was not saved', 'err');
         refresh();
       }
       flushing = false;
       flush();
     }).catch(function (e) {
       flushing = false;
-      if (e && e.auth) {
-        toast('Your session expired — sign in again in another tab, then come back. Changes are kept.');
-      } else {
-        online = false;
-      }
+      if (e && e.auth) { if (!signedOut) signedOutNotice(); signedOut = true; } else online = false;
       updateConn();
       clearTimeout(retryTimer);
-      retryTimer = setTimeout(flush, 3000);
+      retryTimer = setTimeout(flush, signedOut ? 6000 : 3000);
     });
   }
   function refresh() {
-    return fetch(API + '/state', { credentials: 'same-origin', headers: { Accept: 'application/json' } })
-      .then(function (r) {
-        if (r.redirected || (r.headers.get('content-type') || '').indexOf('json') < 0) throw new Error('auth');
-        return r.json();
-      })
-      .then(function (j) { online = true; if (j.state) setState(j.state); })
-      .catch(function () { online = false; updateConn(); });
+    var mark = postsDone;
+    return fetch(API + '/state', { credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' } })
+      .then(parse).then(function (res) {
+        online = true; signedOut = false;
+        // a change sent meanwhile brought a newer state with it
+        if (res.ok && res.j.state && !flushing && mark === postsDone) setBase(res.j.state);
+        if (!res.ok && !base) app.innerHTML = '<div class="sk-empty">' + esc(res.j.error || 'This game could not be loaded.') + '</div>';
+        updateConn();
+      }).catch(function (e) {
+        if (e && e.auth) { if (!signedOut) signedOutNotice(); signedOut = true; } else online = false;
+        updateConn();
+        if (!base) {
+          app.innerHTML = '<div class="sk-empty">' + (signedOut ? 'You are signed out. <a href="/login?next=' + encodeURIComponent(location.pathname) + '">Sign in</a>' : 'Can\'t reach the server. Trying again…') + '</div>';
+          setTimeout(refresh, 3000);
+        }
+      });
   }
-  function setState(s) {
-    state = s;
-    receivedAt = Date.now();
-    for (var i = 0; i < queue.length; i++) applyOptimistic(queue[i]);
+  function signedOutNotice() {
+    toast('You have been signed out. Sign in again in a new tab: your changes are kept on this device and sent after that.', 'err',
+      { label: 'Sign in', fn: function () { window.open('/login', '_blank'); } });
+  }
+  function setBase(s) {
+    base = s;
+    base.game._at = Date.now();
+    rebuild();
+  }
+  function rebuild() {
+    if (!base) return;
+    state = clone(base);
+    var how = '';
+    for (var i = 0; i < queue.length; i++) {
+      if (undoAfterSend[queue[i].id]) continue;
+      var r = applyOptimistic(queue[i]);
+      if (r === 'score') how = 'score'; else if (r === 'soft' && !how) how = 'soft';
+    }
+    if (how) rescore(how === 'soft');
     render();
+    if (cur && cur.live && sheetEl.open) renderSheet();
   }
-
-  // Apply a queued change locally so the scorekeeper sees it instantly (and while offline).
+  // the score as the server will count it: goals, plus one for a shootout winner
+  function rescore(soft) {
+    var g = state.game, goals = state.events.filter(function (e) { return e.type === 'goal'; });
+    if (soft && !goals.length && g.final_type !== 'SO') return;   // a score typed in without goals stays
+    var h = 0, a = 0;
+    goals.forEach(function (e) { if (e.team_id === state.home.id) h++; else if (e.team_id === state.away.id) a++; });
+    if (g.final_type === 'SO' && g.so_winner_team_id) { if (g.so_winner_team_id === state.home.id) h++; else a++; }
+    g.home_score = h; g.away_score = a;
+  }
+  function setOnIce(eid, b) {
+    if (!('on_ice_for' in b) && !('on_ice_against' in b)) return;
+    state.onIce = state.onIce.filter(function (o) { return String(o.event_id) !== String(eid); });
+    var e = eventById(eid);
+    if (!e) return;
+    var forIds = (b.on_ice_for || []).slice();
+    if (forIds.length) [e.player_id, e.assist1_id, e.assist2_id].forEach(function (p) { if (p && forIds.indexOf(p) < 0) forIds.push(p); });
+    forIds.forEach(function (p) { state.onIce.push({ event_id: eid, team_id: e.team_id, player_id: p }); });
+    (b.on_ice_against || []).forEach(function (p) { state.onIce.push({ event_id: eid, team_id: other(e.team_id).id, player_id: p }); });
+  }
+  // Show a waiting change right away, the way the server will save it.
   function applyOptimistic(item) {
-    if (!state) return;
-    var b = item.body, g = state.game, now = Date.now();
+    var b = item.body || {}, o = item.opt || {}, g = state.game, t, m, c;
     switch (item.path) {
       case '/clock':
-        if (item.opt.clock) {
-          var c = item.opt.clock;
-          g.clockRunning = c.running;
-          g.clockRemaining = c.running ? Math.max(0, c.remaining - (now - c.at) / 1000) : c.remaining;
-          receivedAt = now;
-          if (c.period) { g.period = c.period; g.periodLength = periodLen(c.period); g.periodLabel = periodLabel(c.period); }
-          g.intermission = !!c.intermission;
+        if (o.clock) {
+          g.clockRunning = !!o.clock.running;
+          g.clockRemaining = o.clock.remaining;
+          g._at = o.clock.at;
+          if (o.clock.period) { g.period = o.clock.period; g.periodLabel = periodLabel(o.clock.period); }
+          if (o.clock.intermission != null) g.intermission = !!o.clock.intermission;
+          g.periodLength = periodLen(g.period || 1);
         }
-        break;
+        return '';
       case '/shots':
-        if (b.delta != null) {
-          bumpTeamShots(b.team_id, b.period, b.delta);
-          if (b.player_id) bumpPlayerShots(b.player_id, b.team_id, b.delta);
-        } else {
-          var row2 = state.shots.filter(function (r) { return r.team_id === b.team_id && r.period === b.period; })[0];
-          if (row2) row2.shots = b.shots; else state.shots.push({ team_id: b.team_id, period: b.period, shots: b.shots });
-        }
-        break;
-      case '/events':
-        if (!state.events.some(function (e) { return e._q === item.id; })) {
-          state.events.push(Object.assign({ id: 'q' + item.id, _q: item.id, pending: true }, b));
-          if (b.type === 'goal') {
-            if (b.team_id === state.home.id) g.home_score++; else g.away_score++;
-            if (b.add_shot) { bumpTeamShots(b.team_id, b.period, 1); if (b.player_id) bumpPlayerShots(b.player_id, b.team_id, 1); }
-          }
-        }
-        break;
+        if (b.delta != null) { bumpTeamShots(b.team_id, b.period, Number(b.delta)); if (b.player_id) bumpPlayerShots(b.player_id, Number(b.delta)); }
+        else shotRow(Number(b.team_id), Number(b.period)).shots = Math.max(0, Number(b.shots) || 0);
+        return '';
+      case '/events': {
+        var ev = assign({ id: 'q' + item.id, pending: true, assist1_id: null, assist2_id: null, strength: null, pim: null, infraction: null, penalty_class_id: null, served_by_id: null, note: null }, b);
+        delete ev.on_ice_for; delete ev.on_ice_against; delete ev.add_shot;
+        if (ev.type === 'penalty' && ev.pim == null) { c = classById(ev.penalty_class_id); ev.pim = c ? c.minutes : 2; }
+        state.events.push(ev);
+        if (ev.type !== 'goal') return '';
+        if (b.add_shot) { bumpTeamShots(b.team_id, b.period, 1); if (b.player_id) bumpPlayerShots(b.player_id, 1); }
+        setOnIce(ev.id, b);
+        return 'score';
+      }
       case '/pstats': {
         var ps = pstat(b.player_id, true);
         if ('shots' in b) ps.shots = b.shots === '' || b.shots == null ? null : Number(b.shots);
         if ('toi' in b) ps.toi = b.toi === '' || b.toi == null ? null : Number(b.toi);
-        break;
+        return '';
       }
       case '/start':
-        g.status = 'live'; g.period = 1; g.clockRemaining = periodLen(1); g.clockRunning = false; g.periodLength = periodLen(1);
-        break;
+        assign(g, { status: 'live', period: 1, periodLabel: '1st', intermission: false, clockRunning: false, _at: o.at || Date.now(), final_type: null, so_winner_team_id: null });
+        if (b.clock_mode) g.clockMode = b.clock_mode;
+        g.clockRemaining = periodLen(1);
+        g.periodLength = periodLen(1);
+        teams().forEach(function (tm) {
+          if (!tm.lineup.length) tm.lineup = defaultLineup(tm);
+          var has = state.events.some(function (e) { return e.type === 'goalie' && e.team_id === tm.id; });
+          if (!has && tm.expectedStarter) state.events.push({ id: 'q' + item.id + 't' + tm.id, pending: true, type: 'goalie', team_id: tm.id, period: 1, elapsed: 0, player_id: tm.expectedStarter });
+        });
+        return '';
       case '/final':
-        g.status = 'final'; g.final_type = b.final_type; g.clockRunning = false;
-        break;
+        assign(g, { status: 'final', final_type: b.final_type, so_winner_team_id: b.final_type === 'SO' ? Number(b.so_winner_team_id) : null, clockRunning: false, intermission: false });
+        return 'soft';
       case '/reopen':
-        g.status = 'live';
-        break;
-      default:
-        if (/^\/events\/\d+\/delete$/.test(item.path)) {
-          var eid = Number(item.path.split('/')[2]);
-          state.events = state.events.filter(function (e) {
-            if (e.id === eid && e.type === 'goal') { if (e.team_id === state.home.id) g.home_score--; else g.away_score--; }
-            return e.id !== eid;
-          });
-        } else if (/^\/events\/\d+$/.test(item.path)) {
-          var id = Number(item.path.split('/')[2]);
-          state.events.forEach(function (e) { if (e.id === id) Object.assign(e, b, { pending: true }); });
+        assign(g, { status: 'live', final_type: null, so_winner_team_id: null, clockRunning: false });
+        return 'score';
+      case '/meta':
+        ['star1_id', 'star2_id', 'star3_id', 'attendance'].forEach(function (k) { if (k in b) g[k] = b[k] === '' || b[k] == null ? null : Number(b[k]); });
+        ['officials', 'notes'].forEach(function (k) { if (k in b) g[k] = b[k]; });
+        if (b.clock_mode) {
+          if (b.clock_mode === 'arena' && g.clockRunning) {
+            var at = o.at || Date.now();
+            g.clockRemaining = Math.ceil(Math.max(0, g.clockRemaining - (at - g._at) / 1000));
+            g.clockRunning = false; g._at = at;
+          }
+          g.clockMode = b.clock_mode;
         }
+        return '';
+      case '/lineup':
+        t = teamById(b.team_id);
+        if (t) t.lineup = (b.player_ids || []).map(Number);
+        return '';
+      case '/lineup/add':
+        t = teamById(b.team_id);
+        if (t) {
+          if (!t.lineup.length) t.lineup = defaultLineup(t);
+          if (t.lineup.indexOf(Number(b.player_id)) < 0) t.lineup.push(Number(b.player_id));
+        }
+        return '';
+      case '/starter': {
+        var st = first(sortedEvents(), function (e) { return e.type === 'goalie' && e.team_id === Number(b.team_id); });
+        if (st && st.period === 1 && st.elapsed === 0) st.player_id = b.player_id || null;
+        else state.events.push({ id: 'q' + item.id, pending: true, type: 'goalie', team_id: Number(b.team_id), period: 1, elapsed: 0, player_id: b.player_id || null });
+        return '';
+      }
+      default:
+        m = item.path.match(/^\/events\/(\d+)\/delete$/);
+        if (m) {
+          state.events = state.events.filter(function (e) { return String(e.id) !== m[1]; });
+          state.onIce = state.onIce.filter(function (x) { return String(x.event_id) !== m[1]; });
+          return 'score';
+        }
+        m = item.path.match(/^\/events\/(\d+)$/);
+        if (m) {
+          var e2 = eventById(m[1]);
+          if (e2) {
+            var upd = assign({}, b);
+            delete upd.on_ice_for; delete upd.on_ice_against;
+            assign(e2, upd, { pending: true });
+            if (e2.type === 'penalty' && 'penalty_class_id' in b) { c = classById(b.penalty_class_id); if (c) e2.pim = c.minutes; }
+            if (e2.type === 'goal') setOnIce(e2.id, b);
+          }
+          return 'score';
+        }
+        return '';
     }
   }
-
-  // -------------------------------------------------------------- derived
-  function sortedEvents() {
-    return state.events.slice().sort(function (a, b) {
-      return a.period - b.period || a.elapsed - b.elapsed || (typeof a.id === 'number' && typeof b.id === 'number' ? a.id - b.id : 0);
-    });
+  // Take back a goal, penalty or goalie change that was just added
+  function undoAdded(qid, msg) {
+    var i = -1;
+    queue.forEach(function (q, j) { if (q.id === qid) i = j; });
+    if (i > 0 || (i === 0 && !flushing)) { queue.splice(i, 1); saveQueue(); rebuild(); toast(msg, 'quiet'); return; }
+    if (i === 0) { undoAfterSend[qid] = true; rebuild(); toast(msg, 'quiet'); return; }
+    if (sentIds[qid]) { send('/events/' + sentIds[qid] + '/delete', {}); toast(msg, 'quiet'); return; }
+    toast('That can\'t be undone from here any more. Tap it in the game log to change or delete it.', 'err');
   }
-  function currentGoalie(teamId) {
-    var cur;
-    sortedEvents().forEach(function (e) { if (e.type === 'goalie' && e.team_id === teamId) cur = e; });
-    return cur; // undefined = none set, cur.player_id null = empty net
-  }
-  function bumpTeamShots(teamId, period, d) {
-    var row = state.shots.filter(function (r) { return r.team_id === teamId && r.period === period; })[0];
-    if (row) row.shots = Math.max(0, row.shots + d);
-    else state.shots.push({ team_id: teamId, period: period, shots: Math.max(0, d) });
-  }
-  function pstat(pid, create) {
-    pid = Number(pid);
-    var r = state.pstats.filter(function (x) { return x.player_id === pid; })[0];
-    if (!r && create) { var pl = player(pid); r = { player_id: pid, team_id: pl ? teamOfPlayer(pid) : null, shots: null, toi: null }; state.pstats.push(r); }
-    return r || null;
-  }
-  function bumpPlayerShots(pid, teamId, d) {
-    var r = pstat(pid, true);
-    r.team_id = teamId;
-    r.shots = Math.max(0, (r.shots || 0) + d);
-  }
-  function teamOfPlayer(pid) {
-    pid = Number(pid);
-    if (state.home.roster.some(function (p) { return p.id === pid; })) return state.home.id;
-    if (state.away.roster.some(function (p) { return p.id === pid; })) return state.away.id;
-    return null;
-  }
-  function onIce(eventId) {
-    return state.onIce.filter(function (o) { return o.event_id === eventId; });
-  }
-  function badges(p) {
-    if (!p) return '';
-    var h = '';
-    if (p.letter) h += ' <span class="sk-desig">' + esc(p.letter) + '</span>';
-    if (p.status === 'AP') h += ' <span class="sk-desig ap">AP</span>';
-    if (p.susp) h += ' <span class="sk-desig susp" title="' + esc(p.susp.why) + '">SUSP</span>';
-    return h;
-  }
-  function suspNote(p) {
-    if (!p || !p.susp) return '';
-    return ' <span style="color:#f87171;font-size:12px;font-weight:700">Suspended · ' + esc(p.susp.note) + '</span>';
-  }
-  // who can't play or coach in this game: suspended players and staff of both teams
-  function suspendedHtml(t) {
-    var rows = t.roster.filter(function (p) { return p.susp; }).map(function (p) { return esc((p.number ? '#' + p.number + ' ' : '') + p.first + ' ' + p.last) + ' <span style="color:#94a3b8">(' + esc(p.susp.note) + ')</span>'; })
-      .concat((t.staffSusp || []).map(function (m) { return esc(m.who) + ' <span style="color:#94a3b8">(' + esc(m.note) + ')</span>'; }));
-    if (!rows.length) return '';
-    return '<div class="sk-susp"><b>' + esc(t.abbr) + ' suspended:</b> ' + rows.join(' · ') + '</div>';
-  }
-  function apNote(p) {
-    if (!p || p.status !== 'AP') return '';
-    var lim = state.apLimit;
-    var n = p.apGames || 0;
-    var over = lim && n >= lim;
-    return ' <span style="color:' + (over ? '#f87171' : '#94a3b8') + ';font-size:12px">AP ' + n + (lim ? '/' + lim : '') + ' GP' + (over ? ' — limit reached' : '') + '</span>';
-  }
-  function lastRealGoalie(teamId) {
-    var id = null;
-    sortedEvents().forEach(function (e) { if (e.type === 'goalie' && e.team_id === teamId && e.player_id) id = e.player_id; });
-    return id;
-  }
-  function shotsFor(teamId, period) {
-    return state.shots.reduce(function (n, r) { return n + (r.team_id === teamId && (period == null || r.period === period) ? r.shots : 0); }, 0);
-  }
-  // The length a penalty got (minor, major...): by id, or on its minutes for penalties from before lengths existed.
-  function penClasses() { return (state.pen && state.pen.classes) || []; }
-  function penClass(e) {
-    var all = penClasses(), i;
-    for (i = 0; i < all.length; i++) if (e.penalty_class_id && all[i].id === e.penalty_class_id) return all[i];
-    for (i = 0; i < all.length; i++) if (all[i].minutes === e.pim && all[i].active) return all[i];
-    for (i = 0; i < all.length; i++) if (all[i].minutes === e.pim) return all[i];
-    return null;
-  }
-  // Penalties currently being served (approximate: minors end on a power-play goal against).
-  function activePenalties() {
-    var now = nowGameTime();
-    var evs = sortedEvents();
-    var out = [];
-    evs.forEach(function (e) {
-      if (e.type !== 'penalty' || !e.pim) return;
-      var start = gameTime(e.period, e.elapsed);
-      var end = start + e.pim * 60;
-      var minor = e.pim === 2 || e.pim === 4;
-      if (minor) {
-        for (var i = 0; i < evs.length; i++) {
-          var x = evs[i];
-          if (x.type !== 'goal' || x.team_id === e.team_id || x.strength !== 'PP') continue;
-          var t = gameTime(x.period, x.elapsed);
-          if (t > start && t < end) {
-            if (e.pim === 4 && t - start < 120) end = t + 120; else end = t;
-            break;
-          }
-        }
+  function eventPayload(e) {
+    var b = { type: e.type, team_id: e.team_id, period: e.period, elapsed: e.elapsed, player_id: e.player_id || null, note: e.note || null };
+    if (e.type === 'goal') {
+      assign(b, { assist1_id: e.assist1_id || null, assist2_id: e.assist2_id || null, strength: e.strength || 'EV' });
+      var oi = onIceOf(e.id);
+      if (oi.length) {
+        b.on_ice_for = oi.filter(function (x) { return x.team_id === e.team_id; }).map(function (x) { return x.player_id; });
+        b.on_ice_against = oi.filter(function (x) { return x.team_id !== e.team_id; }).map(function (x) { return x.player_id; });
       }
-      var cls = penClass(e);
-      if (now >= start && now < end) out.push({ e: e, left: end - now, counts: cls ? cls.pp : e.pim !== 10 && e.pim < 20 });
-    });
-    return out;
+    }
+    if (e.type === 'penalty') assign(b, { infraction: e.infraction, penalty_class_id: e.penalty_class_id, pim: e.pim, served_by_id: e.served_by_id || null });
+    return b;
   }
-  function manpower() {
-    var pens = activePenalties();
-    var h = 0, a = 0;
-    pens.forEach(function (p) { if (!p.counts) return; if (p.e.team_id === state.home.id) h++; else a++; });
-    // count at most two players in the box per team for strength purposes
-    return { home: 5 - Math.min(2, h), away: 5 - Math.min(2, a), pens: pens };
+  function deleteEvent(e) {
+    if (!e || e.pending) return;
+    var what = e.type === 'goal' ? 'goal' : e.type === 'penalty' ? 'penalty' : 'goalie change';
+    if (!window.confirm('Delete this ' + what + '?')) return;
+    var payload = eventPayload(e);
+    returnTo = null;
+    closeSheet();
+    send('/events/' + e.id + '/delete', {});
+    undoToast(cap(what) + ' deleted', function () { send('/events', payload); toast(cap(what) + ' put back', 'ok'); });
+  }
+  // dress players picked in a sheet who were not in the lineup yet
+  function dress(t, ids) {
+    var d = dressedIds(t);
+    uniq(ids).forEach(function (pid) {
+      if (d.indexOf(pid) < 0 && t.roster.some(function (p) { return p.id === pid; })) send('/lineup/add', { team_id: t.id, player_id: pid });
+    });
   }
 
-  // -------------------------------------------------------------- render
+  // ------------------------------------------------------------------ toasts
+  var toastTimer = null, lastUndo = null;
+  function toast(msg, kind, act) {
+    clearToast();
+    var t = document.createElement('div');
+    t.className = 'sk-toast' + (kind && kind !== 'err' ? ' ' + kind : '');
+    t.setAttribute('role', kind === 'err' ? 'alert' : 'status');
+    var s = document.createElement('span');
+    s.textContent = msg;
+    t.appendChild(s);
+    if (act) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = act.label;
+      b.addEventListener('click', function () { clearToast(); act.fn(); });
+      t.appendChild(b);
+      if (act.undo) lastUndo = act.fn;
+    }
+    toastsEl.appendChild(t);
+    toastTimer = setTimeout(clearToast, act ? 7000 : kind === 'err' ? 5000 : 2500);
+  }
+  function undoToast(msg, fn) { toast(msg, 'ok', { label: 'Undo', fn: fn, undo: true }); }
+  function clearToast() { clearTimeout(toastTimer); toastsEl.innerHTML = ''; lastUndo = null; }
+
+  // ------------------------------------------------------------------ rendering: the screen
+  function stage() { var s = state.game.status; return s === 'live' ? 'live' : s === 'final' ? 'final' : 'pre'; }
+  function isField(el) { var n = el && el.tagName ? el.tagName.toLowerCase() : ''; return n === 'input' || n === 'textarea' || n === 'select'; }
+  function busy(box) { var a = document.activeElement; return !!(box && a && box.contains(a) && isField(a)); }
+  // re-render without losing a keyboard user's place
+  function keepFocus(box, fn) {
+    var a = document.activeElement, sel = null;
+    if (a && a !== box && box.contains(a) && a.getAttribute) {
+      if (a.getAttribute('data-tab')) sel = '[data-tab="' + a.getAttribute('data-tab') + '"]';
+      else if (a.getAttribute('data-act')) sel = '[data-act="' + a.getAttribute('data-act') + '"]' + (a.getAttribute('data-t') ? '[data-t="' + a.getAttribute('data-t') + '"]' : '');
+    }
+    fn();
+    if (sel) { var n = box.querySelector(sel); if (n) n.focus(); }
+  }
   function render() {
     if (!state) return;
-    var g = state.game;
-    var board = boardHtml();
-    var boardEl = document.getElementById('sk-board-wrap');
-    if (!boardEl) {
-      app.innerHTML = '<div id="sk-board-wrap"></div><div class="sk-panel"><div class="tabs" role="tablist" id="sk-tabs"></div><div class="sk-panel-b" id="sk-panel"></div></div>';
-      boardEl = document.getElementById('sk-board-wrap');
-    }
-    boardEl.innerHTML = board;
-    renderTabs();
-    var panel = document.getElementById('sk-panel');
-    var ae = document.activeElement;
-    var typing = ae && panel.contains(ae) && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName);
-    if (!panel.innerHTML || (!dirty && !typing)) panel.innerHTML = panelHtml();
-    tick();
+    try {
+      updateTop();
+      if (!document.getElementById('sk-main')) app.innerHTML = '<div id="sk-main"></div><section class="sk-panel" id="sk-panel" aria-label="Game details" hidden></section>';
+      renderMain();
+      renderPanel();
+    } catch (err) { if (window.console) console.error(err); }
     updateConn();
-    document.title = (g.status === 'live' ? '🔴 ' : '') + state.away.abbr + ' ' + g.away_score + ' – ' + g.home_score + ' ' + state.home.abbr + ' · Scorekeeper';
   }
-
-  function teamCard(t, label, mp) {
-    var g = state.game;
-    var live = g.status === 'live';
-    var score = t.id === state.home.id ? g.home_score : g.away_score;
-    var cg = currentGoalie(t.id);
-    var pulled = cg && !cg.player_id;
-    var strength = t.id === state.home.id ? mp.home : mp.away;
-    var opp = t.id === state.home.id ? mp.away : mp.home;
-    var sit = '';
-    if (live && strength > opp) sit = '<span class="badge badge-live" style="background:#16a34a">Power play ' + strength + 'v' + opp + '</span>';
-    else if (live && strength < opp) sit = '<span class="badge" style="background:#d97706;color:#fff">Shorthanded ' + strength + 'v' + opp + '</span>';
-    var box = mp.pens.filter(function (p) { return p.e.team_id === t.id; }).map(function (p) {
-      return '<div class="sk-goalie" style="background:#1f1405"><span>⏱ ' + esc(p.e.player_id ? pname(p.e.player_id, true) : 'Bench') + ' <span style="color:#94a3b8">' + esc(p.e.infraction || '') + ' ' + p.e.pim + '</span></span><b data-pen="' + p.e.id + '">' + mmss(Math.ceil(p.left)) + '</b></div>';
-    }).join('');
-    var dis = live ? '' : ' disabled';
-    return '<section class="sk-team" style="--tc:' + esc(t.color) + '">' +
-      '<div class="sk-team-h"><img src="' + esc(t.logo) + '" alt=""><div class="nm"><small>' + label + '</small>' + esc(t.city) + '<br>' + esc(t.name) + '</div><div class="sc">' + score + '</div></div>' +
-      (sit ? '<div>' + sit + '</div>' : '') +
-      '<button class="sk-btn goal big" data-act="goal" data-team="' + t.id + '"' + dis + '>🚨 Goal</button>' +
-      '<div class="sk-btns"><button class="sk-btn pen" data-act="penalty" data-team="' + t.id + '"' + dis + '>Penalty</button><button class="sk-btn ghost" data-act="goalie" data-team="' + t.id + '"' + dis + '>Goalie</button></div>' +
-      '<div class="sk-shots"><button class="sk-btn red" data-act="shot" data-d="-1" data-team="' + t.id + '"' + dis + ' aria-label="Remove shot">−</button>' +
-      '<div class="v"><b>' + shotsFor(t.id) + '</b><span>Shots · ' + esc(periodLabel(g.period || 1)) + ': ' + shotsFor(t.id, g.period || 1) + '</span></div>' +
-      '<button class="sk-btn blue" data-act="shot" data-d="1" data-team="' + t.id + '"' + dis + ' aria-label="Add shot">+</button></div>' +
-      '<div class="sk-goalie"><span>🥅 ' + (cg ? (pulled ? '<b style="color:#f87171">EMPTY NET</b>' : '<b>' + esc(pname(cg.player_id)) + '</b>') : '<span style="color:#94a3b8">No goalie set</span>') + '</span>' +
-      (live ? '<button class="sk-btn sm ' + (pulled ? 'blue' : 'ghost') + '" data-act="pull" data-team="' + t.id + '">' + (pulled ? 'Goalie back' : 'Pull goalie') + '</button>' : '') + '</div>' +
-      box +
-      '</section>';
+  function renderMain() {
+    var box = document.getElementById('sk-main');
+    if (!box || !state) return;
+    if (busy(box)) { mainStale = true; return; }
+    mainStale = false;
+    var st = stage(), html = st === 'pre' ? preHtml() : st === 'live' && view === 'shots' ? shotsViewHtml() : boardHtml();
+    keepFocus(box, function () { box.innerHTML = html; });
+    penKey = st === 'live' ? boxAt(nowGT()).map(function (p) { return p.e.id; }).join(',') : '';
   }
-
-  function midCard(g, mp) {
-    var h = '<section class="sk-mid">';
-    if (g.status === 'scheduled' || g.status === 'postponed') {
-      h += '<div class="sk-status">' + (g.status === 'postponed' ? 'Postponed' : 'Pre-game') + '</div>' +
-        '<div class="sk-period">Puck drop ' + esc(g.time ? g.time : '') + '</div>' +
-        '<div class="sk-clock" style="cursor:default">' + mmss(periodLen(1)) + '</div>' +
-        '<button class="sk-btn goal big" data-act="start-game">▶ Start game</button>' +
-        '<p class="small" style="color:#94a3b8;margin:0">Starting loads both teams\' active rosters as the lineups (leaving out suspended players) and sets the usual starting goalies. Adjust them in the Lineups tab.</p>' +
-        suspendedHtml(state.away) + suspendedHtml(state.home);
-    } else if (g.status === 'final') {
-      h += '<div class="sk-status">Game over</div>' +
-        '<div class="sk-period" style="color:#4ade80">' + esc(g.final_type && g.final_type !== 'REG' ? 'Final / ' + g.final_type : 'Final') + '</div>' +
-        '<div class="sk-clock" style="cursor:default;font-size:56px">' + g.away_score + ' – ' + g.home_score + '</div>' +
-        '<p class="small" style="color:#94a3b8;margin:0">Stats, standings and the public site are updated. You can still edit events below.</p>' +
-        '<button class="sk-btn sm ghost" data-act="reopen">Reopen game</button>';
-    } else if (g.status === 'cancelled') {
-      h += '<div class="sk-status">Cancelled</div>';
-    } else {
-      var run = g.clockRunning;
-      h += '<div class="sk-status">● Live</div>' +
-        '<div class="sk-period">' + (g.intermission ? 'End of ' + esc(periodLabel(g.period)) : esc(periodLabel(g.period)) + (g.period <= 3 ? ' Period' : '')) + '</div>' +
-        '<div class="sk-clock' + (run ? ' run' : '') + '" id="sk-clock" data-act="set-clock" title="Tap to set the clock">' + mmss(Math.ceil(remainingNow())) + '</div>';
-      if (g.intermission) {
-        h += '<button class="sk-btn big blue" data-act="next-period">▶ Start ' + esc(periodLabel(g.period + 1)) + '</button>';
-      } else {
-        h += '<button class="sk-btn big ' + (run ? 'red' : 'goal') + '" data-act="clock-toggle">' + (run ? '■ Stop clock' : '▶ Start clock') + '</button>';
-      }
-      h += '<div class="sk-row"><button class="sk-btn sm ghost" data-act="prev-period">◀ Prev period</button><button class="sk-btn sm ghost" data-act="' + (g.intermission ? 'next-period' : 'end-period') + '">' + (g.intermission ? 'Next period ▶' : 'End period') + '</button></div>';
-      var sh = state.home, sa = state.away;
-      h += '<div class="small" style="color:#cbd5e1">SOG ' + esc(sa.abbr) + ' ' + shotsFor(sa.id) + ' · ' + esc(sh.abbr) + ' ' + shotsFor(sh.id) + '</div>';
-      h += '<button class="sk-btn sm red" data-act="final">End game…</button>';
-      h += '<div class="small" style="color:#64748b">Space bar = start/stop clock</div>';
+  function updateTop() {
+    var g = state.game, tv = document.getElementById('tool-view'), fs = document.getElementById('tool-fs');
+    if (tv) {
+      tv.hidden = g.status !== 'live';
+      tv.textContent = view === 'shots' ? 'Full console' : 'Shots only';
+      tv.classList.toggle('on', view === 'shots');
     }
-    return h + '</section>';
+    if (fs) { fs.hidden = !fsEnabled(); fs.textContent = fsElement() ? 'Exit full screen' : '⛶ Full screen'; }
   }
 
-  var TABS = [['log', 'Event log'], ['lineup', 'Lineups'], ['players', 'Player stats'], ['shots', 'Shots by period'], ['info', 'Game info']];
-  function renderTabs() {
-    var n = state.events.length;
-    document.getElementById('sk-tabs').innerHTML = TABS.map(function (t) {
-      return '<button role="tab" data-tab="' + t[0] + '" aria-selected="' + (tab === t[0]) + '">' + t[1] + (t[0] === 'log' ? ' (' + n + ')' : '') + '</button>';
+  // ---- before the game: a checklist
+  function preCard(t, value, note, act, label) {
+    return '<div class="sk-pre-card" style="--tc:' + color(t.color) + '"><img src="' + esc(t.logo) + '" alt=""><b class="v">' + value + '</b>' +
+      '<small>' + note + '</small><button type="button" class="sk-btn sm ghost" data-act="' + act + '" data-t="' + t.id + '">' + label + '</button></div>';
+  }
+  function clockChoice(mode, act) {
+    return '<div class="sk-choice" role="group" aria-label="Time keeping">' +
+      '<button type="button" class="sk-opt' + (mode === 'run' ? ' on' : '') + '" data-act="' + act + '" data-v="run" aria-pressed="' + (mode === 'run') + '"><b>⏱ Run the clock here</b>' +
+      '<span>Start and stop the game clock on this screen. Times fill in for you and the website shows the clock.</span></button>' +
+      '<button type="button" class="sk-opt' + (mode === 'arena' ? ' on' : '') + '" data-act="' + act + '" data-v="arena" aria-pressed="' + (mode === 'arena') + '"><b>🏟 Use the arena clock</b>' +
+      '<span>Type the time from the scoreboard for each goal and penalty. The website shows the period only.</span></button></div>';
+  }
+  function suspHtml(t) {
+    var h = '';
+    t.roster.forEach(function (p) {
+      if (p.susp) h += '<div class="sk-susp">🚫 ' + esc(pname(p.id)) + ': ' + esc(p.susp.note) + (p.susp.why ? ' (' + esc(p.susp.why) + ')' : '') + '</div>';
+    });
+    (t.staffSusp || []).forEach(function (s) { h += '<div class="sk-susp">🚫 ' + esc(s.who) + ': ' + esc(s.note) + (s.why ? ' (' + esc(s.why) + ')' : '') + '</div>'; });
+    return h;
+  }
+  function preHtml() {
+    var g = state.game;
+    var head = '<div class="sk-pre-head">' + teams().map(function (t, i) {
+      var team = '<div class="sk-pre-team" style="--tc:' + color(t.color) + '"><img src="' + esc(t.logo) + '" alt=""><div><small>' + sideName(t) + '</small>' + esc(t.city) + ' ' + esc(t.name) + '</div></div>';
+      return i === 0 ? team + '<div class="sk-pre-vs"><span>' + (g.status === 'postponed' ? 'Postponed' : 'Puck drop') + '</span><b>' + esc(clockTime(g.time)) + '</b></div>' : team;
+    }).join('') + '</div>';
+    if (g.status === 'cancelled') return '<div class="sk-pre">' + head + '<div class="sk-empty">This game was cancelled. There is nothing to score.</div></div>';
+    var luOk = true, gOk = true;
+    var luCards = teams().map(function (t) {
+      var ps = dressedIds(t).map(player).filter(Boolean), gs = ps.filter(isG).length, sk = ps.length - gs, susp = t.roster.filter(function (p) { return p.susp; }).length;
+      var note = [];
+      if (!gs) { note.push('<span class="sk-bad">No goalie dressed</span>'); luOk = false; }
+      if (sk < 6) { note.push('<span class="sk-bad">Fewer than 6 skaters</span>'); luOk = false; }
+      if (susp) note.push(esc(plural(susp, 'suspended player') + ' left out'));
+      note.push(t.lineup.length ? 'Lineup set' : 'Whole active roster');
+      return preCard(t, esc(t.abbr + ': ' + plural(sk, 'skater') + ', ' + plural(gs, 'goalie')), note.join(' · '), 'lineup', 'Edit lineup');
     }).join('');
+    var susps = teams().map(suspHtml).join('');
+    var gCards = teams().map(function (t) {
+      var sid = starterOf(t), set = first(state.events, function (e) { return e.type === 'goalie' && e.team_id === t.id; });
+      if (!sid) gOk = false;
+      var note = sid ? (set ? 'Chosen for tonight' : 'Has the most starts') : t.roster.some(isG) ? 'Pick who starts' : 'No goalie on the roster';
+      return preCard(t, sid ? esc(pname(sid)) : 'Not set', esc(note), 'starter', 'Change');
+    }).join('');
+    var step = function (n, ok, title, body) {
+      return '<li class="sk-step' + (ok === true ? ' ok' : ok === false ? ' warn' : '') + '"><span class="n" aria-hidden="true">' + (ok === true ? '✓' : n) + '</span><div><h3>' + title + '</h3>' + body + '</div></li>';
+    };
+    return '<div class="sk-pre">' + head +
+      '<ol class="sk-steps">' +
+      step(1, luOk, 'Lineups', '<div class="sk-pre-cards">' + luCards + '</div>' + susps) +
+      step(2, gOk, 'Starting goalies', '<div class="sk-pre-cards">' + gCards + '</div>') +
+      step(3, g.officials ? true : null, 'Officials <small>optional</small>', '<input class="sk-input" data-meta="officials" value="' + esc(g.officials || '') + '" placeholder="Referees and linesmen" aria-label="Officials" autocomplete="off">') +
+      step(4, true, 'Time keeping', clockChoice(preClock, 'pre-clock')) +
+      '</ol>' +
+      '<button type="button" class="sk-btn go big sk-start" data-act="start">▶ Start game</button>' +
+      '<p class="sk-hint">Tap Start game at the opening face-off. Lineups and goalies can still be changed during the game.</p></div>';
   }
 
-  function panelHtml() {
-    if (tab === 'lineup') return lineupHtml();
-    if (tab === 'shots') return shotsHtml();
-    if (tab === 'info') return infoHtml();
-    if (tab === 'players') return playersHtml();
-    return logHtml();
+  // ---- during and after the game: visitor | clock | home
+  function boardHtml() {
+    var now = nowGT(), pens = boxAt(now);
+    return '<div class="sk-board">' + teamCard(state.away, now, pens) + midHtml() + teamCard(state.home, now, pens) + '</div>';
   }
-
-  // Shots on goal and time on ice for each dressed player
-  function playersHtml() {
-    var intro = '<p class="small" style="color:#94a3b8;margin:0 0 10px">Shots count up automatically when shooters are tracked (turn it on in Game info) and when a goal is recorded. ' +
-      'Type time on ice as 18:32. Each box saves when you leave it.</p>';
-    return intro + '<div class="sk-lu">' + [state.away, state.home].map(function (t) {
-      var ids = t.lineup.length ? t.lineup : t.roster.map(function (p) { return p.id; });
-      var ps = ids.map(player).filter(Boolean).filter(function (p) { return p.pos !== 'G'; });
-      ps.sort(function (a, b) { return (parseInt(a.number, 10) || 999) - (parseInt(b.number, 10) || 999); });
-      var tot = 0;
-      var rows = ps.map(function (p) {
-        var r = pstat(p.id) || {};
-        tot += r.shots || 0;
-        return '<tr><td style="text-align:right;color:#94a3b8">' + esc(p.number) + '</td><td style="text-align:left">' + esc(p.first + ' ' + p.last) + badges(p) + '</td>' +
-          '<td><input type="number" min="0" inputmode="numeric" data-pstat="shots" data-pid="' + p.id + '" value="' + (r.shots == null ? '' : r.shots) + '" aria-label="Shots ' + esc(p.last) + '"></td>' +
-          '<td><input type="text" inputmode="numeric" data-pstat="toi" data-pid="' + p.id + '" value="' + (r.toi == null ? '' : mmss(r.toi)) + '" placeholder="0:00" aria-label="Time on ice ' + esc(p.last) + '" style="width:76px"></td></tr>';
-      }).join('');
-      return '<div><h3 style="display:flex;align-items:center;gap:8px"><img src="' + esc(t.logo) + '" alt="" width="28" height="28">' + esc(t.abbr) +
-        ' <span style="color:#94a3b8;font-size:13px;font-weight:600">' + tot + ' of ' + shotsFor(t.id) + ' team shots credited</span></h3>' +
-        '<table class="sk-shots-tbl"><tr><th>#</th><th style="text-align:left">Player</th><th>SOG</th><th>TOI</th></tr>' + rows + '</table>' +
-        '<details style="margin-top:10px"><summary style="cursor:pointer;color:#93c5fd;font-size:13px">Paste time on ice for ' + esc(t.abbr) + '</summary>' +
-        '<form class="sk-form" data-form="toi-paste" data-team="' + t.id + '" style="margin-top:8px"><textarea name="lines" rows="5" placeholder="One player per line: number then time\n9 18:32\n17 21:05"></textarea>' +
-        '<button type="submit" class="sk-btn sm blue" style="margin-top:8px">Apply</button></form></details></div>';
+  function perPeriodShots(t) {
+    var g = state.game, maxP = Math.max(1, g.period || 1), out = [];
+    state.shots.forEach(function (r) { if (r.team_id === t.id && r.shots && r.period > maxP) maxP = r.period; });
+    for (var p = 1; p <= maxP; p++) out.push(periodLabel(p) + ' ' + shotsFor(t.id, p));
+    return out.join(' · ');
+  }
+  function teamCard(t, now, pens) {
+    var g = state.game, score = t.id === state.home.id ? g.home_score : g.away_score;
+    var h = '<section class="sk-team" style="--tc:' + color(t.color) + '" aria-label="' + esc(sideName(t) + ': ' + t.city + ' ' + t.name) + '">' +
+      '<div class="sk-team-h"><img src="' + esc(t.logo) + '" alt=""><div class="nm"><small>' + sideName(t) + ' · ' + esc(t.abbr) + '</small>' + esc(t.city) + '<span>' + esc(t.name) + '</span></div>' +
+      '<div class="sc" aria-label="' + esc(t.abbr) + ' score">' + score + '</div></div>';
+    if (g.status !== 'live') {
+      var goalies = uniq(sortedEvents().filter(function (e) { return e.type === 'goalie' && e.team_id === t.id; }).map(function (e) { return e.player_id; }));
+      return h + '<div class="sk-final-line"><span>Shots</span><b>' + shotsFor(t.id) + '</b></div><div class="sk-shot-per">' + esc(perPeriodShots(t)) + '</div>' +
+        '<div class="sk-final-line"><span>' + (goalies.length > 1 ? 'Goalies' : 'Goalie') + '</span><b>' + (goalies.length ? esc(goalies.map(function (id) { return pname(id, true); }).join(', ')) : '–') + '</b></div></section>';
+    }
+    return h + sitHtml(t, now, pens) +
+      '<button type="button" class="sk-btn go" data-act="goal" data-t="' + t.id + '">🚨 Goal</button>' +
+      '<div class="sk-shot"><button type="button" class="sk-btn shot" data-act="shot" data-t="' + t.id + '" aria-label="Add a shot for ' + esc(t.abbr) + ', ' + shotsFor(t.id) + ' so far">＋ Shot <b>' + shotsFor(t.id) + '</b></button>' +
+      '<button type="button" class="sk-btn ghost minus" data-act="unshot" data-t="' + t.id + '" aria-label="Take back a shot for ' + esc(t.abbr) + '">−</button></div>' +
+      '<div class="sk-shot-per">' + esc(perPeriodShots(t)) + '</div>' +
+      '<div class="sk-btns"><button type="button" class="sk-btn pen" data-act="penalty" data-t="' + t.id + '">Penalty</button>' +
+      '<button type="button" class="sk-btn ghost" data-act="goalie" data-t="' + t.id + '">Goalie</button></div>' +
+      netHtml(t) + boxHtml(t, now, pens) + '</section>';
+  }
+  function sitHtml(t, now, pens) {
+    if (currentGoalie(t.id) === null) return '<div class="sk-sit en">Net empty · extra attacker</div>';
+    var a = manpowerAt(t.id, now, pens), b = manpowerAt(other(t.id).id, now, pens), until = '';
+    if (!runMode() && a !== b) {
+      // on the arena clock the board can't count down: say when the power play ends
+      var end = Infinity;
+      pens.forEach(function (p) { if (p.counts && p.end < end) end = p.end; });
+      if (end < Infinity) { var w = fromGameTime(end); until = ' · until ' + evTime(w.period, w.elapsed); }
+    }
+    if (a > b) return '<div class="sk-sit pp">Power play · ' + a + ' on ' + b + until + '</div>';
+    if (a < b) return '<div class="sk-sit sh">Shorthanded · ' + a + ' on ' + b + until + '</div>';
+    if (a < 5) return '<div class="sk-sit">' + a + ' on ' + b + '</div>';
+    return '';
+  }
+  function netHtml(t) {
+    var gid = currentGoalie(t.id);
+    if (gid === undefined) return '<div class="sk-net"><span>No goalie recorded</span><button type="button" class="sk-btn xs blue" data-act="goalie" data-t="' + t.id + '">Set goalie</button></div>';
+    if (gid === null) return '<div class="sk-net"><span class="empty">🥅 Net empty</span><button type="button" class="sk-btn xs go" data-act="back-in" data-t="' + t.id + '">Goalie back in</button></div>';
+    return '<div class="sk-net"><span>In net: <b>' + esc(pname(gid, true)) + '</b></span><button type="button" class="sk-btn xs red" data-act="pull" data-t="' + t.id + '">Pull goalie</button></div>';
+  }
+  function boxHtml(t, now, pens) {
+    var mine = pens.filter(function (p) { return p.team === t.id; });
+    if (!mine.length) return '';
+    return '<div class="sk-box"><div class="sk-box-h">Penalty box</div>' + mine.map(function (p) {
+      var e = p.e, who = e.player_id ? pname(e.player_id, true) : 'Bench';
+      if (e.served_by_id) who += ' (served by ' + pname(e.served_by_id, true) + ')';
+      var out = fromGameTime(p.end), outTxt = (out.period !== state.game.period ? periodLabel(out.period) + ' ' : '') + evTime(out.period, out.elapsed);
+      var cd = runMode() ? '<span class="cd" data-pen="' + esc(e.id) + '">' + mmss(Math.ceil(p.end - now)) + '</span>' : '';
+      return '<div class="sk-pen' + (p.counts ? '' : ' nopp') + '"><span class="who">' + esc(who) + '</span>' + cd +
+        '<span class="what">' + esc((e.infraction || 'Penalty') + ' · ' + (Number(e.pim) || 0) + ' min · out at ' + outTxt) + (p.off ? ' · offsetting' : p.counts ? '' : ' · no power play') + '</span></div>';
     }).join('') + '</div>';
   }
-
-  function logHtml() {
-    var evs = sortedEvents().reverse();
-    if (!evs.length) return '<div class="sk-empty">No events yet. Goals, penalties and goalie changes appear here — newest first.</div>';
-    var score = { h: state.game.home_score, a: state.game.away_score };
-    return '<div class="small" style="color:#64748b;margin-bottom:6px">Times shown as ' + (timeMode === 'remaining' ? 'clock time remaining' : 'time elapsed') + ' in the period.</div><ul class="sk-log">' + evs.map(function (e) {
-      var t = teamById(e.team_id) || {};
-      var txt;
-      if (e.type === 'goal') {
-        var as = [e.assist1_id, e.assist2_id].filter(Boolean).map(function (id) { return pname(id, true); });
-        txt = '<b>' + esc(e.player_id ? pname(e.player_id) : 'Unknown scorer') + '</b> <span style="color:#94a3b8">' + (as.length ? '(' + esc(as.join(', ')) + ')' : 'unassisted') + '</span>' + (e.strength && e.strength !== 'EV' ? ' <span class="badge" style="background:#334155;color:#fff">' + esc(e.strength) + '</span>' : '');
-        var oi = typeof e.id === 'number' ? onIce(e.id) : [];
-        if (oi.length) {
-          var nums = function (tid) { return oi.filter(function (o) { return o.team_id === tid; }).map(function (o) { var p = player(o.player_id); return p && p.number ? '#' + p.number : '?'; }).join(' '); };
-          txt += '<div style="color:#64748b;font-size:12px;margin-top:2px">On ice: ' + esc(t.abbr) + ' ' + esc(nums(e.team_id)) + ' · ' + esc(other(e.team_id).abbr) + ' ' + esc(nums(other(e.team_id).id)) + '</div>';
-        } else if (typeof e.id === 'number') {
-          txt += '<div style="color:#475569;font-size:12px;margin-top:2px">No on-ice players (+/-) recorded</div>';
-        }
-      } else if (e.type === 'penalty') {
-        var pc = penClass(e);
-        txt = esc(e.player_id ? pname(e.player_id) : 'Bench') + ' — ' + esc(e.infraction || 'Penalty') + ' <span style="color:#94a3b8">' + (pc ? esc(pc.name) + ' · ' : '') + e.pim + ' min</span>';
-      } else {
-        txt = e.player_id ? 'In net: <b>' + esc(pname(e.player_id)) + '</b>' : '<b style="color:#f87171">Goalie pulled</b> (empty net)';
-      }
-      return '<li' + (e.pending ? ' style="opacity:.6"' : '') + '><span class="tm">' + esc(periodLabel(e.period)) + ' ' + fmtEventTime(e.period, e.elapsed) + '</span>' +
-        '<span class="tag ' + e.type + '">' + (e.type === 'goalie' ? 'Goalie' : e.type) + '</span>' +
-        '<span><span class="ab" style="--tc:' + esc(t.color || '#334155') + '">' + esc(t.abbr || '') + '</span> ' + txt + (e.pending ? ' <span style="color:#fbbf24">· sending…</span>' : '') + '</span>' +
-        '<span class="acts">' + (e.pending ? '' : '<button data-act="edit" data-id="' + e.id + '">Edit</button><button data-act="del" data-id="' + e.id + '" aria-label="Delete">✕</button>') + '</span></li>';
-    }).join('') + '</ul>';
+  function lastEventInPeriod(p) {
+    var last = null;
+    sortedEvents().forEach(function (e) { if (e.period === p) last = e; });
+    return last;
+  }
+  function midHtml() {
+    var g = state.game, p = g.period || 1, a = '', b = '';
+    if (g.status === 'final') return '<section class="sk-mid" aria-label="Result">' + finalMid() + '</section>';
+    a += '<div class="sk-status"><span class="dot"></span>' + (g.intermission ? 'Intermission' : 'Live') + '</div>' +
+      '<div class="sk-period">' + esc(g.intermission ? 'End of the ' + periodName(p) : cap(periodName(p))) + '</div>';
+    if (runMode()) {
+      a += '<button type="button" class="sk-clock' + (g.clockRunning ? ' run' : '') + '" id="sk-clock" data-act="set-clock" aria-label="Game clock. Tap to set it">' + mmss(Math.ceil(remainingNow())) + '</button>';
+      if (!g.intermission) a += '<div class="sk-clock-hint">Tap the clock to correct it</div>';
+    } else {
+      var last = lastEventInPeriod(p);
+      a += '<div class="sk-arena">🏟 Timed on the arena clock<small>' + (last ? 'Last event at ' + esc(evTime(last.period, last.elapsed)) : 'Type each time from the scoreboard') + '</small></div>';
+    }
+    if (!g.intermission) {
+      if (runMode()) b += '<button type="button" class="sk-btn big ' + (g.clockRunning ? 'stop' : 'go') + '" data-act="clock">' + (g.clockRunning ? '■ Stop clock' : '▶ Start clock') + '</button>';
+      b += '<div class="sk-row"><button type="button" class="sk-btn sm ghost" data-act="end-period">End period</button><button type="button" class="sk-btn sm ghost" data-act="end-game">End game…</button></div>';
+    } else if (p >= 3 && g.home_score !== g.away_score) {
+      b += '<button type="button" class="sk-btn big go" data-act="end-game">🏁 End game</button>' +
+        '<button type="button" class="sk-btn sm ghost" data-act="next-period">' + esc(startLabel(p + 1)) + ' instead</button>';
+    } else {
+      b += '<button type="button" class="sk-btn big go" data-act="next-period">▶ ' + esc(startLabel(p + 1)) + '</button>';
+      if (p >= 3) b += '<button type="button" class="sk-btn sm ghost" data-act="end-game">End game…</button>';
+    }
+    if (g.intermission) b += '<button type="button" class="sk-more" data-act="resume">Ended the ' + esc(periodName(p)) + ' too soon? <span>Go back into it</span></button>';
+    var missing = goalsWithoutScorer();
+    if (missing.length) b += '<button type="button" class="sk-alert" data-act="fix-scorers">' + esc(plural(missing.length, 'goal needs', 'goals need')) + ' a scorer. Tap to add.</button>';
+    if (runMode() && !g.intermission) b += '<p class="sk-hint kb">Space bar starts and stops the clock</p>';
+    return '<section class="sk-mid" aria-label="Game clock"><div class="sk-mid-a">' + a + '</div><div class="sk-mid-b">' + b + '</div></section>';
+  }
+  function starsLine(sep) {
+    var g = state.game;
+    return [g.star1_id, g.star2_id, g.star3_id].map(function (id, i) {
+      if (!id) return '';
+      var t = teamOf(id);
+      return '<div><span>' + ['1st', '2nd', '3rd'][i] + ' star</span>' + esc(pname(id, true) + (t ? ' · ' + t.abbr : '')) + '</div>';
+    }).join(sep || '');
+  }
+  function finalMid() {
+    var g = state.game, stars = starsLine();
+    return '<div class="sk-mid-a"><div class="sk-status">Final' + (g.final_type && g.final_type !== 'REG' ? ' / ' + esc(g.final_type) : '') + '</div>' +
+      '<div class="sk-finalscore">' + g.away_score + ' – ' + g.home_score + '</div>' +
+      '<p class="sk-hint">' + esc(state.away.abbr) + ' at ' + esc(state.home.abbr) + '</p>' + (stars ? '<div class="sk-stars">' + stars + '</div>' : '') + '</div>' +
+      '<div class="sk-mid-b"><button type="button" class="sk-btn sm blue" data-act="stars">⭐ ' + (stars ? 'Change the three stars' : 'Pick the three stars') + '</button>' +
+      '<a class="sk-btn sm ghost" href="/games/' + GAME + '" target="_blank" rel="noopener">Game page ↗</a>' +
+      '<button type="button" class="sk-btn sm ghost" data-act="reopen">Reopen game</button>' +
+      '<p class="sk-hint">To fix something, tap it in the game log below.</p></div>';
   }
 
-  function lineupHtml() {
-    return '<div class="sk-lu">' + [state.away, state.home].map(function (t) {
-      var inLu = {};
-      t.lineup.forEach(function (id) { inLu[id] = true; });
-      var goalies = t.roster.filter(function (p) { return p.pos === 'G'; });
-      var start = sortedEvents().filter(function (e) { return e.type === 'goalie' && e.team_id === t.id; })[0];
-      return '<form class="sk-form" data-form="lineup" data-team="' + t.id + '">' +
-        '<h3 style="display:flex;align-items:center;gap:8px"><img src="' + esc(t.logo) + '" alt="" width="28" height="28">' + esc(t.city + ' ' + t.name) + ' <span style="color:#94a3b8;font-size:13px;font-weight:600">' + t.lineup.length + ' dressed</span></h3>' +
-        suspendedHtml(t) +
-        '<label style="margin-bottom:10px">Starting goalie<select name="starter" data-starter="' + t.id + '"><option value="">— none —</option>' +
-        goalies.map(function (p) { return '<option value="' + p.id + '"' + (start && start.player_id === p.id ? ' selected' : '') + '>' + esc(pname(p.id)) + '</option>'; }).join('') + '</select></label>' +
-        t.roster.map(function (p) {
-          return '<label class="lu-p' + (p.susp ? ' is-susp' : '') + '"><input type="checkbox" name="p" value="' + p.id + '"' + (inLu[p.id] ? ' checked' : '') + '><span class="n">' + esc(p.number) + '</span> ' + esc(p.first + ' ' + p.last) + badges(p) + ' <span style="color:#64748b">' + esc(p.pos) + (['active', 'AP'].indexOf(p.status) < 0 ? ' · ' + esc(p.status) : '') + '</span>' + apNote(p) + suspNote(p) + '</label>';
-        }).join('') +
-        '<div style="display:flex;gap:8px;margin-top:10px"><button type="button" class="sk-btn sm ghost" data-act="lu-all">Select active</button><button type="submit" class="sk-btn sm blue">Save lineup</button></div>' +
-        '</form>';
+  // ---- shots only: two big buttons for a second scorekeeper
+  function shotsViewHtml() {
+    var g = state.game;
+    var top = '<div class="sk-sv-top"><span class="sc">' + esc(state.away.abbr) + ' ' + g.away_score + ' – ' + g.home_score + ' ' + esc(state.home.abbr) + '</span>' +
+      '<span class="pd">' + esc(g.intermission ? 'End of ' + periodLabel(g.period) : periodLabel(g.period)) + (runMode() && !g.intermission ? '<b id="sk-clock">' + mmss(Math.ceil(remainingNow())) + '</b>' : '') + '</span>' +
+      '<button type="button" class="sk-btn sm ghost" data-act="toggle-view">Full console</button></div>';
+    var cols = teams().map(function (t) {
+      return '<div class="sk-sv-team"><button type="button" class="sk-sv-btn" style="--tc:' + color(t.color) + '" data-act="shot" data-t="' + t.id + '" aria-label="Add a shot for ' + esc(t.abbr) + '">' +
+        '<img src="' + esc(t.logo) + '" alt=""><span class="nm">' + esc(t.abbr) + '</span><b>' + shotsFor(t.id) + '</b>' +
+        '<span class="per">' + esc(periodLabel(g.period || 1)) + ' period: ' + shotsFor(t.id, g.period || 1) + '</span><em>＋ Shot</em></button>' +
+        '<button type="button" class="sk-sv-minus" data-act="unshot" data-t="' + t.id + '">− Take one back</button></div>';
+    }).join('');
+    return '<div class="sk-sv">' + top + '<div class="sk-sv-teams">' + cols + '</div><p class="sk-hint kb">Keys: V adds a visitor shot, H a home shot.</p></div>';
+  }
+
+  // ------------------------------------------------------------------ rendering: the lower panel
+  var TABS = [['log', 'Game log'], ['lineup', 'Lineups'], ['shots', 'Shots'], ['players', 'Player stats'], ['info', 'Game info']];
+  function renderPanel() {
+    var p = document.getElementById('sk-panel');
+    if (!p || !state) return;
+    var show = stage() === 'final' || (stage() === 'live' && view !== 'shots');
+    p.hidden = !show;
+    if (!show) return;
+    if (busy(p)) { panelStale = true; return; }
+    panelStale = false;
+    if (!first(TABS, function (x) { return x[0] === tab; })) tab = 'log';
+    var n = state.events.length;
+    var tabs = '<div class="tabs" role="tablist">' + TABS.map(function (x) {
+      return '<button type="button" role="tab" id="tab-' + x[0] + '" aria-selected="' + (tab === x[0]) + '" aria-controls="sk-panel-b" data-tab="' + x[0] + '">' + x[1] + (x[0] === 'log' && n ? ' <small>' + n + '</small>' : '') + '</button>';
+    }).join('') + '</div>';
+    var body = tab === 'lineup' ? lineupTab() : tab === 'shots' ? shotsTab() : tab === 'players' ? playersTab() : tab === 'info' ? infoTab() : logTab();
+    var open = {};
+    Array.prototype.forEach.call(p.querySelectorAll('details[data-k]'), function (d) { if (d.open) open[d.getAttribute('data-k')] = true; });
+    keepFocus(p, function () { p.innerHTML = tabs + '<div class="sk-panel-b" id="sk-panel-b" role="tabpanel" aria-labelledby="tab-' + tab + '">' + body + '</div>'; });
+    Array.prototype.forEach.call(p.querySelectorAll('details[data-k]'), function (d) { if (open[d.getAttribute('data-k')]) d.open = true; });
+  }
+  function nums(list, tid) {
+    return list.filter(function (o) { return o.team_id === tid; }).map(function (o) { var p = player(o.player_id); return p && p.number ? '#' + p.number : '?'; }).join(' ');
+  }
+  function logRow(e, sc) {
+    var t = teamById(e.team_id) || { abbr: '?', color: '' }, tx;
+    if (e.type === 'goal') {
+      var as = [e.assist1_id, e.assist2_id].filter(Boolean).map(function (id) { return pname(id, true); });
+      tx = e.player_id ? '<b>' + esc(pname(e.player_id)) + '</b>' : '<span class="warn">Scorer to come</span>';
+      tx += ' <span class="m">' + (as.length ? '(' + esc(as.join(', ')) + ')' : e.player_id ? 'unassisted' : '') + '</span>';
+      if (e.strength && e.strength !== 'EV') tx += '<span class="str">' + esc(e.strength) + '</span>';
+      var oi = onIceOf(e.id);
+      if (oi.length) tx += '<small>On ice: ' + esc(t.abbr + ' ' + nums(oi, e.team_id) + ' · ' + other(e.team_id).abbr + ' ' + nums(oi, other(e.team_id).id)) + '</small>';
+    } else if (e.type === 'penalty') {
+      var c = penClass(e);
+      tx = '<b>' + esc(e.player_id ? pname(e.player_id) : 'Bench') + '</b> ' + esc(e.infraction || 'Penalty') +
+        ' <span class="m">' + esc((c ? c.name + ' · ' : '') + (Number(e.pim) || 0) + ' min') + '</span>';
+      if (e.served_by_id) tx += '<small>Served by ' + esc(pname(e.served_by_id)) + '</small>';
+    } else {
+      tx = e.player_id ? 'In net: <b>' + esc(pname(e.player_id)) + '</b>' : '<span class="warn">Goalie pulled</span> <span class="m">empty net</span>';
+    }
+    if (e.pending) tx += ' <span class="sending">· sending…</span>';
+    return '<button type="button" class="sk-ev ' + e.type + '" data-act="edit" data-id="' + esc(e.id) + '" style="--tc:' + color(t.color) + '"' + (e.pending ? ' disabled' : '') + '>' +
+      '<span class="tm">' + esc(evTime(e.period, e.elapsed)) + '</span><span class="tag">' + (e.type === 'goal' ? 'Goal' : e.type === 'penalty' ? 'Penalty' : 'Goalie') + '</span>' +
+      '<span class="ab">' + esc(t.abbr) + '</span><span class="tx" data-team="' + esc(t.abbr) + '">' + tx + '</span><span class="sc">' + (sc || '') + '</span></button>';
+  }
+  function logTab() {
+    var evs = sortedEvents();
+    if (!evs.length) return '<div class="sk-empty">Nothing yet. Goals, penalties and goalie changes show up here, newest first. Tap one to change or delete it.</div>';
+    var a = 0, h = 0, scoreAt = {};
+    evs.forEach(function (e) { if (e.type === 'goal') { if (e.team_id === state.home.id) h++; else a++; scoreAt[e.id] = a + '–' + h; } });
+    var out = '<p class="sk-hint">Newest first. Times are ' + timeWords() + '; scores are visitor–home. Tap a line to change or delete it.</p><div class="sk-log">', lastP = null;
+    evs.reverse().forEach(function (e) {
+      if (e.period !== lastP) { lastP = e.period; out += '<div class="sk-log-p">' + esc(cap(periodName(e.period))) + '</div>'; }
+      out += logRow(e, scoreAt[e.id]);
+    });
+    return out + '</div>';
+  }
+  function lineupTab() {
+    return '<div class="sk-lu">' + teams().map(function (t) {
+      var ps = dressedIds(t).map(player).filter(Boolean).sort(byNumber), start = starterOf(t);
+      return '<div><div class="sk-lu-h"><img src="' + esc(t.logo) + '" alt=""><b>' + esc(t.abbr) + '</b><span>' + plural(ps.length, 'player') + ' dressed</span>' +
+        '<button type="button" class="sk-btn xs ghost" data-act="lineup" data-t="' + t.id + '">Edit lineup</button></div>' + suspHtml(t) +
+        '<div class="sk-net"><span>Starting goalie: <b>' + (start ? esc(pname(start)) : 'not set') + '</b></span><button type="button" class="sk-btn xs ghost" data-act="starter" data-t="' + t.id + '">Change</button></div>' +
+        '<div class="sk-lu-list">' + ps.filter(isG).concat(ps.filter(function (p) { return !isG(p); })).map(function (p) {
+          return '<span' + (isG(p) ? ' class="g"' : '') + '><b>' + esc(p.number) + '</b>' + esc(p.last) + desig(p) + '</span>';
+        }).join('') + '</div></div>';
     }).join('') + '</div>';
   }
-
-  function shotsHtml() {
-    var maxP = Math.max(3, state.game.period || 1);
+  function shotsTab() {
+    var maxP = Math.max(3, state.game.period || 1), p;
     state.shots.forEach(function (r) { if (r.period > maxP) maxP = r.period; });
-    var head = '<tr><th></th>';
-    for (var p = 1; p <= maxP; p++) head += '<th>' + periodLabel(p) + '</th>';
+    var head = '<tr><th class="l">Team</th>';
+    for (p = 1; p <= maxP; p++) head += '<th>' + periodLabel(p) + '</th>';
     head += '<th>Total</th></tr>';
-    var rows = [state.away, state.home].map(function (t) {
-      var r = '<tr><th style="text-align:left"><span class="ab" style="display:inline-block;padding:2px 8px;border-radius:6px;color:#fff;background:' + esc(t.color) + '">' + esc(t.abbr) + '</span></th>';
-      for (var p = 1; p <= maxP; p++) r += '<td><input type="number" min="0" inputmode="numeric" data-shots="' + t.id + ':' + p + '" value="' + shotsFor(t.id, p) + '" aria-label="' + esc(t.abbr) + ' shots ' + periodLabel(p) + '"></td>';
+    var rows = teams().map(function (t) {
+      var r = '<tr><td class="l"><b>' + esc(t.abbr) + '</b></td>';
+      for (p = 1; p <= maxP; p++) r += '<td><input type="number" min="0" max="200" inputmode="numeric" data-shots="' + t.id + ':' + p + '" value="' + shotsFor(t.id, p) + '" aria-label="' + esc(t.abbr) + ' shots, ' + periodName(p) + '"></td>';
       return r + '<td><b>' + shotsFor(t.id) + '</b></td></tr>';
     }).join('');
-    return '<table class="sk-shots-tbl">' + head + rows + '</table><p class="small" style="color:#64748b">Changes save as soon as you leave a box. The +/− buttons add to the current period.</p>';
+    return '<table class="sk-tbl">' + head + rows + '</table><p class="sk-hint">Each box saves when you leave it. The ＋ Shot buttons add to the current period.</p>';
+  }
+  function playersTab() {
+    return '<p class="sk-hint">Shots on goal count up for a goal saved with "Count it as a shot", and on every shot when this device asks for the shooter (Game info). Type time on ice as 18:32. Each box saves when you leave it.</p>' +
+      '<div class="sk-lu">' + teams().map(function (t) {
+        var ps = dressedIds(t).map(player).filter(Boolean).filter(function (p) { return !isG(p); }).sort(byNumber), credited = 0;
+        var rows = ps.map(function (p) {
+          var r = pstat(p.id) || {};
+          credited += r.shots || 0;
+          return '<tr><td>' + esc(p.number) + '</td><td class="l">' + esc(p.first + ' ' + p.last) + desig(p) + '</td>' +
+            '<td><input type="number" min="0" max="60" inputmode="numeric" data-pstat="shots" data-pid="' + p.id + '" value="' + (r.shots == null ? '' : r.shots) + '" aria-label="Shots on goal, ' + esc(p.first + ' ' + p.last) + '"></td>' +
+            '<td><input type="text" inputmode="numeric" data-pstat="toi" data-pid="' + p.id + '" value="' + (r.toi == null ? '' : mmss(r.toi)) + '" placeholder="0:00" aria-label="Time on ice, ' + esc(p.first + ' ' + p.last) + '"></td></tr>';
+        }).join('');
+        return '<div><div class="sk-lu-h"><img src="' + esc(t.logo) + '" alt=""><b>' + esc(t.abbr) + '</b><span>' + credited + ' of ' + shotsFor(t.id) + ' shots credited</span></div>' +
+          '<table class="sk-tbl"><tr><th>#</th><th class="l">Player</th><th>SOG</th><th>TOI</th></tr>' + rows + '</table>' +
+          '<details class="sk-toi" data-k="toi' + t.id + '"><summary>Paste time on ice for ' + esc(t.abbr) + '</summary>' +
+          '<textarea class="sk-input" rows="5" data-toi="' + t.id + '" placeholder="One player per line: number, then time&#10;9 18:32&#10;17 21:05" aria-label="Time on ice for ' + esc(t.abbr) + '"></textarea>' +
+          '<button type="button" class="sk-btn sm blue" data-act="toi-apply" data-t="' + t.id + '">Apply</button></details></div>';
+      }).join('') + '</div>';
+  }
+  function checkBtn(act, k, on, label) {
+    return '<button type="button" class="sk-check' + (on ? ' on' : '') + '" data-act="' + act + '" data-k="' + k + '" role="switch" aria-checked="' + on + '"><span class="box"></span>' + label + '</button>';
+  }
+  function infoTab() {
+    var g = state.game, stars = starsLine(' ');
+    return '<div class="sk-form">' +
+      '<div class="sk-grid2"><label>Officials<input data-meta="officials" value="' + esc(g.officials || '') + '" placeholder="Referees and linesmen" autocomplete="off"></label>' +
+      '<label>Attendance<input type="number" min="0" inputmode="numeric" data-meta="attendance" value="' + esc(g.attendance == null ? '' : g.attendance) + '"></label></div>' +
+      '<label>Game notes, shown on the game page<textarea rows="3" data-meta="notes">' + esc(g.notes || '') + '</textarea></label></div>' +
+      '<div class="sk-set">' +
+      '<div><h3>Three stars</h3>' + (stars ? '<div class="sk-stars">' + stars + '</div>' : '<p>Not picked yet.</p>') +
+      '<button type="button" class="sk-btn sm blue" data-act="stars" style="margin-top:8px">⭐ Pick the three stars</button></div>' +
+      '<div><h3>Time keeping</h3>' + clockChoice(g.clockMode, 'clockmode') + '</div>' +
+      '<div><h3>On this device</h3><div class="sk-lbl">Show times as</div><div class="sk-chips" role="group" aria-label="Show times as">' +
+      [['remaining', 'Time left on the clock'], ['elapsed', 'Time elapsed']].map(function (x) {
+        return '<button type="button" class="sk-chip' + (timeMode === x[0] ? ' on' : '') + '" data-act="timemode" data-v="' + x[0] + '" aria-pressed="' + (timeMode === x[0]) + '">' + x[1] + '</button>';
+      }).join('') + '</div>' +
+      checkBtn('pref', 'autostop', autoStop, 'Stop the clock when I open Goal or Penalty') +
+      checkBtn('pref', 'shooters', trackShooters, 'Ask for the shooter\'s number on every shot') +
+      checkBtn('toggle-view', 'view', view === 'shots', 'Shots-only screen: two big buttons for a second scorekeeper') + '</div>' +
+      (g.status === 'live' && (g.period || 1) > 1 ? '<div><h3>Started a period by mistake?</h3><p>Go back to the ' + periodName(g.period - 1) + '. The clock is reset to the start of it; tap the clock to set the time.</p>' +
+        '<button type="button" class="sk-btn sm ghost" data-act="prev-period">Back to the ' + periodName(g.period - 1) + '</button></div>' : '') +
+      '<div><h3>Keyboard</h3>' + keysList() + '</div></div>';
+  }
+  function keysList() {
+    return '<div class="sk-keys-list">' +
+      '<span><kbd>Space</kbd></span><span>Start or stop the clock</span>' +
+      '<span><kbd>V</kbd> <kbd>H</kbd></span><span>Shot for the visitors / the home team</span>' +
+      '<span><kbd>Shift</kbd>+<kbd>V</kbd> <kbd>Shift</kbd>+<kbd>H</kbd></span><span>Goal for the visitors / the home team</span>' +
+      '<span><kbd>0</kbd>–<kbd>9</kbd></span><span>In a goal or penalty: type the jersey number (or the time when it is selected)</span>' +
+      '<span><kbd>Enter</kbd> <kbd>Esc</kbd></span><span>Save / close</span>' +
+      '<span><kbd>Ctrl</kbd>+<kbd>Z</kbd></span><span>Undo the last goal, penalty or goalie change</span>' +
+      '<span><kbd>?</kbd></span><span>Help</span></div>';
   }
 
-  function infoHtml() {
+  // ------------------------------------------------------------------ sheets
+  function openSheet(sh) {
+    if (returnTo && returnTo !== sh) { sh.back = returnTo; }
+    returnTo = null;
+    cur = sh;
+    sh.err = sh.err || '';
+    renderSheet(true);
+    sheetEl.insertBefore(toastsEl, sheetF);   // toasts show inside the sheet, above its buttons
+    if (!sheetEl.open) { try { sheetEl.showModal(); } catch (e) { sheetEl.setAttribute('open', ''); } }
+    sheetB.setAttribute('tabindex', '-1');
+    try { sheetB.focus({ preventScroll: true }); } catch (e) { sheetB.focus(); }
+  }
+  function closeSheet() {
+    var sh = cur;
+    cur = null;
+    if (sh && sh.typedTimer) clearTimeout(sh.typedTimer);
+    if (sh && sh.back && sheetEl.open) { cur = sh.back; cur.err = ''; renderSheet(true); return; }
+    if (sheetEl.open) { try { sheetEl.close(); } catch (e) { sheetEl.removeAttribute('open'); } }
+    document.body.appendChild(toastsEl);
+    if (mainStale) renderMain();
+  }
+  function renderSheet(fresh) {
+    var sh = cur;
+    if (!sh) return;
+    var t = sh.tid ? teamById(sh.tid) : null;
+    sheetEl.style.setProperty('--tc', t ? color(t.color) : '#334155');
+    sheetH.innerHTML = (t ? '<img src="' + esc(t.logo) + '" alt="">' : '') + '<h2 id="sheet-title">' + esc(sh.title()) + '</h2>' +
+      (sh.note ? '<span class="note">' + esc(sh.note) + '</span>' : '') + '<button type="button" class="sk-x" data-s="close" aria-label="Close">✕</button>';
+    var top = fresh ? 0 : sheetB.scrollTop;
+    sheetB.innerHTML = sh.body();
+    sheetB.scrollTop = top;
+    sheetF.innerHTML = (sh.err ? '<div class="sk-err" role="alert">' + esc(sh.err) + '</div>' : '') + (sh.foot ? sh.foot() : '');
+    if (sh.focus) { var f = sheetB.querySelector(sh.focus); sh.focus = null; if (f) f.focus(); }
+  }
+  function footBtns(sh, saveLabel, extra) {
+    return (sh.ev ? '<button type="button" class="sk-btn sm ghost danger" data-s="del">Delete</button>' : '') + '<span class="sp"></span>' +
+      '<button type="button" class="sk-btn sm ghost" data-s="cancel">Cancel</button>' + (extra || '') +
+      '<button type="button" class="sk-btn sm go" data-s="save">' + saveLabel + '</button>';
+  }
+  function slotHtml(sh, k, label, v, none) {
+    var txt = v === null || v === undefined ? 'Choose' : v === 0 ? none : pname(v, true);
+    return '<button type="button" class="sk-slot' + (sh.active === k ? ' on' : '') + (v ? ' set' : v === 0 ? ' none' : '') + '" data-s="slot" data-k="' + k + '" aria-pressed="' + (sh.active === k) + '">' +
+      '<small>' + esc(label) + '</small><b>' + esc(txt) + '</b></button>';
+  }
+  function typedHtml(sh) { return sh.typed ? ' <span class="sk-typed">#' + esc(sh.typed) + '…</span>' : ''; }
+
+  // ---- jersey numbers
+  function gridPlayers(t, o) {
+    o = o || {};
+    var dressed = dressedIds(t);
+    return t.roster.filter(function (p) {
+      if (o.filter && !o.filter(p)) return false;
+      return o.showAll || dressed.indexOf(p.id) >= 0 || (o.keep && o.keep.indexOf(p.id) >= 0);
+    }).sort(function (a, b) {
+      var ga = isG(a) ? 1 : 0, gb = isG(b) ? 1 : 0;
+      return (o.goalies === 'first' ? gb - ga : ga - gb) || byNumber(a, b);
+    });
+  }
+  function gridHtml(t, o) {
+    o = o || {};
+    var ps = gridPlayers(t, o), dressed = dressedIds(t);
+    var hidden = o.showAll || o.noAll ? 0 : gridPlayers(t, assign({}, o, { showAll: true })).length - ps.length;
+    var h = ps.length ? '<div class="sk-grid" role="group" aria-label="' + esc(o.label || 'Players') + '">' + ps.map(function (p) {
+      var mark = o.marks ? o.marks[p.id] : '', out = dressed.indexOf(p.id) < 0;
+      return '<button type="button" class="sk-pl' + (isG(p) ? ' g' : '') + (p.susp ? ' susp' : '') + (mark ? ' on' : '') + (out ? ' out' : '') + '" data-s="pick" data-p="' + p.id + '"' +
+        ' aria-pressed="' + !!mark + '" aria-label="' + esc(pname(p.id) + (isG(p) ? ', goalie' : '') + (out ? ', not dressed' : '') + (p.susp ? ', suspended' : '')) + '">' +
+        '<b>' + esc(p.number || '–') + '</b><span>' + esc(p.last) + '</span>' + (mark ? '<i>' + esc(mark) + '</i>' : '') + '</button>';
+    }).join('') + '</div>' : '<p class="sk-hint">' + esc(o.empty || 'Nobody to pick here.') + '</p>';
+    if (hidden > 0) h += '<button type="button" class="sk-more" data-s="all">Not in the list? Show the rest of the roster <span>(' + hidden + ' more)</span></button>';
+    return h;
+  }
+  // typing a jersey number on a keyboard: pick as soon as it can only be one player
+  function typeDigit(sh, d) {
+    var list = sh.candidates ? sh.candidates() : null;
+    if (!list) return;
+    clearTimeout(sh.typedTimer);
+    var typed = (sh.typed || '') + d;
+    var exact = list.filter(function (p) { return String(p.number) === typed; });
+    var longer = list.filter(function (p) { return String(p.number).indexOf(typed) === 0 && String(p.number) !== typed; });
+    if (!exact.length && !longer.length) { sh.typed = ''; throw new Error('No #' + typed + ' in the list'); }
+    if (exact.length === 1 && !longer.length) { sh.typed = ''; sh.pick(exact[0].id); return; }
+    sh.typed = typed;
+    sh.typedTimer = setTimeout(function () {
+      if (cur !== sh || sh.typed !== typed) return;
+      sh.typed = '';
+      try { if (exact.length) sh.pick(exact[0].id); } catch (err) { sh.err = err.message; }
+      if (cur === sh) renderSheet();
+    }, 900);
+  }
+
+  // ---- time: period + the time on the clock, typed like a microwave (1 2 3 4 = 12:34)
+  function secToDigits(sec) { sec = Math.max(0, Math.round(sec)); var m = Math.floor(sec / 60); return (m ? String(m) : '') + pad2(sec % 60); }
+  function digitsText(d) { if (!d) return '--:--'; var x = d.length < 3 ? ('000' + d).slice(-3) : d; return Number(x.slice(0, -2)) + ':' + x.slice(-2); }
+  function digitsToSec(d) { var x = ('0000' + d).slice(-4), ss = Number(x.slice(2)); return ss > 59 ? NaN : Number(x.slice(0, 2)) * 60 + ss; }
+  function timeInit(sh, ev) {
     var g = state.game;
-    var opts = function (sel) {
-      return '<option value="">— none —</option>' + [state.away, state.home].map(function (t) {
-        var ids = t.lineup.length ? t.lineup : t.roster.map(function (p) { return p.id; });
-        return '<optgroup label="' + esc(t.city + ' ' + t.name) + '">' + ids.map(function (id) {
-          return '<option value="' + id + '"' + (sel === id ? ' selected' : '') + '>' + esc(pname(id)) + '</option>';
-        }).join('') + '</optgroup>';
-      }).join('');
+    if (ev) { sh.period = ev.period; sh.digits = secToDigits(showSec(ev.period, ev.elapsed)); return; }
+    sh.period = g.period || 1;
+    sh.digits = runMode() && g.status === 'live' ? secToDigits(showSec(sh.period, elapsedNow())) : '';
+  }
+  function timeKey(sh, k) {
+    if (k === 'ok') { sh.active = sh.afterTime ? sh.afterTime() : null; return; }
+    var d = sh.fresh ? '' : (sh.digits || '');
+    sh.fresh = false;
+    if (k === 'C') d = '';
+    else if (k === 'back') d = d.slice(0, -1);
+    else if (/^\d$/.test(k)) { if (d.length >= 4) return; d = (d + k).replace(/^0+(?=\d)/, ''); }
+    sh.digits = d;
+    if (sh.onTime) sh.onTime();
+    if (d.length === 4 && sh.afterTime) sh.active = sh.afterTime();
+  }
+  function timeRead(sh) {
+    if (!sh.digits) { sh.active = 'time'; sh.fresh = true; throw new Error('Type the time from the clock.'); }
+    var sec = digitsToSec(sh.digits), len = periodLen(sh.period);
+    if (isNaN(sec)) { sh.active = 'time'; sh.fresh = true; throw new Error('The seconds can only go up to 59.'); }
+    if (sec > len) { sh.active = 'time'; sh.fresh = true; throw new Error('The ' + periodName(sh.period) + ' is only ' + mmss(len) + ' long.'); }
+    return { period: sh.period, elapsed: timeMode === 'remaining' ? len - sec : sec };
+  }
+  function keypad(ok) {
+    return '<div class="sk-keys">' + ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'C', '0', 'back'].map(function (x) {
+      return '<button type="button" data-s="key" data-v="' + x + '"' + (x === 'back' ? ' aria-label="Delete a digit">⌫' : x === 'C' ? ' aria-label="Clear">C' : '>' + x) + '</button>';
+    }).join('') + (ok ? '<button type="button" class="ok" data-s="key" data-v="ok">OK</button>' : '') + '</div>';
+  }
+  function timeHtml(sh) {
+    var g = state.game, maxP = Math.max(3, g.period || 1, sh.period || 1), chips = '', on = sh.active === 'time';
+    for (var p = 1; p <= maxP; p++) chips += '<button type="button" class="sk-chip' + (sh.period === p ? ' on' : '') + '" data-s="per" data-v="' + p + '" aria-pressed="' + (sh.period === p) + '">' + periodLabel(p) + '</button>';
+    var hint = runMode() && g.status === 'live' && !sh.ev ? 'filled in from the clock; tap to change' : 'from the arena clock';
+    return '<div class="sk-time' + (on ? ' on' : '') + '"><div class="sk-lbl">When <span>' + timeWords() + ', ' + hint + '</span></div>' +
+      '<div class="sk-time-row"><div class="sk-chips sm" role="group" aria-label="Period">' + chips + '</div>' +
+      '<button type="button" class="sk-time-v' + (sh.digits ? '' : ' need') + '" data-s="time" aria-label="Time ' + esc(digitsText(sh.digits)) + '. Tap to type it">' + (sh.digits ? esc(digitsText(sh.digits)) : 'Type the time') + '</button></div>' +
+      (on ? keypad(true) : '') + '</div>';
+  }
+
+  // ---- goal
+  function openGoal(tid, ev) {
+    var g = state.game;
+    if (!ev && g.status !== 'live') return;
+    var t = teamById(tid);
+    var sh = { kind: 'goal', tid: tid, ev: ev || null, note: ev ? '' : stopForWhistle(), showAll: false, typed: '', oiTouched: false };
+    if (ev) {
+      var oi = onIceOf(ev.id);
+      assign(sh, { slots: { g: ev.player_id || 0, a1: ev.assist1_id || 0, a2: ev.assist2_id || 0 }, active: null, strength: ev.strength || 'EV', strengthAuto: false,
+        oiFor: oi.filter(function (o) { return o.team_id === tid; }).map(function (o) { return o.player_id; }),
+        oiAgainst: oi.filter(function (o) { return o.team_id !== tid; }).map(function (o) { return o.player_id; }), oiOpen: oi.length > 0 });
+    } else {
+      assign(sh, { slots: { g: null, a1: null, a2: null }, active: runMode() ? 'g' : 'time', fresh: true, strengthAuto: true, addShot: true, oiFor: [], oiAgainst: [], oiOpen: pref('oi', '0') === '1' });
+    }
+    timeInit(sh, ev);
+    var order = ['g', 'a1', 'a2'];
+    function nextEmpty(k) {
+      var i = order.indexOf(k);
+      for (var j = 1; j <= 3; j++) { var x = order[(i + j) % 3]; if (sh.slots[x] === null) return x; }
+      return null;
+    }
+    function auto() {
+      var gt;
+      try { var tm = timeRead(assign({}, sh)); gt = gameTime(tm.period, tm.elapsed); } catch (e) { gt = nowGT(); }
+      return strengthAt(tid, gt, ev ? ev.id : null);
+    }
+    sh.afterTime = function () { return sh.slots.g === null ? 'g' : null; };
+    sh.onTime = function () { if (sh.strengthAuto) sh.strength = auto().s; };
+    sh.onTime();
+    sh.title = function () { return (ev ? 'Edit goal' : 'Goal') + ' · ' + t.abbr; };
+    sh.candidates = function () { return order.indexOf(sh.active) >= 0 ? gridPlayers(t, { showAll: sh.showAll, keep: [sh.slots.g, sh.slots.a1, sh.slots.a2] }) : null; };
+    sh.pick = function (pid) {
+      var k = order.indexOf(sh.active) >= 0 ? sh.active : (nextEmpty('a2') || 'g');
+      order.forEach(function (x) { if (x !== k && sh.slots[x] === pid) sh.slots[x] = null; });
+      sh.slots[k] = pid;
+      sh.active = nextEmpty(k);
     };
-    return '<form class="sk-form" data-form="meta">' +
-      '<div class="grid3">' +
-      '<label>⭐ First star<select name="star1_id">' + opts(g.star1_id) + '</select></label>' +
-      '<label>⭐ Second star<select name="star2_id">' + opts(g.star2_id) + '</select></label>' +
-      '<label>⭐ Third star<select name="star3_id">' + opts(g.star3_id) + '</select></label>' +
-      '</div><div class="grid2" style="margin-top:12px">' +
-      '<label>Attendance<input type="number" min="0" name="attendance" value="' + esc(g.attendance == null ? '' : g.attendance) + '"></label>' +
-      '<label>Officials<input type="text" name="officials" value="' + esc(g.officials || '') + '" placeholder="Referees / linesmen"></label>' +
-      '</div><label style="margin-top:12px">Game notes (shown on the game page)<textarea name="notes" rows="3">' + esc(g.notes || '') + '</textarea></label>' +
-      '<div style="margin-top:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><button type="submit" class="sk-btn sm blue">Save game info</button>' +
-      '<span style="color:#94a3b8;font-size:13px">Event times: </span><div class="seg">' +
-      '<label><input type="radio" name="tm" value="remaining"' + (timeMode === 'remaining' ? ' checked' : '') + ' data-timemode><span>Clock remaining</span></label>' +
-      '<label><input type="radio" name="tm" value="elapsed"' + (timeMode === 'elapsed' ? ' checked' : '') + ' data-timemode><span>Time elapsed</span></label></div></div>' +
-      '<label style="flex-direction:row;align-items:center;gap:10px;margin-top:14px;text-transform:none;letter-spacing:0;font-size:14px;color:#e2e8f0"><input type="checkbox" data-shooters' + (trackShooters ? ' checked' : '') + ' style="width:20px;height:20px"> Track who takes each shot (the + button asks for the shooter\'s number) — on this device</label>' +
-      '</form>';
+    sh.clearActive = function () { if (order.indexOf(sh.active) >= 0) sh.slots[sh.active] = null; };
+    sh.body = function () {
+      var s = sh.slots, h = '<div class="sk-slots" style="--n:3">' + slotHtml(sh, 'g', 'Goal', s.g, 'To come') + slotHtml(sh, 'a1', 'Assist', s.a1, 'None') + slotHtml(sh, 'a2', '2nd assist', s.a2, 'None') + '</div>';
+      if (order.indexOf(sh.active) >= 0) {
+        var marks = {};
+        if (s.g) marks[s.g] = 'G';
+        if (s.a1) marks[s.a1] = 'A1';
+        if (s.a2) marks[s.a2] = 'A2';
+        h += '<div class="sk-grid-h">' + (sh.active === 'g' ? 'Who scored?' : sh.active === 'a1' ? 'First assist' : 'Second assist') + typedHtml(sh) + '</div>' +
+          gridHtml(t, { showAll: sh.showAll, marks: marks, keep: [s.g, s.a1, s.a2], label: 'Players' }) +
+          '<div class="sk-grid-x"><button type="button" class="sk-btn sm ghost" data-s="none">' + (sh.active === 'g' ? 'Scorer not reported yet' : sh.active === 'a1' ? 'Unassisted' : 'No 2nd assist') + '</button></div>';
+      }
+      var a = auto(), names = { EV: 'Even', PP: 'Power play', SH: 'Shorthanded', EN: 'Empty net', PS: 'Penalty shot' };
+      h += '<div><div class="sk-lbl">Strength <span>' + (sh.strengthAuto ? 'auto: ' + names[a.s] + ', ' + esc(a.why) :
+        'chosen by you · <button type="button" class="sk-more" data-s="str-auto">back to auto (' + names[a.s] + ')</button>') + '</span></div>' +
+        '<div class="sk-chips str" role="group" aria-label="Strength">' + ['EV', 'PP', 'SH', 'EN', 'PS'].map(function (k) {
+          return '<button type="button" class="sk-chip' + (sh.strength === k ? ' on' : '') + '" data-s="str" data-v="' + k + '" aria-pressed="' + (sh.strength === k) + '" aria-label="' + names[k] + '" title="' + names[k] + '">' +
+            '<span class="ln">' + names[k] + '</span><span class="sn">' + k + '</span></button>';
+        }).join('') + '</div></div>';
+      h += timeHtml(sh);
+      if (!ev) h += '<button type="button" class="sk-check' + (sh.addShot ? ' on' : '') + '" data-s="addshot" role="switch" aria-checked="' + !!sh.addShot + '"><span class="box"></span>Count it as a shot on goal</button>';
+      return h + onIceHtml(sh, t);
+    };
+    sh.foot = function () { return footBtns(sh, ev ? 'Save' : 'Save goal'); };
+    sh.click = function (a, b) {
+      if (a === 'slot') { var k = b.getAttribute('data-k'); sh.active = sh.active === k ? null : k; sh.typed = ''; }
+      else if (a === 'pick') sh.pick(Number(b.getAttribute('data-p')));
+      else if (a === 'none') {
+        if (sh.active === 'g') { sh.slots.g = 0; if (sh.slots.a1 === null) sh.slots.a1 = 0; if (sh.slots.a2 === null) sh.slots.a2 = 0; }
+        else if (sh.active === 'a1') { sh.slots.a1 = 0; sh.slots.a2 = 0; }
+        else if (sh.active === 'a2') sh.slots.a2 = 0;
+        sh.active = nextEmpty(sh.active || 'a2');
+      }
+      else if (a === 'str') { sh.strength = b.getAttribute('data-v'); sh.strengthAuto = false; }
+      else if (a === 'str-auto') { sh.strengthAuto = true; sh.onTime(); }
+      else if (a === 'addshot') sh.addShot = !sh.addShot;
+      else if (a === 'oi') { sh.oiOpen = !sh.oiOpen; setPref('oi', sh.oiOpen ? '1' : '0'); }
+      else if (a === 'oi-p') toggleOnIce(sh, Number(b.getAttribute('data-p')), b.getAttribute('data-side'));
+      else if (a === 'del') deleteEvent(ev);
+    };
+    sh.save = function () {
+      var s = sh.slots, tm = timeRead(sh);
+      if (s.g === null) { sh.active = 'g'; throw new Error('Pick the scorer, or tap "Scorer not reported yet".'); }
+      var body = { type: 'goal', team_id: tid, period: tm.period, elapsed: tm.elapsed, player_id: s.g || null, assist1_id: s.a1 || null, assist2_id: s.a2 || null, strength: sh.strength || 'EV' };
+      if (!body.assist1_id && body.assist2_id) { body.assist1_id = body.assist2_id; body.assist2_id = null; }
+      if (sh.oiTouched) {
+        var forced = [s.g, s.a1, s.a2].filter(Boolean);
+        body.on_ice_for = sh.oiFor.length || sh.oiAgainst.length ? uniq(sh.oiFor.concat(forced)) : [];
+        body.on_ice_against = sh.oiAgainst.slice();
+      }
+      dress(t, [body.player_id, body.assist1_id, body.assist2_id].concat(body.on_ice_for || []));
+      dress(other(tid), body.on_ice_against || []);
+      closeSheet();
+      if (ev) { send('/events/' + ev.id, body); toast('Goal updated', 'ok'); return; }
+      body.add_shot = !!sh.addShot;
+      var qid = send('/events', body);
+      undoToast('🚨 Goal ' + t.abbr + ' · ' + (body.player_id ? pname(body.player_id, true) : 'scorer to come'), function () { undoAdded(qid, 'Goal taken back'); });
+    };
+    openSheet(sh);
+  }
+  function onIceHtml(sh, t) {
+    var h = '<div><button type="button" class="sk-more" data-s="oi" aria-expanded="' + !!sh.oiOpen + '">' + (sh.oiOpen ? '▾' : '▸') + ' On ice for this goal <span>optional, for plus/minus</span></button>';
+    if (!sh.oiOpen) return h + '</div>';
+    var forced = [sh.slots.g, sh.slots.a1, sh.slots.a2].filter(Boolean);
+    function chips(team, sideK, picked) {
+      var ps = gridPlayers(team, { keep: picked, filter: function (p) { return !isG(p); } });
+      var n = uniq(picked.concat(sideK === 'for' ? forced : [])).length;
+      return '<div class="sk-grid-h" style="margin-top:12px"><img src="' + esc(team.logo) + '" alt="">' + esc(team.abbr) + ' <span class="sk-hint">' + (sideK === 'for' ? 'scored' : 'scored on') + ' · ' + n + ' of 6 max</span></div>' +
+        '<div class="sk-chips sm" style="margin-top:10px">' + ps.map(function (p) {
+          var lock = sideK === 'for' && forced.indexOf(p.id) >= 0, on = lock || picked.indexOf(p.id) >= 0;
+          return '<button type="button" class="sk-chip' + (on ? ' on' : '') + '" data-s="oi-p" data-side="' + sideK + '" data-p="' + p.id + '" aria-pressed="' + on + '"' +
+            (lock ? ' disabled title="The scorer and the assists were on the ice"' : '') + ' aria-label="' + esc(pname(p.id)) + '">' + esc(p.number || p.last) + '</button>';
+        }).join('') + '</div>';
+    }
+    return h + chips(t, 'for', sh.oiFor) + chips(other(t.id), 'against', sh.oiAgainst) + '</div>';
+  }
+  function toggleOnIce(sh, pid, sideK) {
+    var arr = sideK === 'for' ? sh.oiFor : sh.oiAgainst, i = arr.indexOf(pid);
+    sh.oiTouched = true;
+    if (i >= 0) { arr.splice(i, 1); return; }
+    var n = uniq(arr.concat(sideK === 'for' ? [sh.slots.g, sh.slots.a1, sh.slots.a2] : [])).length;
+    if (n >= 6) throw new Error('Six skaters at most. Tap one to take them off first.');
+    arr.push(pid);
   }
 
-  // -------------------------------------------------------------- live clock tick
-  function tick() {
-    if (!state) return;
-    var c = document.getElementById('sk-clock');
-    if (!c) return;
-    var rem = remainingNow();
-    c.textContent = mmss(Math.ceil(rem));
-    if (state.game.status === 'live' && state.game.clockRunning && rem <= 0 && !endingPeriod) {
-      endingPeriod = true;
-      clockAction('end-period');
-      toast('End of the ' + periodLabel(state.game.period) + ' period', true);
-      setTimeout(function () { endingPeriod = false; }, 3000);
+  // ---- penalty
+  function defaultClassId() {
+    var cs = penClasses().filter(function (c) { return c.active; }).sort(function (a, b) { return a.minutes - b.minutes; });
+    var c = first(cs, function (x) { return x.pp; }) || cs[0];
+    return c ? c.id : null;
+  }
+  function needsServer(sh) { return sh.slots.p === 0 || isG(player(sh.slots.p)); }
+  function openPenalty(tid, ev, carry) {
+    var g = state.game;
+    if (!ev && g.status !== 'live') return;
+    var sh = { kind: 'pen', tid: tid, ev: ev || null, note: ev || carry ? '' : stopForWhistle(), showAll: false, typed: '', carry: carry || null, infMore: false, infQ: '' };
+    if (ev) {
+      var pc = penClass(ev);
+      assign(sh, { slots: { p: ev.player_id || 0, sb: ev.served_by_id || null }, inf: ev.infraction || '', cls: pc ? pc.id : null, clsTouched: true, active: null });
+      timeInit(sh, ev);
+    } else {
+      assign(sh, { slots: { p: null, sb: null }, inf: '', cls: defaultClassId(), clsTouched: false });
+      if (carry) { sh.period = carry.period; sh.digits = carry.digits; } else timeInit(sh, null);
+      sh.active = !runMode() && !carry ? 'time' : 'p';
+      sh.fresh = true;
     }
+    sh.afterTime = function () { return sh.slots.p === null ? 'p' : null; };
+    sh.title = function () { return (ev ? 'Edit penalty' : 'Penalty') + ' · ' + teamById(sh.tid).abbr; };
+    sh.candidates = function () {
+      var t = teamById(sh.tid);
+      if (sh.active === 'p') return gridPlayers(t, { showAll: sh.showAll, keep: [sh.slots.p] });
+      if (sh.active === 'sb') return gridPlayers(t, { showAll: sh.showAll, keep: [sh.slots.sb], filter: function (p) { return !isG(p) && p.id !== sh.slots.p; } });
+      return null;
+    };
+    sh.pick = function (pid) {
+      if (sh.active === 'sb') {
+        if (pid === sh.slots.p) throw new Error('Pick someone else to serve it.');
+        sh.slots.sb = pid; sh.active = null; return;
+      }
+      sh.slots.p = pid;
+      if (sh.slots.sb === pid) sh.slots.sb = null;
+      sh.active = isG(player(pid)) && !sh.slots.sb ? 'sb' : null;
+    };
+    sh.clearActive = function () { if (sh.active === 'p' || sh.active === 'sb') sh.slots[sh.active] = null; };
+    sh.body = function () {
+      var t = teamById(sh.tid), s = sh.slots, h = '', serve = needsServer(sh);
+      if (sh.carry && sh.carry.saved) h += '<div class="sk-ok"><span>✓ Saved: ' + esc(sh.carry.saved) + '</span><button type="button" class="sk-btn xs ghost" data-s="undo-prev">Undo</button></div>';
+      if (!ev) h += '<div class="sk-chips" role="group" aria-label="Team">' + teams().map(function (x) {
+        return '<button type="button" class="sk-chip team' + (x.id === sh.tid ? ' on' : '') + '" style="--c:' + color(x.color) + '" data-s="team" data-v="' + x.id + '" aria-pressed="' + (x.id === sh.tid) + '">' + esc(x.abbr + ' · ' + x.name) + '</button>';
+      }).join('') + '</div>';
+      h += '<div class="sk-slots" style="--n:' + (serve ? 2 : 1) + '">' + slotHtml(sh, 'p', 'Penalty to', s.p, 'Bench (team)') + (serve ? slotHtml(sh, 'sb', 'Served by', s.sb, '') : '') + '</div>';
+      if (sh.active === 'p' || sh.active === 'sb') {
+        var marks = {};
+        if (s.p) marks[s.p] = 'P';
+        if (s.sb) marks[s.sb] = 'S';
+        h += '<div class="sk-grid-h">' + (sh.active === 'p' ? 'Who got the penalty?' : 'Who serves it in the box?') + typedHtml(sh) + '</div>' +
+          gridHtml(t, { showAll: sh.showAll, marks: marks, keep: [s.p, s.sb], filter: sh.active === 'sb' ? function (p) { return !isG(p) && p.id !== s.p; } : null }) +
+          '<div class="sk-grid-x">' + (sh.active === 'p' ? '<button type="button" class="sk-btn sm ghost" data-s="bench">Bench / team penalty</button>' : '<button type="button" class="sk-btn sm ghost" data-s="nosb">Skip for now</button>') + '</div>';
+      }
+      return h + infHtml(sh) + lenHtml(sh) + timeHtml(sh);
+    };
+    sh.foot = function () { return footBtns(sh, ev ? 'Save' : 'Save penalty', ev ? '' : '<button type="button" class="sk-btn sm ghost" data-s="save" data-v="more">Save + another</button>'); };
+    sh.click = function (a, b) {
+      var v = b.getAttribute('data-v');
+      if (a === 'slot') { var k = b.getAttribute('data-k'); sh.active = sh.active === k ? null : k; sh.typed = ''; }
+      else if (a === 'pick') sh.pick(Number(b.getAttribute('data-p')));
+      else if (a === 'bench') { sh.slots.p = 0; sh.active = sh.slots.sb ? null : 'sb'; }
+      else if (a === 'nosb') { sh.slots.sb = null; sh.active = null; }
+      else if (a === 'team') { if (Number(v) !== sh.tid) { sh.tid = Number(v); sh.slots = { p: null, sb: null }; sh.active = 'p'; sh.showAll = false; } }
+      else if (a === 'inf') {
+        sh.inf = v; sh.infMore = false; sh.infQ = '';
+        var ty = typeByName(v);
+        if (!sh.clsTouched && ty && ty.class_id && classById(ty.class_id)) sh.cls = ty.class_id;
+      }
+      else if (a === 'inf-more') { sh.infMore = !sh.infMore; if (sh.infMore) sh.focus = '[data-i="inf"]'; }
+      else if (a === 'cls') { sh.cls = Number(v); sh.clsTouched = true; }
+      else if (a === 'undo-prev') { undoAdded(sh.carry.qid, 'Penalty taken back'); sh.carry.saved = ''; }
+      else if (a === 'del') deleteEvent(ev);
+    };
+    sh.input = function (e) {
+      if (e.target.getAttribute('data-i') !== 'inf') return;
+      sh.infQ = e.target.value;
+      var l = document.getElementById('sk-inf-list');
+      if (l) l.innerHTML = infList(sh);
+    };
+    sh.enter = function () {
+      var q = sh.infQ.trim();
+      if (!q) return;
+      var m = infMatches(q);
+      sh.click('inf', { getAttribute: function () { return m.length ? m[0].name : q; } });
+    };
+    sh.save = function (mode) {
+      var s = sh.slots, t = teamById(sh.tid), tm = timeRead(sh);
+      if (s.p === null) { sh.active = 'p'; throw new Error('Pick who got the penalty, or tap "Bench / team penalty".'); }
+      if (!sh.inf) throw new Error('Pick the infraction.');
+      var c = classById(sh.cls);
+      var body = { type: 'penalty', team_id: sh.tid, period: tm.period, elapsed: tm.elapsed, player_id: s.p || null, served_by_id: needsServer(sh) ? s.sb || null : null,
+        infraction: sh.inf, penalty_class_id: c ? c.id : null, pim: c ? c.minutes : 2 };
+      dress(t, [body.player_id, body.served_by_id]);
+      var label = t.abbr + ' ' + (s.p ? pname(s.p, true) : 'bench') + ' · ' + sh.inf + ' ' + body.pim + ' min';
+      if (ev) { closeSheet(); send('/events/' + ev.id, body); toast('Penalty updated', 'ok'); return; }
+      var qid = send('/events', body);
+      if (mode === 'more') { openPenalty(sh.tid, null, { period: sh.period, digits: sh.digits, saved: label, qid: qid }); return; }
+      closeSheet();
+      undoToast('Penalty ' + label, function () { undoAdded(qid, 'Penalty taken back'); });
+    };
+    openSheet(sh);
   }
-  var penKey = '';
-  function boardHtml() {
-    var mp = manpower();
-    penKey = mp.pens.map(function (p) { return p.e.id; }).join(',');
-    return '<div class="sk-board">' + teamCard(state.away, 'Visitor', mp) + midCard(state.game, mp) + teamCard(state.home, 'Home', mp) + '</div>';
+  function infMatches(q) {
+    q = String(q || '').trim().toLowerCase();
+    return ((state.pen && state.pen.types) || []).filter(function (x) { return !q || x.name.toLowerCase().indexOf(q) >= 0; })
+      .sort(function (a, b) { return a.name.localeCompare(b.name); });
   }
-  setInterval(function () {
-    tick();
-    if (!state || state.game.status !== 'live') return;
-    // penalty countdowns: update the numbers, and redraw when one starts or expires
-    var mp = manpower();
-    var key = mp.pens.map(function (p) { return p.e.id; }).join(',');
-    if (key !== penKey) { var w = document.getElementById('sk-board-wrap'); if (w) w.innerHTML = boardHtml(); tick(); return; }
-    mp.pens.forEach(function (p) {
-      var b = document.querySelector('[data-pen="' + p.e.id + '"]');
-      if (b) b.textContent = mmss(Math.ceil(p.left));
+  function infChip(sh, name, label) {
+    var on = !!sh.inf && sh.inf.toLowerCase() === name.toLowerCase();
+    return '<button type="button" class="sk-chip' + (on ? ' on' : '') + '" data-s="inf" data-v="' + esc(name) + '" aria-pressed="' + on + '">' + esc(label || name) + '</button>';
+  }
+  function infList(sh) {
+    var q = sh.infQ.trim(), h = infMatches(q).map(function (x) { return infChip(sh, x.name); }).join('');
+    if (q && !typeByName(q)) h += infChip(sh, q, 'Use "' + q + '"');
+    return h || '<p class="sk-hint">No infractions match.</p>';
+  }
+  function infHtml(sh) {
+    var top = ((state.pen && state.pen.types) || []).slice().sort(function (a, b) { return b.uses - a.uses || a.name.localeCompare(b.name); }).slice(0, 12);
+    if (sh.inf && !first(top, function (x) { return x.name.toLowerCase() === sh.inf.toLowerCase(); })) top.push({ name: sh.inf });
+    var h = '<div><div class="sk-lbl">Infraction</div><div class="sk-chips">' + top.map(function (x) { return infChip(sh, x.name); }).join('') +
+      '<button type="button" class="sk-chip" data-s="inf-more" aria-expanded="' + sh.infMore + '">' + (sh.infMore ? 'Fewer' : 'More…') + '</button></div>';
+    if (sh.infMore) h += '<div style="margin-top:10px"><input type="search" class="sk-search" data-i="inf" placeholder="Search, or type a new one" value="' + esc(sh.infQ) + '" autocomplete="off" enterkeyhint="done" aria-label="Search infractions">' +
+      '<div class="sk-chips" id="sk-inf-list">' + infList(sh) + '</div></div>';
+    return h + '</div>';
+  }
+  function lenHtml(sh) {
+    var cs = penClasses().filter(function (c) { return c.active || c.id === sh.cls; }).sort(function (a, b) { return a.minutes - b.minutes; });
+    return '<div><div class="sk-lbl">Length</div><div class="sk-chips" role="group" aria-label="Length">' + cs.map(function (c) {
+      var on = c.id === sh.cls;
+      return '<button type="button" class="sk-chip' + (on ? ' on' : '') + '" data-s="cls" data-v="' + c.id + '" aria-pressed="' + on + '">' + esc(c.name) + ' <small>' + c.minutes + ' min</small></button>';
+    }).join('') + '</div></div>';
+  }
+
+  // ---- goalie change, starting goalie, pulled goalie
+  function openGoalie(tid, o) {
+    o = o || {};
+    var ev = o.ev || null, t = teamById(tid), mode = o.mode || 'change';
+    if (mode === 'change' && !ev && state.game.status !== 'live') mode = 'starter';
+    var sh = { kind: 'goalie', tid: tid, ev: ev, showAll: false, typed: '', emerg: false };
+    sh.pickId = ev ? (ev.player_id || 0) : ('preset' in o ? o.preset : null);
+    if (mode === 'change') { timeInit(sh, ev); sh.active = o.timeFirst || (!runMode() && !ev) ? 'time' : (ev ? null : 'g'); sh.fresh = true; }
+    else sh.active = 'g';
+    var list = function () { return gridPlayers(t, { showAll: sh.emerg ? sh.showAll : true, filter: function (p) { return sh.emerg ? !isG(p) : isG(p); } }); };
+    sh.afterTime = function () { return sh.pickId === null ? 'g' : null; };
+    sh.title = function () { return (mode === 'starter' ? 'Starting goalie' : ev ? 'Edit goalie change' : 'Goalie change') + ' · ' + t.abbr; };
+    sh.candidates = function () { return sh.active === 'g' ? list() : null; };
+    sh.pick = function (pid) {
+      if (mode === 'starter') {
+        closeSheet();
+        dress(t, [pid]);
+        send('/starter', { team_id: tid, player_id: pid });
+        toast(pname(pid, true) + ' starts in net for ' + t.abbr, 'ok');
+        return;
+      }
+      sh.pickId = pid; sh.active = null;
+    };
+    sh.body = function () {
+      var h = '';
+      if (mode !== 'starter') h += '<div class="sk-slots" style="--n:1">' + slotHtml(sh, 'g', 'In net', sh.pickId, '🥅 Empty net') + '</div>';
+      if (sh.active === 'g') {
+        var marks = {};
+        if (sh.pickId) marks[sh.pickId] = '✓';
+        var curG = mode === 'starter' ? starterOf(t) : currentGoalie(t.id);
+        if (curG && !marks[curG]) marks[curG] = 'now';
+        h += '<div class="sk-grid-h">' + (sh.emerg ? 'Which skater goes in net?' : mode === 'starter' ? 'Who starts in net?' : 'Who is in net now?') + typedHtml(sh) + '</div>' +
+          gridHtml(t, { showAll: sh.emerg ? sh.showAll : true, marks: marks, filter: function (p) { return sh.emerg ? !isG(p) : isG(p); }, empty: 'No goalies on this roster.' }) +
+          '<div class="sk-grid-x">' + (mode !== 'starter' ? '<button type="button" class="sk-btn sm red" data-s="empty">🥅 Empty net (goalie pulled)</button>' : '') +
+          '<button type="button" class="sk-btn sm ghost" data-s="emerg">' + (sh.emerg ? 'Show the goalies' : 'Emergency: a skater in net') + '</button></div>';
+      }
+      if (mode === 'change') h += timeHtml(sh);
+      return h;
+    };
+    sh.foot = function () {
+      return mode === 'starter' ? '<span class="sp"></span><button type="button" class="sk-btn sm ghost" data-s="cancel">Cancel</button>' : footBtns(sh, 'Save');
+    };
+    sh.click = function (a, b) {
+      if (a === 'slot') sh.active = sh.active === 'g' ? null : 'g';
+      else if (a === 'pick') sh.pick(Number(b.getAttribute('data-p')));
+      else if (a === 'empty') { sh.pickId = 0; sh.active = null; }
+      else if (a === 'emerg') { sh.emerg = !sh.emerg; sh.showAll = false; }
+      else if (a === 'del') deleteEvent(ev);
+    };
+    sh.save = function () {
+      if (mode === 'starter') return;
+      if (sh.pickId === null) { sh.active = 'g'; throw new Error('Pick the goalie, or tap "Empty net".'); }
+      var tm = timeRead(sh), body = { type: 'goalie', team_id: tid, period: tm.period, elapsed: tm.elapsed, player_id: sh.pickId || null };
+      dress(t, [body.player_id]);
+      closeSheet();
+      if (ev) { send('/events/' + ev.id, body); toast('Goalie change updated', 'ok'); return; }
+      var qid = send('/events', body);
+      undoToast(body.player_id ? pname(body.player_id, true) + ' in net for ' + t.abbr : t.abbr + ' goalie pulled', function () { undoAdded(qid, 'Goalie change taken back'); });
+    };
+    openSheet(sh);
+  }
+  // one tap on the clock: pull the goalie now, or put the last one back in
+  function pullGoalie(tid, back) {
+    var t = teamById(tid), g = state.game, pid = back ? lastRealGoalie(tid) : null;
+    if (back && !pid) { openGoalie(tid, {}); return; }
+    if (!runMode()) { openGoalie(tid, { preset: back ? pid : 0, timeFirst: 'time' }); return; }
+    var qid = send('/events', { type: 'goalie', team_id: tid, period: g.period || 1, elapsed: elapsedNow(), player_id: pid });
+    undoToast(back ? pname(pid, true) + ' back in net for ' + t.abbr : t.abbr + ' goalie pulled: net empty', function () { undoAdded(qid, back ? 'Goalie change taken back' : 'Goalie back in net'); });
+  }
+
+  // ---- shots
+  function shot(tid, d) {
+    var g = state.game, t = teamById(tid);
+    if (g.status !== 'live' || !t) return;
+    var p = g.period || 1;
+    if (d < 0 && shotsFor(tid, p) <= 0) { toast('No ' + t.abbr + ' shots in the ' + periodName(p) + ' to take back', 'quiet'); return; }
+    if (trackShooters && view !== 'shots') { openShooter(tid, d); return; }
+    send('/shots', { team_id: tid, period: p, delta: d });
+  }
+  function openShooter(tid, d) {
+    var t = teamById(tid), p = state.game.period || 1;
+    var filter = function (x) { return !isG(x) && (d > 0 || ((pstat(x.id) || {}).shots || 0) > 0); };
+    var sh = { kind: 'shot', tid: tid, showAll: false, typed: '', active: 'g' };
+    sh.title = function () { return (d > 0 ? 'Shot' : 'Take back a shot') + ' · ' + t.abbr; };
+    sh.candidates = function () { return gridPlayers(t, { showAll: sh.showAll, filter: filter }); };
+    sh.pick = function (pid) {
+      closeSheet();
+      send('/shots', { team_id: tid, period: p, delta: d, player_id: pid });
+      toast((d > 0 ? 'Shot · ' : 'Shot taken back · ') + pname(pid, true), 'quiet');
+    };
+    sh.body = function () {
+      var marks = {};
+      if (d < 0) state.pstats.forEach(function (r) { if (r.shots) marks[r.player_id] = String(r.shots); });
+      return '<div class="sk-grid-h">' + (d > 0 ? 'Who shot?' : 'Whose shot was it?') + typedHtml(sh) + '</div>' +
+        gridHtml(t, { showAll: sh.showAll, filter: filter, marks: marks, noAll: d < 0, empty: d > 0 ? 'Nobody is dressed.' : 'No player has a shot yet.' });
+    };
+    sh.foot = function () {
+      return '<button type="button" class="sk-btn sm ghost" data-s="team">' + (d > 0 ? 'Not sure: count a team shot' : 'Take back a team shot') + '</button><span class="sp"></span>' +
+        '<button type="button" class="sk-btn sm ghost" data-s="cancel">Cancel</button>';
+    };
+    sh.click = function (a, b) {
+      if (a === 'pick') sh.pick(Number(b.getAttribute('data-p')));
+      else if (a === 'team') { closeSheet(); send('/shots', { team_id: tid, period: p, delta: d }); }
+    };
+    openSheet(sh);
+  }
+
+  // ---- three stars
+  function openStars(afterFinal) {
+    var g = state.game;
+    var sh = { kind: 'stars', tid: null, showAll: false, slots: { s1: g.star1_id || null, s2: g.star2_id || null, s3: g.star3_id || null } };
+    var order = ['s1', 's2', 's3'];
+    function nextEmpty(k) {
+      var i = order.indexOf(k);
+      for (var j = 1; j <= 3; j++) { var x = order[(i + j) % 3]; if (!sh.slots[x]) return x; }
+      return null;
+    }
+    sh.active = nextEmpty('s3');
+    sh.title = function () { return 'Three stars'; };
+    sh.pick = function (pid) {
+      var k = sh.active || nextEmpty('s3') || 's1';
+      order.forEach(function (x) { if (x !== k && sh.slots[x] === pid) sh.slots[x] = null; });
+      sh.slots[k] = pid;
+      sh.active = nextEmpty(k);
+    };
+    sh.clearActive = function () { if (sh.active) sh.slots[sh.active] = null; };
+    sh.body = function () {
+      var s = sh.slots, marks = {};
+      order.forEach(function (k, i) { if (s[k]) marks[s[k]] = String(i + 1); });
+      var h = '<div class="sk-slots" style="--n:3">' + slotHtml(sh, 's1', '⭐ 1st star', s.s1) + slotHtml(sh, 's2', '⭐ 2nd star', s.s2) + slotHtml(sh, 's3', '⭐ 3rd star', s.s3) + '</div>';
+      if (!sh.active) return h + '<p class="sk-hint">Tap a star to change it.</p>';
+      return h + teams().map(function (t) {
+        return '<div class="sk-grid-h"><img src="' + esc(t.logo) + '" alt="">' + esc(t.city + ' ' + t.name) + '</div>' + gridHtml(t, { goalies: 'first', marks: marks, showAll: sh.showAll });
+      }).join('') + (sh.slots[sh.active] ? '<div class="sk-grid-x"><button type="button" class="sk-btn sm ghost" data-s="clear">No ' + ['1st', '2nd', '3rd'][order.indexOf(sh.active)] + ' star</button></div>' : '');
+    };
+    sh.foot = function () {
+      return '<span class="sp"></span><button type="button" class="sk-btn sm ghost" data-s="cancel">' + (afterFinal ? 'Skip' : 'Cancel') + '</button><button type="button" class="sk-btn sm blue" data-s="save">Save stars</button>';
+    };
+    sh.click = function (a, b) {
+      if (a === 'slot') { var k = b.getAttribute('data-k'); sh.active = sh.active === k ? null : k; }
+      else if (a === 'pick') sh.pick(Number(b.getAttribute('data-p')));
+      else if (a === 'clear') { sh.slots[sh.active] = null; sh.active = null; }
+    };
+    sh.save = function () {
+      closeSheet();
+      send('/meta', { star1_id: sh.slots.s1 || null, star2_id: sh.slots.s2 || null, star3_id: sh.slots.s3 || null });
+      toast('Three stars saved', 'ok');
+    };
+    openSheet(sh);
+  }
+
+  // ---- set the clock, or go back into a period ended by mistake
+  function openClock(mode) {
+    var g = state.game, p = g.period || 1, len = periodLen(p);
+    if (!runMode() && mode === 'set') return;
+    var sh = { kind: 'clock', tid: null, mode: mode, active: 'time', fresh: true, digits: mode === 'resume' ? '' : secToDigits(Math.ceil(remainingNow())) };
+    sh.title = function () { return mode === 'resume' ? 'Back into the ' + periodName(p) : 'Set the clock'; };
+    sh.body = function () {
+      return '<p class="sk-hint">' + (mode === 'resume' ? 'Type the time left in the ' + periodName(p) + '. The clock stays stopped until you start it.' : 'Type the time left in the ' + periodName(p) + ', as the arena clock shows it.') + '</p>' +
+        '<div class="sk-time on"><div class="sk-time-row"><span class="sk-time-v' + (sh.digits ? '' : ' need') + '" aria-live="polite">' + (sh.digits ? esc(digitsText(sh.digits)) : 'Type the time') + '</span>' +
+        '<span class="sk-hint">of ' + mmss(len) + '</span></div>' + keypad(false) + '</div>';
+    };
+    sh.foot = function () { return '<span class="sp"></span><button type="button" class="sk-btn sm ghost" data-s="cancel">Cancel</button><button type="button" class="sk-btn sm go" data-s="save">' + (mode === 'resume' ? 'Go back into it' : 'Set clock') + '</button>'; };
+    sh.save = function () {
+      if (!sh.digits) throw new Error('Type the time left on the clock.');
+      var sec = digitsToSec(sh.digits);
+      if (isNaN(sec)) throw new Error('The seconds can only go up to 59.');
+      if (sec > len) throw new Error('The ' + periodName(p) + ' is only ' + mmss(len) + ' long.');
+      closeSheet();
+      clockAction(mode, sec);
+    };
+    openSheet(sh);
+  }
+
+  // ---- lineup
+  function openLineup(tid) {
+    var t = teamById(tid), sh = { kind: 'lineup', tid: tid, sel: dressedIds(t).slice() };
+    sh.title = function () { return 'Lineup · ' + t.abbr; };
+    sh.body = function () {
+      var ps = t.roster.slice().sort(function (a, b) { return (isG(b) ? 1 : 0) - (isG(a) ? 1 : 0) || byNumber(a, b); }), nG = 0, nS = 0;
+      sh.sel.forEach(function (id) { var p = player(id); if (p) { if (isG(p)) nG++; else nS++; } });
+      return '<p class="sk-hint">Tap players to dress or scratch them. Dressed: ' + plural(nS, 'skater') + ', ' + plural(nG, 'goalie') + '.</p>' + suspHtml(t) +
+        '<div class="sk-lus">' + ps.map(function (p) {
+          var on = sh.sel.indexOf(p.id) >= 0, sub = [p.pos];
+          if (p.status === 'AP') sub.push('Affiliate' + (state.apLimit ? ': ' + (p.apGames || 0) + ' of ' + state.apLimit + ' games' : ''));
+          else if (p.status && p.status !== 'active') sub.push(p.status);
+          if (p.susp) sub.push('Suspended');
+          return '<button type="button" class="sk-lu-p' + (on ? ' on' : '') + (p.susp ? ' susp' : '') + '" data-s="tog" data-p="' + p.id + '" aria-pressed="' + on + '">' +
+            '<b>' + esc(p.number || '–') + '</b><span>' + esc(p.first + ' ' + p.last) + desig(p) + '</span><small>' + esc(sub.join(' · ')) + '</small></button>';
+        }).join('') + '</div>';
+    };
+    sh.foot = function () {
+      return '<button type="button" class="sk-btn sm ghost" data-s="reset">Active roster</button><span class="sp"></span><button type="button" class="sk-btn sm ghost" data-s="cancel">Cancel</button>' +
+        '<button type="button" class="sk-btn sm blue" data-s="save">Save lineup</button>';
+    };
+    sh.click = function (a, b) {
+      if (a === 'reset') { sh.sel = defaultLineup(t); return; }
+      if (a !== 'tog') return;
+      var pid = Number(b.getAttribute('data-p')), i = sh.sel.indexOf(pid), p = player(pid);
+      if (i >= 0) { sh.sel.splice(i, 1); return; }
+      if (p.susp && !window.confirm(p.first + ' ' + p.last + ' is suspended for this game (' + p.susp.note + '). Dress them anyway?')) return;
+      if (p.status === 'AP' && state.apLimit && (p.apGames || 0) >= state.apLimit &&
+        !window.confirm(p.first + ' ' + p.last + ' has played ' + p.apGames + ' of ' + state.apLimit + ' affiliate games allowed. Dress them anyway?')) return;
+      sh.sel.push(pid);
+    };
+    sh.save = function () {
+      closeSheet();
+      send('/lineup', { team_id: tid, player_ids: sh.sel.slice() });
+      toast(t.abbr + ' lineup saved', 'ok');
+    };
+    openSheet(sh);
+  }
+
+  // ---- end of the game: check the game sheet, then make it final
+  function goalsByPeriod() {
+    var maxP = Math.max(3, state.game.period || 1), out = [];
+    state.events.forEach(function (e) { if (e.type === 'goal' && e.period > maxP) maxP = e.period; });
+    for (var p = 1; p <= maxP; p++) {
+      var a = 0, h = 0;
+      state.events.forEach(function (e) { if (e.type === 'goal' && e.period === p) { if (e.team_id === state.home.id) h++; else a++; } });
+      out.push(periodLabel(p) + ' ' + a + '–' + h);
+    }
+    return out.join(' · ');
+  }
+  function finalChecks(sh) {
+    var g = state.game, out = [], tied = g.home_score === g.away_score, p = g.period || 1;
+    if (sh.type !== 'SO' && tied) out.push({ k: 'bad', text: 'The score is tied. Choose Shootout and its winner, or keep playing.' });
+    if (sh.type === 'SO' && !tied) out.push({ k: 'bad', text: 'A shootout only decides a tied game, and this one is ' + g.away_score + '–' + g.home_score + '.' });
+    if (sh.type === 'SO' && !sh.so) out.push({ k: 'warn', text: 'Pick the team that won the shootout.' });
+    if (sh.type === 'REG' && p >= 4) out.push({ k: 'warn', text: 'Overtime was played. Did it end in overtime?' });
+    if (sh.type === 'OT' && p < 4) out.push({ k: 'warn', text: 'No overtime period was started.' });
+    if (p < 3) out.push({ k: 'warn', text: 'Only ' + plural(p, 'period') + ' played.' });
+    var miss = goalsWithoutScorer();
+    if (miss.length) out.push({ k: 'warn', text: plural(miss.length, 'goal') + ' without a scorer.', btn: '<button type="button" class="sk-btn xs ghost" data-s="fix" data-v="' + esc(miss[0].id) + '">Fix</button>' });
+    teams().forEach(function (t) {
+      var gid = currentGoalie(t.id);
+      if (gid === undefined) out.push({ k: 'warn', text: 'No goalie recorded for ' + t.abbr + '.', btn: '<button type="button" class="sk-btn xs ghost" data-s="set-goalie" data-v="' + t.id + '">Set goalie</button>' });
+      else if (gid === null) out.push({ k: 'info', text: t.abbr + ' finished with an empty net.' });
+      if (!shotsFor(t.id)) out.push({ k: 'warn', text: 'No shots recorded for ' + t.abbr + '.' });
     });
-  }, 250);
-
-  function clockAction(action, value) {
-    var g = state.game, now = Date.now();
-    var rem = remainingNow();
-    var snap;
-    if (action === 'start') {
-      snap = { running: true, remaining: rem, at: now };
-      send('/clock', { action: 'set', value: Math.round(rem) }, { clock: { running: false, remaining: Math.round(rem), at: now } });
-      send('/clock', { action: 'start' }, { clock: snap });
-      return;
-    }
-    if (action === 'stop') {
-      var r = Math.ceil(rem);
-      send('/clock', { action: 'stop' }, { clock: { running: false, remaining: r, at: now } });
-      send('/clock', { action: 'set', value: r }, { clock: { running: false, remaining: r, at: now } });
-      return;
-    }
-    if (action === 'set') { send('/clock', { action: 'set', value: value }, { clock: { running: g.clockRunning, remaining: value, at: now } }); return; }
-    if (action === 'end-period') { send('/clock', { action: 'end-period' }, { clock: { running: false, remaining: 0, at: now, intermission: true } }); return; }
-    if (action === 'next-period' || action === 'prev-period') {
-      var p = action === 'next-period' ? Math.min(12, (g.period || 0) + 1) : Math.max(1, (g.period || 1) - 1);
-      send('/clock', { action: action }, { clock: { running: false, remaining: periodLen(p), at: now, period: p } });
-    }
+    out.push({ k: '', text: 'Goals by period: ' + goalsByPeriod() });
+    out.push({ k: '', text: 'Shots: ' + teams().map(function (t) { return t.abbr + ' ' + shotsFor(t.id); }).join(' · ') });
+    out.push({ k: '', text: 'Penalties: ' + teams().map(function (t) {
+      var ps = state.events.filter(function (e) { return e.type === 'penalty' && e.team_id === t.id; }), pim = 0;
+      ps.forEach(function (e) { pim += Number(e.pim) || 0; });
+      return t.abbr + ' ' + ps.length + ' (' + pim + ' min)';
+    }).join(' · ') });
+    return out;
   }
-
-  // -------------------------------------------------------------- dialogs
-  var dlg = document.getElementById('dlg');
-  var dlgForm = document.getElementById('dlg-form');
-  var dlgSubmit = null;
-
-  function playerOptions(team, sel, filter, emptyLabel) {
-    var ids = team.lineup.length ? team.lineup.slice() : team.roster.map(function (p) { return p.id; });
-    var ps = ids.map(player).filter(Boolean).filter(filter || function () { return true; });
-    ps.sort(function (a, b) { return (parseInt(a.number, 10) || 999) - (parseInt(b.number, 10) || 999); });
-    // keep the selected player even if they are no longer in the lineup
-    if (sel && !ps.some(function (p) { return p.id === sel; }) && player(sel)) ps.unshift(player(sel));
-    return (emptyLabel != null ? '<option value="">' + esc(emptyLabel) + '</option>' : '') + ps.map(function (p) {
-      return '<option value="' + p.id + '"' + (p.id === sel ? ' selected' : '') + '>' + esc((p.number ? '#' + p.number + '  ' : '') + p.first + ' ' + p.last + (p.pos === 'G' ? ' (G)' : '')) + '</option>';
-    }).join('');
-  }
-  function periodTimeFields(period, elapsed) {
-    var maxP = Math.max(3, state.game.period || 1, period);
-    var opts = '';
-    for (var p = 1; p <= maxP + 1; p++) opts += '<option value="' + p + '"' + (p === period ? ' selected' : '') + '>' + periodLabel(p) + '</option>';
-    var shown = timeMode === 'remaining' ? mmss(periodLen(period) - elapsed) : mmss(elapsed);
-    return '<div class="grid2"><label>Period<select name="period">' + opts + '</select></label>' +
-      '<label>' + (timeMode === 'remaining' ? 'Clock (time remaining)' : 'Time elapsed') + '<input type="text" name="time" value="' + shown + '" inputmode="numeric" required></label></div>';
-  }
-  function readPeriodTime(fd) {
-    var period = Number(fd.get('period')) || 1;
-    var t = parseTime(fd.get('time'));
-    if (t == null) throw new Error('Enter the time like 12:34');
-    var len = periodLen(period);
-    if (t > len) throw new Error('Time is longer than the period (' + mmss(len) + ')');
-    return { period: period, elapsed: timeMode === 'remaining' ? len - t : t };
-  }
-  function openDlg(title, team, body, onSubmit, okLabel) {
-    document.getElementById('dlg-h').innerHTML = (team ? '<img src="' + esc(team.logo) + '" alt="">' : '') + esc(title);
-    document.getElementById('dlg-h').style.setProperty('--tc', team ? team.color : '#334155');
-    document.getElementById('dlg-b').innerHTML = body;
-    document.getElementById('dlg-ok').textContent = okLabel || 'Save';
-    document.getElementById('dlg-ok').style.display = '';
-    dlgSubmit = onSubmit;
-    if (dlg.showModal) dlg.showModal(); else dlg.setAttribute('open', '');
-    var first = dlg.querySelector('select, input');
-    if (first) setTimeout(function () { first.focus(); }, 30);
-  }
-  function closeDlg() { if (dlg.close) dlg.close(); else dlg.removeAttribute('open'); dlgSubmit = null; }
-  // Picking an infraction selects the length it usually gets (Fighting → Major).
-  dlg.addEventListener('input', function (e) {
-    if (e.target.name !== 'infraction' || !state || !state.pen) return;
-    var v = e.target.value.trim().toLowerCase();
-    var t = state.pen.types.filter(function (x) { return x.name.toLowerCase() === v; })[0];
-    var r = t && t.class_id && dlg.querySelector('input[name=cls][value="' + t.class_id + '"]');
-    if (r) r.checked = true;
-  });
-  dlg.addEventListener('click', function (e) {
-    var sb = e.target.closest('[data-shooter]');
-    if (sb && shooterCtx) {
-      var pid = Number(sb.getAttribute('data-shooter')) || null;
-      send('/shots', { team_id: shooterCtx.teamId, period: state.game.period || 1, delta: shooterCtx.delta, player_id: pid });
-      if (navigator.vibrate) navigator.vibrate(15);
-      shooterCtx = null;
-      closeDlg();
-      return;
-    }
-    if (e.target.closest('[data-close]')) closeDlg();
-    if (e.target === dlg) closeDlg();
-  });
-  dlgForm.addEventListener('submit', function (e) {
-    e.preventDefault();
-    if (!dlgSubmit) return closeDlg();
-    try {
-      dlgSubmit(new FormData(dlgForm));
-      closeDlg();
-    } catch (err) { toast(err.message); }
-  });
-  dlgForm.addEventListener('change', function (e) {
-    if (['player_id', 'assist1_id', 'assist2_id'].indexOf(e.target.name) >= 0 && e.target.value) {
-      var cb = dlgForm.querySelector('input[name=on_ice_for][value="' + e.target.value + '"]');
-      if (cb) cb.checked = true;
-    }
-    if (e.target.name === 'final_type') {
-      var so = dlgForm.querySelector('[data-so]');
-      if (so) so.style.display = e.target.value === 'SO' ? '' : 'none';
-    }
-  });
-
-  function suggestStrength(teamId) {
-    var mp = manpower();
-    var mine = teamId === state.home.id ? mp.home : mp.away;
-    var theirs = teamId === state.home.id ? mp.away : mp.home;
-    var og = currentGoalie(other(teamId).id);
-    if (og && !og.player_id) return 'EN';
-    if (mine > theirs) return 'PP';
-    if (mine < theirs) return 'SH';
-    return 'EV';
-  }
-
-  function skatersOf(team) {
-    var ids = team.lineup.length ? team.lineup : team.roster.map(function (p) { return p.id; });
-    var ps = ids.map(player).filter(Boolean).filter(function (p) { return p.pos !== 'G'; });
-    ps.sort(function (a, b) { return (parseInt(a.number, 10) || 999) - (parseInt(b.number, 10) || 999); });
-    return ps;
-  }
-  function onIceField(team, name, selected) {
-    return '<div class="sk-oi"><div class="sk-oi-h"><span class="ab" style="background:' + esc(team.color) + '">' + esc(team.abbr) + '</span> skaters on the ice</div><div class="seg sm">' +
-      skatersOf(team).map(function (p) {
-        return '<label title="' + esc(p.first + ' ' + p.last) + '"><input type="checkbox" name="' + name + '" value="' + p.id + '"' + (selected.indexOf(p.id) >= 0 ? ' checked' : '') + '><span>' + esc(p.number || p.last.slice(0, 3)) + '</span></label>';
+  function openFinal() {
+    var g = state.game;
+    if (g.status !== 'live') return;
+    if (runMode() && g.clockRunning) clockAction('stop');
+    var sh = { kind: 'final', tid: null, live: true, so: null };
+    sh.type = g.home_score === g.away_score ? 'SO' : (g.period || 1) >= 4 ? 'OT' : 'REG';
+    sh.title = function () { return 'End game'; };
+    sh.body = function () {
+      var gg = state.game;
+      var h = '<div class="sk-fin-score">' + esc(state.away.abbr) + ' ' + gg.away_score + ' – ' + gg.home_score + ' ' + esc(state.home.abbr) + '</div>' +
+        '<div><div class="sk-lbl">Decided in</div><div class="sk-chips" role="group" aria-label="Decided in">' + [['REG', 'Regulation'], ['OT', 'Overtime'], ['SO', 'Shootout']].map(function (x) {
+          return '<button type="button" class="sk-chip' + (sh.type === x[0] ? ' on' : '') + '" data-s="type" data-v="' + x[0] + '" aria-pressed="' + (sh.type === x[0]) + '">' + x[1] + '</button>';
+        }).join('') + '</div></div>';
+      if (sh.type === 'SO') h += '<div><div class="sk-lbl">Shootout winner <span>gets one more goal on the final score</span></div><div class="sk-chips" role="group" aria-label="Shootout winner">' + teams().map(function (t) {
+        return '<button type="button" class="sk-chip team' + (sh.so === t.id ? ' on' : '') + '" style="--c:' + color(t.color) + '" data-s="so" data-v="' + t.id + '" aria-pressed="' + (sh.so === t.id) + '">' + esc(t.city + ' ' + t.name) + '</button>';
       }).join('') + '</div></div>';
-  }
-  var shooterCtx = null;
-  function shooterDialog(teamId, delta) {
-    var t = teamById(teamId);
-    var ps = skatersOf(t);
-    if (delta < 0) ps = ps.filter(function (p) { var r = pstat(p.id); return r && r.shots > 0; });
-    shooterCtx = { teamId: t.id, delta: delta };
-    var body = '<div class="sk-pad">' + ps.map(function (p) {
-      return '<button type="button" class="sk-btn ghost" data-shooter="' + p.id + '">' + esc(p.number || '?') + '<small>' + esc(p.last) + '</small></button>';
-    }).join('') + '</div>' +
-      '<button type="button" class="sk-btn sm ghost" data-shooter="0" style="width:100%">' + (delta > 0 ? 'Not sure — count a team shot only' : 'Remove from the team total only') + '</button>';
-    openDlg((delta > 0 ? 'Shot on goal · ' : 'Remove a shot · ') + t.abbr, t, body, null, 'Close');
-    document.getElementById('dlg-ok').style.display = 'none';
-  }
-
-  function goalDialog(teamId, ev) {
-    var t = teamById(teamId);
-    var period = ev ? ev.period : (state.game.period || 1);
-    var elapsed = ev ? ev.elapsed : elapsedNow();
-    var strength = ev ? (ev.strength || 'EV') : suggestStrength(t.id);
-    var notG = function (p) { return p.pos !== 'G' || (ev && (ev.player_id === p.id || ev.assist1_id === p.id || ev.assist2_id === p.id)); };
-    var body = '<label>Scored by<select name="player_id">' + playerOptions(t, ev ? ev.player_id : null, null, '— unknown —') + '</select></label>' +
-      '<div class="grid2"><label>Primary assist<select name="assist1_id">' + playerOptions(t, ev ? ev.assist1_id : null, notG, '— none —') + '</select></label>' +
-      '<label>Secondary assist<select name="assist2_id">' + playerOptions(t, ev ? ev.assist2_id : null, notG, '— none —') + '</select></label></div>' +
-      '<label>Strength<div class="seg">' + [['EV', 'Even'], ['PP', 'Power play'], ['SH', 'Shorthanded'], ['EN', 'Empty net'], ['PS', 'Penalty shot']].map(function (s) {
-        return '<label><input type="radio" name="strength" value="' + s[0] + '"' + (s[0] === strength ? ' checked' : '') + '><span>' + s[1] + '</span></label>';
-      }).join('') + '</div></label>' + periodTimeFields(period, elapsed) +
-      (ev ? '' : '<label class="sk-inline"><input type="checkbox" name="add_shot" value="1" checked> Count the goal as a shot on goal (+1 SOG for the team and the scorer)</label>');
-    var oi = ev ? onIce(ev.id) : [];
-    var sel = function (tid) { return oi.filter(function (o) { return o.team_id === tid; }).map(function (o) { return o.player_id; }); };
-    body += '<details class="sk-oi-wrap"' + (localStorage.getItem('hw-sk-oi') === '0' ? '' : ' open') + '><summary>On the ice (for plus/minus) — optional</summary>' +
-      onIceField(t, 'on_ice_for', sel(t.id)) + onIceField(other(t.id), 'on_ice_against', sel(other(t.id).id)) + '</details>';
-    openDlg((ev ? 'Edit goal · ' : 'Goal · ') + t.abbr, t, body, function (fd) {
-      var pt = readPeriodTime(fd);
-      var b = { type: 'goal', team_id: t.id, period: pt.period, elapsed: pt.elapsed, player_id: Number(fd.get('player_id')) || null, assist1_id: Number(fd.get('assist1_id')) || null, assist2_id: Number(fd.get('assist2_id')) || null, strength: fd.get('strength') || 'EV' };
-      if (b.player_id && (b.player_id === b.assist1_id || b.player_id === b.assist2_id)) throw new Error('The scorer can\'t also get an assist');
-      if (b.assist1_id && b.assist1_id === b.assist2_id) throw new Error('Pick two different assists');
-      b.on_ice_for = fd.getAll('on_ice_for').map(Number);
-      b.on_ice_against = fd.getAll('on_ice_against').map(Number);
-      if (b.on_ice_for.length > 6 || b.on_ice_against.length > 6) throw new Error('At most 6 players on the ice per team');
-      if (!ev && fd.get('add_shot')) b.add_shot = true;
-      var det = dlg.querySelector('.sk-oi-wrap');
-      if (det) localStorage.setItem('hw-sk-oi', det.open ? '1' : '0');
-      if (ev) send('/events/' + ev.id, b); else { send('/events', b); toast('🚨 Goal ' + t.abbr + (b.player_id ? ' — ' + pname(b.player_id, true) : ''), true); }
-    }, ev ? 'Save goal' : '🚨 Record goal');
+      return h + '<ul class="sk-checks">' + finalChecks(sh).map(function (c) { return '<li' + (c.k ? ' class="' + c.k + '"' : '') + '><span>' + esc(c.text) + '</span>' + (c.btn || '') + '</li>'; }).join('') + '</ul>';
+    };
+    sh.foot = function () { return '<span class="sp"></span><button type="button" class="sk-btn sm ghost" data-s="cancel">Cancel</button><button type="button" class="sk-btn sm go" data-s="save">🏁 Make it final</button>'; };
+    sh.click = function (a, b) {
+      var v = b.getAttribute('data-v');
+      if (a === 'type') sh.type = v;
+      else if (a === 'so') sh.so = Number(v);
+      else if (a === 'fix') { var e = eventById(v); if (e) { returnTo = sh; openEvent(e.id); } }
+      else if (a === 'set-goalie') { returnTo = sh; openGoalie(Number(v), {}); }
+    };
+    sh.save = function () {
+      var bad = first(finalChecks(sh), function (c) { return c.k === 'bad'; });
+      if (bad) throw new Error(bad.text);
+      if (sh.type === 'SO' && !sh.so) throw new Error('Pick the team that won the shootout.');
+      closeSheet();
+      send('/final', { final_type: sh.type, so_winner_team_id: sh.type === 'SO' ? sh.so : null });
+      toast('Final: ' + state.away.abbr + ' ' + state.game.away_score + ', ' + state.home.abbr + ' ' + state.game.home_score, 'ok');
+      openStars(true);
+    };
+    openSheet(sh);
   }
 
-  function penaltyDialog(teamId, ev) {
-    var t = teamById(teamId);
-    var period = ev ? ev.period : (state.game.period || 1);
-    var elapsed = ev ? ev.elapsed : elapsedNow();
-    var cur = ev ? penClass(ev) : null;
-    var opts = penClasses().filter(function (c) { return c.active || (cur && c.id === cur.id); });
-    if (!cur && !ev && opts.length) cur = opts[0];
-    var lengths = opts.length
-      ? opts.map(function (c) {
-        return '<label><input type="radio" name="cls" value="' + c.id + '"' + (cur && cur.id === c.id ? ' checked' : '') + '><span>' + esc(c.name) + ' ' + c.minutes + '</span></label>';
-      }).join('') + (ev && !cur ? '<label><input type="radio" name="cls" value="" checked><span>' + ev.pim + ' min</span></label>' : '')
-      : [2, 4, 5, 10, 20].map(function (m) { return '<label><input type="radio" name="pim" value="' + m + '"' + ((ev ? ev.pim : 2) === m ? ' checked' : '') + '><span>' + m + ' min</span></label>'; }).join('');
-    var body = '<label>Player<select name="player_id">' + playerOptions(t, ev ? ev.player_id : null, null, 'Bench / team penalty') + '</select></label>' +
-      '<label>Infraction<input type="text" name="infraction" list="infractions" required value="' + esc(ev ? ev.infraction : '') + '" placeholder="Start typing… e.g. Tripping"></label>' +
-      '<label>Penalty<div class="seg">' + lengths + '</div></label>' + periodTimeFields(period, elapsed);
-    openDlg((ev ? 'Edit penalty · ' : 'Penalty · ') + t.abbr, t, body, function (fd) {
-      var pt = readPeriodTime(fd);
-      var b = { type: 'penalty', team_id: t.id, period: pt.period, elapsed: pt.elapsed, player_id: Number(fd.get('player_id')) || null, infraction: String(fd.get('infraction') || '').trim() };
-      if (!b.infraction) throw new Error('Enter the infraction');
-      if (fd.get('cls')) b.penalty_class_id = Number(fd.get('cls'));
-      else b.pim = Number(fd.get('pim')) || (ev ? ev.pim : 2);
-      if (ev) send('/events/' + ev.id, b); else send('/events', b);
-    }, ev ? 'Save penalty' : 'Record penalty');
+  // ---- help
+  function openHelp() {
+    var sh = { kind: 'help', tid: null };
+    sh.title = function () { return 'How to score a game'; };
+    sh.body = function () {
+      return '<ol class="sk-help">' +
+        '<li><b>Before the game:</b> check both lineups and the starting goalies, choose who keeps time, then tap <b>Start game</b> at the opening face-off.</li>' +
+        '<li><b>Clock:</b> start and stop it with the big button (or the space bar). Tap the clock to correct it. At 0:00 the period ends by itself. Using the arena clock instead? Type each time from the scoreboard.</li>' +
+        '<li><b>Goals and penalties:</b> tap the team\'s button, then the jersey numbers. The clock stops and the time fills in for you. Unsure who scored? Tap <b>Scorer not reported yet</b> and fill it in later.</li>' +
+        '<li><b>Shots:</b> tap <b>＋ Shot</b> for the team. A second scorekeeper can count shots on another device with <b>Shots only</b>.</li>' +
+        '<li><b>Mistakes:</b> every goal, penalty and goalie change shows <b>Undo</b> for a few seconds. After that, tap it in the game log to change or delete it.</li>' +
+        '<li><b>No Wi-Fi?</b> Keep scoring. Changes are kept on this device and sent when the connection is back; the top right shows how many are waiting. Don\'t clear the browser until they are sent.</li>' +
+        '<li><b>End of the game:</b> tap <b>End game</b>, check the summary, tap <b>Make it final</b>, then pick the three stars.</li></ol>' +
+        '<h3 class="sk-help-h">Keyboard</h3>' + keysList();
+    };
+    sh.foot = function () { return '<span class="sp"></span><button type="button" class="sk-btn sm blue" data-s="cancel">Got it</button>'; };
+    sh.save = function () { closeSheet(); };
+    openSheet(sh);
   }
 
-  function goalieDialog(teamId, ev) {
-    var t = teamById(teamId);
-    var period = ev ? ev.period : (state.game.period || 1);
-    var elapsed = ev ? ev.elapsed : elapsedNow();
-    var cur = ev ? ev.player_id : null;
-    var goalies = t.roster.filter(function (p) { return p.pos === 'G'; });
-    var others = t.roster.filter(function (p) { return p.pos !== 'G'; });
-    var opt = function (p) { return '<option value="' + p.id + '"' + (cur === p.id ? ' selected' : '') + '>' + esc(pname(p.id)) + '</option>'; };
-    var body = '<label>Goalie now in net<select name="player_id">' +
-      '<option value="">🥅 Empty net (goalie pulled)</option>' +
-      '<optgroup label="Goalies">' + goalies.map(opt).join('') + '</optgroup>' +
-      (others.length ? '<optgroup label="Emergency (skaters)">' + others.map(opt).join('') + '</optgroup>' : '') +
-      '</select></label>' + periodTimeFields(period, elapsed) +
-      '<p class="small" style="color:#94a3b8;margin:0">Goalie changes drive minutes, shots against, save % and the win/loss decision.</p>';
-    openDlg((ev ? 'Edit goalie change · ' : 'Goalie change · ') + t.abbr, t, body, function (fd) {
-      var pt = readPeriodTime(fd);
-      var b = { type: 'goalie', team_id: t.id, period: pt.period, elapsed: pt.elapsed, player_id: Number(fd.get('player_id')) || null };
-      if (ev) send('/events/' + ev.id, b); else send('/events', b);
-    });
-    if (!ev) {
-      var sel = dlg.querySelector('select[name=player_id]');
-      var cg = currentGoalie(t.id);
-      var backup = goalies.filter(function (p) { return !cg || p.id !== cg.player_id; })[0];
-      if (backup) sel.value = String(backup.id);
-    }
+  function openEvent(id) {
+    var e = eventById(id);
+    if (!e) return;
+    if (e.pending) { toast('Still sending this one. Try again in a moment.', 'quiet'); return; }
+    if (e.type === 'goal') openGoal(e.team_id, e);
+    else if (e.type === 'penalty') openPenalty(e.team_id, e);
+    else openGoalie(e.team_id, { ev: e });
   }
 
-  function finalDialog() {
-    var g = state.game;
-    var tied = g.home_score === g.away_score;
-    var sug = g.suggestedFinal || 'REG';
-    var body = '<div style="text-align:center;font-family:var(--display);font-size:42px;font-weight:800">' + esc(state.away.abbr) + ' ' + g.away_score + ' – ' + g.home_score + ' ' + esc(state.home.abbr) + '</div>' +
-      '<label>Game decided in<div class="seg">' + [['REG', 'Regulation'], ['OT', 'Overtime'], ['SO', 'Shootout']].map(function (s) {
-        return '<label><input type="radio" name="final_type" value="' + s[0] + '"' + (s[0] === sug ? ' checked' : '') + '><span>' + s[1] + '</span></label>';
-      }).join('') + '</div></label>' +
-      '<label data-so style="' + (sug === 'SO' ? '' : 'display:none') + '">Shootout winner<div class="seg">' + [state.away, state.home].map(function (t) {
-        return '<label><input type="radio" name="so_winner_team_id" value="' + t.id + '"><span>' + esc(t.city + ' ' + t.name) + '</span></label>';
-      }).join('') + '</div></label>' +
-      (tied && sug !== 'SO' ? '<p style="color:#fbbf24;margin:0">⚠ The score is tied. Choose Shootout and the winner, or record the deciding goal first.</p>' : '') +
-      '<p class="small" style="color:#94a3b8;margin:0">Ending the game stops the clock, publishes the final everywhere and updates standings, stats and goalie decisions.</p>';
-    openDlg('End game', null, body, function (fd) {
-      var ft = fd.get('final_type') || 'REG';
-      var so = Number(fd.get('so_winner_team_id')) || null;
-      if (ft === 'SO' && !so) throw new Error('Pick the shootout winner');
-      if (ft !== 'SO' && g.home_score === g.away_score) throw new Error('The score is tied — a winner is needed (or choose Shootout)');
-      send('/final', { final_type: ft, so_winner_team_id: so });
-      toast('Final! Pick the three stars in Game info.', true);
-      setTab('info');
-    }, '🏁 Make it final');
-  }
-
-  function setClockDialog() {
-    var g = state.game;
-    if (g.clockRunning) clockAction('stop');
-    var body = '<label>Time remaining in the ' + esc(periodLabel(g.period)) + '<input type="text" name="clock" value="' + mmss(Math.ceil(remainingNow())) + '" inputmode="numeric" required style="font-size:32px;text-align:center"></label>' +
-      '<p class="small" style="color:#94a3b8;margin:0">Type 1234 or 12:34. Use this to match the arena clock.</p>';
-    openDlg('Set clock', null, body, function (fd) {
-      var t = parseTime(fd.get('clock'));
-      if (t == null || t > g.periodLength) throw new Error('Enter a time up to ' + mmss(g.periodLength));
-      clockAction('set', t);
-    }, 'Set clock');
-  }
-
-  // -------------------------------------------------------------- events
-  function setTab(t) {
-    tab = t;
-    dirty = false;
-    localStorage.setItem('hw-sk-tab', t);
-    renderTabs();
-    document.getElementById('sk-panel').innerHTML = panelHtml();
-  }
-
-  document.addEventListener('click', function (e) {
-    var tb = e.target.closest('#sk-tabs [data-tab]');
-    if (tb) return setTab(tb.getAttribute('data-tab'));
-    var b = e.target.closest('[data-act]');
+  // ------------------------------------------------------------------ events: the main screen
+  function onAct(e) {
+    var b = e.target.closest ? e.target.closest('[data-act],[data-tab]') : null;
     if (!b || !state || b.disabled) return;
-    if (dlg.contains(b)) return;
-    var act = b.getAttribute('data-act');
-    var teamId = Number(b.getAttribute('data-team'));
-    var g = state.game;
-    switch (act) {
-      case 'start-game':
-        if (confirm('Start the game? It will show as LIVE on the website.')) send('/start', {});
+    if (b.hasAttribute('data-tab')) { tab = b.getAttribute('data-tab'); setPref('tab', tab); renderPanel(); return; }
+    var a = b.getAttribute('data-act'), tid = Number(b.getAttribute('data-t')) || null, v = b.getAttribute('data-v'), g = state.game;
+    // a tapped button gives the keyboard back to the page, so the space bar keeps working the clock
+    if (e.detail && b.blur && b.tagName !== 'A') b.blur();
+    switch (a) {
+      case 'start':
+        if (window.confirm('Start the game now? The clock is set for the ' + periodName(1) + '.')) {
+          send('/start', { clock_mode: preClock }, { at: Date.now() });
+          toast('Game on! Good luck.', 'ok');
+        }
         break;
-      case 'clock-toggle': clockAction(g.clockRunning ? 'stop' : 'start'); break;
-      case 'set-clock': setClockDialog(); break;
+      case 'pre-clock': preClock = v === 'arena' ? 'arena' : 'run'; setPref('clockmode', preClock); renderMain(); break;
+      case 'lineup': openLineup(tid); break;
+      case 'starter': openGoalie(tid, { mode: 'starter' }); break;
+      case 'clock': clockAction(g.clockRunning ? 'stop' : 'start'); break;
+      case 'set-clock': if (g.status === 'live' && !g.intermission) openClock('set'); break;
+      case 'resume': openClock('resume'); break;
       case 'end-period':
-        if (confirm('End the ' + periodLabel(g.period) + ' period?')) clockAction('end-period');
+        if (runMode() && remainingNow() > 0 && !window.confirm('End the ' + periodName(g.period) + ' with ' + mmss(Math.ceil(remainingNow())) + ' left on the clock?')) break;
+        clockAction('end-period');
         break;
       case 'next-period': clockAction('next-period'); break;
       case 'prev-period':
-        if (g.period > 1 && confirm('Go back to the ' + periodLabel(g.period - 1) + '? The clock resets to the full period length.')) clockAction('prev-period');
+        if (window.confirm('Go back to the ' + periodName((g.period || 2) - 1) + '?')) clockAction('prev-period');
         break;
-      case 'goal': goalDialog(teamId); break;
-      case 'penalty': penaltyDialog(teamId); break;
-      case 'goalie': goalieDialog(teamId); break;
-      case 'pull': {
-        var cg = currentGoalie(teamId);
-        var pulled = cg && !cg.player_id;
-        var back = lastRealGoalie(teamId);
-        if (pulled && !back) return goalieDialog(teamId);
-        send('/events', { type: 'goalie', team_id: teamId, period: g.period || 1, elapsed: elapsedNow(), player_id: pulled ? back : null });
-        toast(pulled ? 'Goalie back in net' : 'Goalie pulled — extra attacker', true);
-        break;
-      }
-      case 'shot': {
-        var d = Number(b.getAttribute('data-d'));
-        if (trackShooters) { shooterDialog(teamId, d); break; }
-        send('/shots', { team_id: teamId, period: g.period || 1, delta: d });
-        if (navigator.vibrate) navigator.vibrate(15);
-        break;
-      }
-      case 'final': finalDialog(); break;
+      case 'end-game': openFinal(); break;
+      case 'goal': openGoal(tid); break;
+      case 'shot': shot(tid, 1); break;
+      case 'unshot': shot(tid, -1); break;
+      case 'penalty': openPenalty(tid); break;
+      case 'goalie': openGoalie(tid, {}); break;
+      case 'pull': pullGoalie(tid, false); break;
+      case 'back-in': pullGoalie(tid, true); break;
+      case 'fix-scorers': { var m = goalsWithoutScorer()[0]; if (m) openEvent(m.id); break; }
+      case 'edit': openEvent(b.getAttribute('data-id')); break;
+      case 'stars': openStars(false); break;
       case 'reopen':
-        if (confirm('Reopen this game? It will show as live again until you end it.')) send('/reopen', {});
+        if (window.confirm('Reopen this game? It goes back to live until you make it final again.')) send('/reopen', {});
         break;
-      case 'edit': {
-        var ev = state.events.filter(function (x) { return String(x.id) === b.getAttribute('data-id'); })[0];
-        if (!ev) return;
-        if (ev.type === 'goal') goalDialog(ev.team_id, ev);
-        else if (ev.type === 'penalty') penaltyDialog(ev.team_id, ev);
-        else goalieDialog(ev.team_id, ev);
+      case 'toggle-view':
+        view = view === 'shots' ? 'full' : 'shots';
+        setPref('view-' + GAME, view);
+        render();
+        window.scrollTo(0, 0);
         break;
-      }
-      case 'del': {
-        var ev2 = state.events.filter(function (x) { return String(x.id) === b.getAttribute('data-id'); })[0];
-        if (ev2 && confirm('Delete this ' + ev2.type + '?')) send('/events/' + ev2.id + '/delete', {});
+      case 'fullscreen': toggleFs(); break;
+      case 'help': openHelp(); break;
+      case 'timemode': timeMode = v === 'elapsed' ? 'elapsed' : 'remaining'; setPref('timemode', timeMode); render(); break;
+      case 'pref':
+        if (b.getAttribute('data-k') === 'autostop') { autoStop = !autoStop; setPref('autostop', autoStop ? '1' : '0'); }
+        else { trackShooters = !trackShooters; setPref('shooters', trackShooters ? '1' : '0'); }
+        renderPanel();
         break;
-      }
-      case 'lu-all': {
-        var f = b.closest('form');
-        var t = teamById(f.getAttribute('data-team'));
-        f.querySelectorAll('input[name=p]').forEach(function (cb) {
-          var p = player(cb.value);
-          cb.checked = !!p && t.roster.some(function (r) { return r.id === p.id && r.status === 'active' && !r.susp; });
-        });
-        dirty = true;
+      case 'clockmode':
+        if (v === g.clockMode) break;
+        if (!window.confirm(v === 'arena' ? 'Switch to the arena clock? You will type each time from the scoreboard, and the website stops showing the clock.' :
+          'Run the clock on this screen? Set it to the arena clock\'s time, then start it.')) break;
+        send('/meta', { clock_mode: v }, { at: Date.now() });
         break;
-      }
+      case 'toi-apply': applyToi(tid); break;
     }
-  });
-
-  document.addEventListener('input', function (e) { if (e.target.closest('#sk-panel form')) dirty = true; });
-  document.addEventListener('change', function (e) {
-    var t = e.target;
-    if (t.hasAttribute && t.hasAttribute('data-timemode')) {
-      timeMode = t.value;
-      localStorage.setItem('hw-sk-timemode', timeMode);
-      return;
-    }
-    if (t.hasAttribute && t.hasAttribute('data-shooters')) {
-      trackShooters = t.checked;
-      localStorage.setItem('hw-sk-shooters', trackShooters ? '1' : '0');
-      toast(trackShooters ? 'Shooter tracking on: + now asks who shot' : 'Shooter tracking off', true);
-      return;
-    }
-    if (t.hasAttribute && t.hasAttribute('data-pstat')) {
-      var field = t.getAttribute('data-pstat');
-      var body = { player_id: Number(t.getAttribute('data-pid')) };
-      if (field === 'shots') body.shots = t.value === '' ? null : Math.max(0, Math.round(Number(t.value) || 0));
-      else {
-        var sec = t.value.trim() === '' ? null : parseTime(t.value);
-        if (t.value.trim() !== '' && sec == null) { toast('Time on ice looks like 18:32'); return; }
-        body.toi = sec;
-      }
-      send('/pstats', body);
-      return;
-    }
-    if (t.hasAttribute && t.hasAttribute('data-shots')) {
-      var parts = t.getAttribute('data-shots').split(':');
-      send('/shots', { team_id: Number(parts[0]), period: Number(parts[1]), shots: Math.max(0, Number(t.value) || 0) });
-      dirty = false;
-      return;
-    }
-    if (t.hasAttribute && t.hasAttribute('data-starter')) {
-      send('/starter', { team_id: Number(t.getAttribute('data-starter')), player_id: Number(t.value) || null });
-      dirty = false;
-    }
-  });
-  document.addEventListener('submit', function (e) {
-    var f = e.target;
-    if (f === dlgForm) return;
-    var kind = f.getAttribute('data-form');
-    if (!kind) return;
-    e.preventDefault();
-    var fd = new FormData(f);
-    if (kind === 'lineup') {
-      var luTeam = teamById(f.getAttribute('data-team'));
-      var picked = fd.getAll('p').map(Number);
-      var susp = luTeam.roster.filter(function (r) { return r.susp && picked.indexOf(r.id) >= 0; });
-      if (susp.length && !confirm(susp.map(function (r) { return r.first + ' ' + r.last; }).join(', ') + (susp.length === 1 ? ' is' : ' are') + ' suspended for this game. Dress anyway?')) return;
-      send('/lineup', { team_id: Number(f.getAttribute('data-team')), player_ids: picked });
-      toast('Lineup saved', true);
-    } else if (kind === 'toi-paste') {
-      var team = teamById(f.getAttribute('data-team'));
-      var n = 0, bad = [];
-      String(fd.get('lines') || '').split(/\n+/).forEach(function (line) {
-        line = line.trim();
-        if (!line) return;
-        var m = line.match(/^#?(\d{1,3})\D+?(\d{1,2}[:.]\d{2}|\d{3,4})\s*$/);
-        var p = m && team.roster.filter(function (r) { return String(r.number) === m[1]; })[0];
-        var sec = m && parseTime(m[2]);
-        if (!p || sec == null) { bad.push(line); return; }
-        send('/pstats', { player_id: p.id, toi: sec });
-        n++;
-      });
-      toast('Time on ice saved for ' + n + ' player' + (n === 1 ? '' : 's') + (bad.length ? ' — not understood: ' + bad.slice(0, 3).join(' | ') : ''), !bad.length);
-    } else if (kind === 'meta') {
-      send('/meta', {
-        star1_id: Number(fd.get('star1_id')) || null, star2_id: Number(fd.get('star2_id')) || null, star3_id: Number(fd.get('star3_id')) || null,
-        attendance: fd.get('attendance') === '' ? null : Number(fd.get('attendance')), officials: fd.get('officials'), notes: fd.get('notes'),
-      });
-      toast('Game info saved', true);
-    }
-    dirty = false;
-  });
-  document.addEventListener('keydown', function (e) {
-    if (!state || dlg.open) return;
-    var tag = (e.target.tagName || '').toLowerCase();
-    if (['input', 'select', 'textarea'].indexOf(tag) >= 0) return;
-    if (e.code === 'Space' && state.game.status === 'live' && !state.game.intermission) {
-      e.preventDefault();
-      clockAction(state.game.clockRunning ? 'stop' : 'start');
-    }
-  });
-  window.addEventListener('beforeunload', function (e) {
-    if (queue.length) { e.preventDefault(); e.returnValue = ''; }
-  });
-  window.addEventListener('online', flush);
-
-  // -------------------------------------------------------------- connection + stream
-  function updateConn() {
-    var c = document.getElementById('conn');
-    var t = document.getElementById('conn-t');
-    if (!c) return;
-    c.classList.toggle('off', !online || !streamUp);
-    if (!online) t.textContent = 'Offline' + (queue.length ? ' · ' + queue.length + ' change' + (queue.length === 1 ? '' : 's') + ' saved on this device' : '');
-    else if (queue.length) t.textContent = 'Syncing ' + queue.length + '…';
-    else if (!streamUp) t.textContent = 'Reconnecting…';
-    else t.textContent = 'Live · synced';
   }
-  var refreshTimer = null;
+  function onChange(e) {
+    var t = e.target, k;
+    if (!state || !t.getAttribute) return;
+    if ((k = t.getAttribute('data-meta'))) {
+      var body = {};
+      body[k] = k === 'attendance' ? (t.value === '' ? null : Math.max(0, Math.round(Number(t.value) || 0))) : t.value;
+      send('/meta', body);
+      toast('Saved', 'quiet');
+    } else if ((k = t.getAttribute('data-shots'))) {
+      var parts = k.split(':');
+      send('/shots', { team_id: Number(parts[0]), period: Number(parts[1]), shots: Math.max(0, Math.min(200, Math.round(Number(t.value) || 0))) });
+    } else if ((k = t.getAttribute('data-pstat'))) {
+      var b = { player_id: Number(t.getAttribute('data-pid')) };
+      if (k === 'shots') b.shots = t.value === '' ? '' : Math.max(0, Math.round(Number(t.value) || 0));
+      else {
+        var sec = t.value.trim() === '' ? '' : parseTime(t.value);
+        if (sec == null) { toast('Type time on ice like 18:32', 'err'); return; }
+        b.toi = sec;
+      }
+      send('/pstats', b);
+    }
+  }
+  function applyToi(tid) {
+    var t = teamById(tid), ta = document.querySelector('[data-toi="' + tid + '"]');
+    if (!t || !ta) return;
+    var n = 0, bad = [];
+    ta.value.split(/\n+/).forEach(function (line) {
+      line = line.trim();
+      if (!line) return;
+      var m = line.match(/^#?(\d{1,3})\D+?(\d{1,2}[:.]\d{2}|\d{3,4})\s*$/);
+      var p = m && first(t.roster, function (r) { return String(r.number) === m[1]; });
+      var sec = m && parseTime(m[2]);
+      if (!p || sec == null) { bad.push(line); return; }
+      send('/pstats', { player_id: p.id, toi: sec });
+      n++;
+    });
+    toast('Time on ice saved for ' + plural(n, 'player') + (bad.length ? '. Not understood: ' + bad.slice(0, 3).join(' | ') : ''), bad.length ? 'err' : 'ok');
+  }
+
+  function mainKey(e) {
+    if (!state) return;
+    var tag = (e.target.tagName || '').toLowerCase();
+    if (tag === 'input' || tag === 'textarea' || tag === 'select' || e.target.isContentEditable) return;
+    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && (e.key === 'z' || e.key === 'Z')) {
+      if (lastUndo) { e.preventDefault(); var u = lastUndo; clearToast(); u(); }
+      return;
+    }
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === '?') { e.preventDefault(); openHelp(); return; }
+    var g = state.game;
+    if (g.status !== 'live') return;
+    if (e.key === ' ' || e.code === 'Space') {
+      if (tag === 'button' || tag === 'a' || !runMode() || g.intermission) return;
+      e.preventDefault();
+      clockAction(g.clockRunning ? 'stop' : 'start');
+      return;
+    }
+    var k = String(e.key || '').toLowerCase();
+    if (k === 'v' || k === 'h') {
+      e.preventDefault();
+      var t = k === 'v' ? state.away : state.home;
+      if (e.shiftKey) openGoal(t.id); else shot(t.id, 1);
+    }
+  }
+  function sheetKey(e) {
+    var sh = cur, tag = (e.target.tagName || '').toLowerCase();
+    if (tag === 'input' || tag === 'textarea' || tag === 'select') {
+      if (e.key === 'Enter' && tag === 'input' && sh.enter) {
+        e.preventDefault();
+        sh.err = '';
+        try { sh.enter(e.target); } catch (err) { sh.err = err.message || String(err); }
+        if (cur === sh) renderSheet();
+      }
+      return;
+    }
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === 'Enter' && tag === 'button') return;   // the focused button does its job
+    var handled = true;
+    sh.err = '';
+    try {
+      if (e.key === 'Enter') { if (sh.save) sh.save(); }
+      else if (/^[0-9]$/.test(e.key)) { if (sh.active === 'time') timeKey(sh, e.key); else typeDigit(sh, e.key); }
+      else if (e.key === 'Backspace') {
+        if (sh.typed) sh.typed = sh.typed.slice(0, -1);
+        else if (sh.active === 'time') timeKey(sh, 'back');
+        else if (sh.clearActive) sh.clearActive();
+        else handled = false;
+      } else handled = false;
+    } catch (err) { sh.err = err.message || String(err); }
+    if (handled) { e.preventDefault(); if (cur === sh) renderSheet(); }
+  }
+
+  // ------------------------------------------------------------------ connection, live stream, screen
+  function updateConn() {
+    var c = document.getElementById('conn'), t = document.getElementById('conn-t');
+    if (!c || !t) return;
+    var n = queue.length, cls = '', txt;
+    if (signedOut) { cls = 'off'; txt = 'Signed out' + (n ? ' · ' + n + ' waiting' : ''); }
+    else if (!online) { cls = 'off'; txt = 'Offline' + (n ? ' · ' + n + ' saved here' : ''); }
+    else if (n) { cls = 'sync'; txt = 'Sending ' + n + '…'; }
+    else if (!streamUp) { cls = 'sync'; txt = 'Reconnecting…'; }
+    else txt = 'Live · synced';
+    c.className = 'sk-conn' + (cls ? ' ' + cls : '');
+    t.textContent = txt;
+  }
   function connectStream() {
-    if (!window.EventSource) return;
+    if (!window.EventSource) { streamUp = true; return; }
     var es = new EventSource('/api/live?games=' + GAME);
     es.addEventListener('open', function () { streamUp = true; updateConn(); refresh(); flush(); });
     es.addEventListener('error', function () { streamUp = false; updateConn(); });
     es.addEventListener('game', function () {
-      if (flushing || queue.length) return; // our own POST responses carry the fresh state
+      if (flushing || queue.length) return;   // our own changes bring the fresh state back with them
       clearTimeout(refreshTimer);
-      refreshTimer = setTimeout(function () { if (!dlg.open) refresh(); else refreshTimer = setTimeout(refresh, 1500); }, 250);
+      refreshTimer = setTimeout(refresh, 250);
+    });
+  }
+  function fsEnabled() { return !!(document.fullscreenEnabled || document.webkitFullscreenEnabled); }
+  function fsElement() { return document.fullscreenElement || document.webkitFullscreenElement; }
+  function toggleFs() {
+    var d = document.documentElement, r;
+    try {
+      if (fsElement()) r = (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+      else r = (d.requestFullscreen || d.webkitRequestFullscreen).call(d);
+      if (r && r.catch) r.catch(function () {});
+    } catch (e) { /* not allowed here */ }
+  }
+  var wakeLock = null;
+  function wake() {   // keep a tablet's screen on while scoring
+    try {
+      if (!navigator.wakeLock || wakeLock || document.visibilityState !== 'visible') return;
+      navigator.wakeLock.request('screen').then(function (l) {
+        wakeLock = l;
+        l.addEventListener('release', function () { wakeLock = null; });
+      }).catch(function () {});
+    } catch (e) { /* unsupported */ }
+  }
+  function tick() {
+    if (!state || state.game.status !== 'live' || !runMode()) return;
+    var g = state.game, rem = remainingNow(), c = document.getElementById('sk-clock');
+    if (c) c.textContent = mmss(Math.ceil(rem));
+    if (g.clockRunning && !g.intermission && rem <= 0 && !ending) {
+      ending = true;
+      var p = g.period;
+      clockAction('end-period');
+      toast('End of the ' + periodName(p), 'ok');
+      setTimeout(function () { ending = false; }, 2000);
+      return;
+    }
+    var now = nowGT(), pens = boxAt(now);
+    if (pens.map(function (x) { return x.e.id; }).join(',') !== penKey) { renderMain(); return; }   // a penalty ran out
+    pens.forEach(function (x) {
+      var el = document.querySelector('[data-pen="' + x.e.id + '"]');
+      if (el) el.textContent = mmss(Math.ceil(x.end - now));
     });
   }
 
-  // keep a tablet's screen awake while scoring
-  function wake() {
-    try { if (navigator.wakeLock) navigator.wakeLock.request('screen').catch(function () {}); } catch (e) { /* unsupported */ }
-  }
-  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') { wake(); refresh(); } });
+  // ------------------------------------------------------------------ wiring
+  app.addEventListener('click', onAct);
+  if (topBar) topBar.addEventListener('click', onAct);
+  app.addEventListener('change', onChange);
+  app.addEventListener('focusout', function () {
+    setTimeout(function () { if (mainStale) renderMain(); if (panelStale) renderPanel(); }, 0);
+  });
+  sheetEl.addEventListener('click', function (e) {
+    var b = e.target.closest ? e.target.closest('[data-s]') : null;
+    if (!b || !cur || b.disabled) return;
+    var a = b.getAttribute('data-s'), sh = cur;
+    if (a === 'close' || a === 'cancel') { closeSheet(); return; }
+    sh.err = '';
+    try {
+      if (a === 'save') { if (sh.save) sh.save(b.getAttribute('data-v')); }
+      else if (a === 'time') { if (sh.active === 'time') sh.active = sh.afterTime ? sh.afterTime() : null; else { sh.active = 'time'; sh.fresh = true; } }
+      else if (a === 'key') timeKey(sh, b.getAttribute('data-v'));
+      else if (a === 'per') { sh.period = Number(b.getAttribute('data-v')); if (sh.onTime) sh.onTime(); }
+      else if (a === 'all') sh.showAll = !sh.showAll;
+      else if (sh.click) sh.click(a, b);
+    } catch (err) { sh.err = err.message || String(err); }
+    if (cur === sh) renderSheet();
+  });
+  sheetEl.addEventListener('input', function (e) { if (cur && cur.input) cur.input(e); });
+  sheetEl.addEventListener('cancel', function (e) { e.preventDefault(); closeSheet(); });   // Esc
+  document.addEventListener('keydown', function (e) {
+    if (cur && sheetEl.open) sheetKey(e); else mainKey(e);
+  });
+  document.addEventListener('fullscreenchange', function () { if (state) updateTop(); });
+  document.addEventListener('webkitfullscreenchange', function () { if (state) updateTop(); });
+  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') { wake(); refresh(); flush(); } });
+  window.addEventListener('online', function () { online = true; flush(); });
+  window.addEventListener('beforeunload', function (e) { if (queue.length) { e.preventDefault(); e.returnValue = ''; } });
 
+  setInterval(tick, 250);
   refresh().then(function () { flush(); });
   connectStream();
   wake();

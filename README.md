@@ -66,22 +66,37 @@ To reset the database, stop the server and run `npm run seed` (demo) or `npm run
 
 ## Live scoring
 
-Open **Dashboard → Score live**, or open any game and choose *Score this game live*. The console is built for a tablet or phone at the scorer's bench:
+Open **Dashboard → Score live**, or open any game and choose *Score this game live*. The console is built for a tablet at the scorer's bench and also works on a phone.
 
-- Big **Goal / Penalty / Goalie** buttons for each team, and **+/−** shot counters for the current period.
-- A game clock that you start and stop with the button or the space bar. Tap the clock to match the arena clock. Periods, intermissions and overtime are handled for you.
-- When you record a goal, the strength (power play, shorthanded, empty net) is suggested from the penalties being served and pulled goalies. The penalty box shows countdowns.
-- **Pull goalie / goalie back** with one tap. Goalie changes drive minutes, shots against, save percentage and the win/loss decision.
-- An event log where any goal, penalty or goalie change can be edited or deleted. Lineups, shots by period, three stars, attendance, officials and notes have their own tabs.
-- **Built for bad Wi-Fi**: every change is saved on the device first and sent in order. If the connection drops, changes stay queued and are sent when it returns.
-- Several devices can score the same game, for example one on shots and one on goals.
+**Before the game**, a short checklist:
 
-**End game** makes the game final (regulation, OT or shootout). Standings, stats, leaders and goalie records update right away. For games without a scoresheet, use **Quick final score** on the game's page.
+1. **Lineups**: each team's active roster is dressed for you. Suspended players are left out and listed. Tap *Edit lineup* to scratch or add players.
+2. **Starting goalies**: the goalie with the most starts is picked. Tap *Change* to pick another.
+3. **Officials** (optional).
+4. **Time keeping**: *Run the clock here* (start and stop the game clock on the console; times fill in by themselves and the website shows the clock) or *Use the arena clock* (type the time from the scoreboard for each goal and penalty; the website shows the period only).
+
+Then tap **Start game** at the opening face-off.
+
+**During the game**:
+
+- Big **Goal**, **Penalty** and **Goalie** buttons for each team, and **+ Shot / −** counters. Opening Goal or Penalty stops the clock, and the time is filled in from it.
+- In the goal and penalty windows, tap the players or type their jersey numbers. The **strength** (power play, shorthanded, empty net) is worked out from the penalties being served and pulled goalies. Coincidental penalties are handled: one minor each plays 4 on 4, and equal majors offset.
+- **Save + another** records penalties from the same stoppage together. A bench penalty, or a goalie's, is served by a skater you pick.
+- The **penalty box** counts down each penalty and says when the player comes out. A power-play goal releases the minor.
+- **Pull goalie / Back in** with one tap.
+- Every goal and penalty shows an **Undo** button for a few seconds. Any line in the **game log** can be edited or deleted.
+- **Ended a period too soon?** Go back into it at the right time.
+- **Built for bad Wi-Fi**: every change is saved on the device first and sent in order. If the connection drops, changes stay queued and show right away, and each one is saved exactly once, even if the connection drops mid-send or the server restarts.
+- A **Shots only** screen (two big buttons) for a second scorekeeper on another device.
+
+On a keyboard: **Space** starts and stops the clock, **V** / **H** add a visitor or home shot, **Shift+V** / **Shift+H** open a goal, number keys type a jersey number or time, **Enter** saves, **Esc** closes, **Ctrl+Z** undoes, and **?** shows help.
+
+**End game** shows a summary (goals by period, shots, penalties) to check, then makes the game final in regulation, overtime or a shootout, and asks for the three stars. Standings, stats, leaders and goalie records update right away. For games without a scoresheet, use **Quick final score** on the game's page.
 
 ### Plus/minus, shots and time on ice
 
-- **Plus/minus**: when you record a goal, use the *On the ice (for plus/minus)* section of the goal window and tick the skaters for each team. The scorer and assists are ticked for you. Even-strength, shorthanded and empty-net goals count; power-play goals and penalty shots don't.
-- **Shots per player**: turn on *Track who takes each shot* in the console's **Game info** tab. Each shot then asks for the shooter's number. Goals count as shots automatically. You can also type shot totals per player in the **Player stats** tab.
+- **Plus/minus**: when you record a goal, open *On ice for this goal* in the goal window and tick the skaters for each team. The scorer and assists are ticked for you. Even-strength, shorthanded and empty-net goals count; power-play goals and penalty shots don't.
+- **Shots per player**: turn on *Ask for the shooter's number on every shot* in the console's **Game info** tab. Goals saved with *Count it as a shot on goal* count for the scorer. You can also type shot totals per player in the **Player stats** tab.
 - **Time on ice**: type it per player in the **Player stats** tab (for example `18:32`), or use *Paste time on ice* with one `number time` line per player from your arena's TOI report.
 
 Stats pages, game summaries, player profiles and the API show +/-, SOG, S% and TOI per game. Columns only appear for games where the data was recorded.

@@ -36,7 +36,21 @@ app.use((req, res, next) => {
   next();
 });
 
-app.use('/static', express.static(path.join(__dirname, 'public'), { maxAge: '1h' }));
+// Pages link to /static files with a hash of the file (?v=...), so a new release is loaded at
+// once: those URLs never change content and can be cached for good.
+const assetHashes = new Map();
+app.locals.asset = p => {
+  if (!assetHashes.has(p)) {
+    let h = '';
+    try { h = require('crypto').createHash('sha1').update(require('fs').readFileSync(path.join(__dirname, 'public', p.replace(/^\/static\//, '')))).digest('hex').slice(0, 10); } catch { /* missing file: plain URL */ }
+    assetHashes.set(p, h);
+  }
+  return assetHashes.get(p) ? `${p}?v=${assetHashes.get(p)}` : p;
+};
+app.use('/static', (req, res, next) => {
+  res.setHeader('Cache-Control', req.query.v ? 'public, max-age=31536000, immutable' : 'public, max-age=3600');
+  next();
+}, express.static(path.join(__dirname, 'public'), { cacheControl: false }));
 app.use('/uploads', express.static(UPLOAD_DIR, { maxAge: '7d' }));
 app.get('/favicon.ico', (req, res) => res.redirect(leagueLogoUrl(getSettings())));
 app.get('/healthz', (req, res) => res.json({ ok: true }));

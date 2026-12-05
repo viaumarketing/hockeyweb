@@ -97,9 +97,17 @@ function analyzeGame(g, events, shotRows, s, nowMs = Date.now()) {
       end = offset(3) + plen(3);
     }
   } else if (g.status === 'live' && g.period > 0) {
-    const rem = clockRemaining(g, nowMs);
     const len = plen(g.period);
-    end = offset(g.period) + (g.intermission ? len : len - (rem == null ? len : Math.min(rem, len)));
+    if (g.intermission) end = offset(g.period) + len;
+    else if (g.clock_mode === 'arena') {
+      // timed on the arena clock: the game is known to have reached its latest event
+      let last = 0;
+      for (const e of events) if (e.period === g.period) last = Math.max(last, e.elapsed || 0);
+      end = offset(g.period) + Math.min(len, last);
+    } else {
+      const rem = clockRemaining(g, nowMs);
+      end = offset(g.period) + len - (rem == null ? len : Math.min(rem, len));
+    }
   }
 
   // running score + score by period
@@ -609,6 +617,7 @@ function gameDetail(gameId) {
   }));
   const penalties = events.filter(e => e.type === 'penalty').map(e => ({
     ...e, team: teamOf(e.team_id), periodLabel: periodLabel(e.period, g.game_type), time: mmss(e.elapsed), player: pInfo(e.player_id, e.team_id),
+    servedBy: e.served_by_id ? pInfo(e.served_by_id, e.team_id) : null,
     lengthNote: penLib.lengthNote(e), review: penLib.needsReview(e),
   }));
   const goalieChanges = events.filter(e => e.type === 'goalie').map(e => ({

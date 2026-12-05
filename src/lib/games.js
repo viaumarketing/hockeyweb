@@ -32,7 +32,7 @@ function recomputeScore(gameId) {
 }
 
 function clean(v) { return v === '' || v === undefined || v === null ? null : v; }
-function intOrNull(v) { v = clean(v); return v == null ? null : Number(v); }
+function intOrNull(v) { v = clean(v); const n = Number(v); return v == null || !Number.isInteger(n) || n < 0 ? null : n; }
 
 function validateEvent(g, d) {
   const type = String(d.type || '');
@@ -54,8 +54,17 @@ function validateEvent(g, d) {
   } else if (type === 'penalty') {
     Object.assign(ev, require('./penalties').resolve(d));
     ev.assist1_id = null; ev.assist2_id = null; ev.strength = null;
+    // a bench penalty or a goalie's penalty is served in the box by a skater
+    ev.served_by_id = intOrNull(d.served_by_id);
+    if (ev.served_by_id && ev.served_by_id === ev.player_id) ev.served_by_id = null;
+    if (ev.served_by_id && !playerOnTeam(g, teamId, ev.served_by_id)) throw badReq('The player serving the penalty is not on that team');
   } else {
     ev.assist1_id = null; ev.assist2_id = null; ev.strength = null; ev.pim = null; ev.infraction = null; ev.penalty_class_id = null;
+  }
+  if (type !== 'penalty') ev.served_by_id = null;
+  // everyone named plays for that team in this game
+  for (const pid of [ev.player_id, ev.assist1_id, ev.assist2_id]) {
+    if (pid && !playerOnTeam(g, teamId, pid)) throw badReq(type === 'goalie' ? 'That goalie is not on that team' : 'A player in this ' + type + ' is not on that team');
   }
   return ev;
 }
@@ -211,17 +220,33 @@ function ensureLineups(gameId) {
   }
 }
 
+// Dress one more player (picked in the console but missing from the lineup)
+function addToLineup(gameId, teamId, playerId) {
+  const g = getGame(gameId);
+  teamId = Number(teamId);
+  const pid = Number(playerId);
+  if (teamId !== g.home_team_id && teamId !== g.away_team_id) throw badReq('Team is not in this game');
+  if (!get('SELECT 1 FROM roster WHERE season_id = ? AND team_id = ? AND player_id = ?', g.season_id, teamId, pid)) throw badReq('That player is not on the roster');
+  ensureLineups(g.id);   // a team with no lineup yet gets its usual one first, not just this player
+  run('INSERT OR IGNORE INTO game_lineups (game_id, team_id, player_id) VALUES (?, ?, ?)', g.id, teamId, pid);
+  touch(g.id);
+  live.publish(g.id);
+}
+
 function setLineup(gameId, teamId, playerIds) {
   const g = getGame(gameId);
   teamId = Number(teamId);
   if (teamId !== g.home_team_id && teamId !== g.away_team_id) throw badReq('Team is not in this game');
+  const ids = [...new Set(playerIds.map(Number).filter(n => Number.isInteger(n) && n > 0))];
+  for (const pid of ids) if (!playerOnTeam(g, teamId, pid)) throw badReq('A player in the lineup is not on that team');
   tx(() => {
     run('DELETE FROM game_lineups WHERE game_id = ? AND team_id = ?', g.id, teamId);
-    for (const pid of new Set(playerIds.map(Number).filter(Boolean))) {
+    for (const pid of ids) {
       run('INSERT OR IGNORE INTO game_lineups (game_id, team_id, player_id) VALUES (?, ?, ?)', g.id, teamId, pid);
     }
     touch(g.id);
   });
+  live.publish(g.id);
 }
 
 function defaultStarter(g, teamId) {
@@ -239,22 +264,28 @@ function defaultStarter(g, teamId) {
 function setStarter(gameId, teamId, playerId) {
   const g = getGame(gameId);
   teamId = Number(teamId);
+  if (teamId !== g.home_team_id && teamId !== g.away_team_id) throw badReq('Team is not in this game');
+  const pid = intOrNull(playerId);
+  if (pid && !playerOnTeam(g, teamId, pid)) throw badReq('That goalie is not on that team');
   const first = get("SELECT * FROM game_events WHERE game_id = ? AND team_id = ? AND type = 'goalie' ORDER BY period, elapsed, id LIMIT 1", g.id, teamId);
   if (first && first.period === 1 && first.elapsed === 0) {
-    run('UPDATE game_events SET player_id = ? WHERE id = ?', intOrNull(playerId), first.id);
+    run('UPDATE game_events SET player_id = ? WHERE id = ?', pid, first.id);
   } else {
-    insert('game_events', { game_id: g.id, type: 'goalie', team_id: teamId, period: 1, elapsed: 0, player_id: intOrNull(playerId) });
+    insert('game_events', { game_id: g.id, type: 'goalie', team_id: teamId, period: 1, elapsed: 0, player_id: pid });
   }
   touch(g.id);
   live.publish(g.id);
 }
 
-function startGame(gameId) {
+const CLOCK_MODES = ['run', 'arena'];
+
+function startGame(gameId, opts = {}) {
   const g = getGame(gameId);
   const s = getSettings();
+  const mode = CLOCK_MODES.includes(opts.clock_mode) ? opts.clock_mode : (g.clock_mode || 'run');
   tx(() => {
     run(`UPDATE games SET status = 'live', period = 1, intermission = 0, clock_remaining = ?, clock_running = 0, clock_set_at = ?,
-      final_type = NULL, so_winner_team_id = NULL WHERE id = ?`, periodLengthSec(1, g.game_type, s), Date.now(), g.id);
+      final_type = NULL, so_winner_team_id = NULL, clock_mode = ? WHERE id = ?`, periodLengthSec(1, g.game_type, s), Date.now(), mode, g.id);
     ensureLineups(g.id);
     for (const tid of [g.home_team_id, g.away_team_id]) {
       const has = get("SELECT COUNT(*) AS n FROM game_events WHERE game_id = ? AND team_id = ? AND type = 'goalie'", g.id, tid).n;
@@ -272,21 +303,28 @@ function clock(gameId, action, value) {
   const g = getGame(gameId);
   const s = getSettings();
   const now = Date.now();
-  const rem = clockRemaining(g, now);
+  const rem = clockRemaining(g, now, true);   // the stored clock, even while the arena clock is used
   const len = periodLengthSec(g.period || 1, g.game_type, s);
+  const given = value == null || value === '' || !Number.isFinite(Number(value)) ? null : Math.max(0, Math.min(len, Math.round(Number(value))));
   switch (action) {
+    // start and stop can carry the time the scorekeeper saw, so a request that waited in an
+    // offline queue still starts or stops the clock at the right time
     case 'start':
       if (g.status !== 'live') throw badReq('Start the game first');
-      run('UPDATE games SET clock_remaining = ?, clock_running = 1, clock_set_at = ?, intermission = 0 WHERE id = ?', rem == null ? len : rem, now, g.id);
+      if (g.clock_mode === 'arena') throw badReq('This game is timed on the arena clock. Switch to "Run the clock here" first.');
+      run('UPDATE games SET clock_remaining = ?, clock_running = 1, clock_set_at = ?, intermission = 0 WHERE id = ?', given ?? (rem == null ? len : rem), now, g.id);
       break;
     case 'stop':
-      run('UPDATE games SET clock_remaining = ?, clock_running = 0, clock_set_at = ? WHERE id = ?', rem == null ? len : rem, now, g.id);
+      run('UPDATE games SET clock_remaining = ?, clock_running = 0, clock_set_at = ? WHERE id = ?', given ?? (rem == null ? len : rem), now, g.id);
       break;
-    case 'set': {
-      const v = Math.max(0, Math.min(len, Number(value) || 0));
-      run('UPDATE games SET clock_remaining = ?, clock_set_at = ? WHERE id = ?', v, now, g.id);
+    case 'set':
+      run('UPDATE games SET clock_remaining = ?, clock_set_at = ? WHERE id = ?', given ?? 0, now, g.id);
       break;
-    }
+    // back into a period that was ended by mistake, with the clock stopped at the given time
+    case 'resume':
+      if (g.status !== 'live') throw badReq('Start the game first');
+      run('UPDATE games SET intermission = 0, clock_remaining = ?, clock_running = 0, clock_set_at = ? WHERE id = ?', given ?? 0, now, g.id);
+      break;
     case 'end-period':
       run('UPDATE games SET clock_remaining = 0, clock_running = 0, clock_set_at = ?, intermission = 1 WHERE id = ?', now, g.id);
       break;
@@ -364,14 +402,24 @@ function setMeta(gameId, d) {
   const g = getGame(gameId);
   const fields = {};
   for (const k of ['star1_id', 'star2_id', 'star3_id', 'attendance']) if (k in d) fields[k] = intOrNull(d[k]);
+  for (const k of ['star1_id', 'star2_id', 'star3_id']) {
+    if (fields[k] && !playerOnTeam(g, g.home_team_id, fields[k]) && !playerOnTeam(g, g.away_team_id, fields[k])) throw badReq('A star is not on either team');
+  }
   for (const k of ['officials', 'notes']) if (k in d) fields[k] = clean(d[k]);
+  if ('clock_mode' in d) {
+    if (!CLOCK_MODES.includes(d.clock_mode)) throw badReq('Unknown clock mode');
+    fields.clock_mode = d.clock_mode;
+    // stop a running clock where it is when switching to the arena clock
+    if (d.clock_mode === 'arena' && g.clock_running) Object.assign(fields, { clock_remaining: clockRemaining(g), clock_running: 0, clock_set_at: Date.now() });
+  }
+  if (!Object.keys(fields).length) return;
   update('games', g.id, fields);
   touch(g.id);
   live.publish(g.id);
 }
 
 module.exports = {
-  getGame, recomputeScore, addEvent, updateEvent, deleteEvent, setShots, adjustShots, setPlayerStats, ensureLineups, setLineup,
+  getGame, recomputeScore, addEvent, updateEvent, deleteEvent, setShots, adjustShots, setPlayerStats, ensureLineups, setLineup, addToLineup,
   setStarter, startGame, clock, finalize, suggestFinalType, reopen, setStatus, quickResult, setMeta, defaultStarter,
-  STRENGTHS,
+  STRENGTHS, CLOCK_MODES,
 };

@@ -26,6 +26,6 @@
     <div class="foot-bottom"><span>© <%= new Date().getFullYear() %> <%= T.city %> <%= T.name %>. A member club of the <%= s.league_name %>.</span><span><% if (user) { %><a href="/admin">Admin dashboard</a><% } else { %><a href="/login">Team login</a><% } %></span></div>
   </div>
 </footer>
-<script src="/static/js/site.js" defer></script>
+<script src="<%= asset('/static/js/site.js') %>" defer></script>
 </body>
 </html>

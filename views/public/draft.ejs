@@ -20,5 +20,5 @@
   <div class="grid g-3"><% for (const x of others) { %><a class="card card-b" href="/draft/<%= x.slug %>"><span class="small muted"><%= STATUS[x.status] %></span><h3 style="margin:4px 0 0"><%= x.name %></h3></a><% } %></div>
   <% } %>
 </div></main>
-<script src="/static/js/draft.js" defer></script>
+<script src="<%= asset('/static/js/draft.js') %>" defer></script>
 <%- include('../partials/foot') %>

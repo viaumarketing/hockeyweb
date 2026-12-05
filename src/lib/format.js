@@ -81,8 +81,9 @@ function periodLengthSec(p, gameType, s) {
   return (gameType === 'playoff' ? s.playoff_ot_minutes : s.ot_minutes) * 60;
 }
 
-function clockRemaining(g, nowMs = Date.now()) {
-  if (g.clock_remaining == null) return null;
+function clockRemaining(g, nowMs = Date.now(), anyMode = false) {
+  // a game timed on the arena clock has no clock here: the site shows the period only
+  if (g.clock_remaining == null || (g.clock_mode === 'arena' && !anyMode)) return null;
   if (!g.clock_running || !g.clock_set_at) return g.clock_remaining;
   return Math.max(0, g.clock_remaining - Math.floor((nowMs - g.clock_set_at) / 1000));
 }

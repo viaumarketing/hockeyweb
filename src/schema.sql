@@ -138,6 +138,16 @@ CREATE TABLE IF NOT EXISTS game_events (
 );
 CREATE INDEX IF NOT EXISTS events_game ON game_events(game_id);
 
+-- Changes the scorekeeper console already sent, by the id the device gave each one. A change
+-- sent again after a lost reply (even across a restart) is answered without saving it twice.
+CREATE TABLE IF NOT EXISTS console_requests (
+  game_id     INTEGER NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+  request_id  TEXT NOT NULL,
+  event_id    INTEGER,
+  created_at  INTEGER NOT NULL,
+  PRIMARY KEY (game_id, request_id)
+);
+
 CREATE TABLE IF NOT EXISTS game_shots (
   game_id  INTEGER NOT NULL REFERENCES games(id) ON DELETE CASCADE,
   team_id  INTEGER NOT NULL REFERENCES teams(id),

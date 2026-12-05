@@ -9,7 +9,7 @@
 <meta name="theme-color" content="<%= _tp %>">
 <link rel="icon" href="<%= teamLogo(T) %>">
 <%- include('../partials/fonts') %>
-<link rel="stylesheet" href="/static/css/site.css">
+<link rel="stylesheet" href="<%= asset('/static/css/site.css') %>">
 <style>:root{--tp:<%= _tp %>;--ts:<%= _ts %>;--tpt:<%= fmt.contrastText(_tp) %>;--tst:<%= fmt.contrastText(_ts) %>;--brand:<%= _tp %>;--brand-2:color-mix(in srgb, <%= _tp %> 80%, #000)}</style>
 </head>
 <body class="site teamsite">

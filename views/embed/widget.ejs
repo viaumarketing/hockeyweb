@@ -6,7 +6,7 @@
 <title><%= title %> | <%= s.league_name %></title>
 <base target="_blank">
 <%- include('../partials/fonts') %>
-<link rel="stylesheet" href="/static/css/site.css">
+<link rel="stylesheet" href="<%= asset('/static/css/site.css') %>">
 <%- include('../partials/brandvars') %>
 <style>body{background:transparent;padding:8px}.games-grid{grid-template-columns:repeat(auto-fill,minmax(250px,1fr))}</style>
 </head>
@@ -37,6 +37,6 @@
   <div class="news-grid"><% for (const n of items) { %><%- include('../partials/news-card', { n }) %><% } %></div>
 <% } %>
 <div class="embed-foot">Powered by <a href="<%= LG %>/"><%= s.league_name %></a></div>
-<script src="/static/js/site.js" defer></script>
+<script src="<%= asset('/static/js/site.js') %>" defer></script>
 </body>
 </html>

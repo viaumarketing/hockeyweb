@@ -30,6 +30,8 @@ const csvUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 
 
 router.use(requireLogin);
 router.use((req, res, next) => {
+  res.set('Cache-Control', 'no-store');
+  if (req.path.startsWith('/api/')) return next();   // the console's JSON calls need no menu badges
   res.locals.u = req.user;
   res.locals.isAdmin = req.user.role === 'admin';
   res.locals.myTeam = req.user.team_id ? st.teamsMap().map.get(req.user.team_id) : null;
@@ -41,7 +43,6 @@ router.use((req, res, next) => {
     const br = cur ? require('../lib/playoffs').bracket(cur.id) : null;
     res.locals.playoffBadge = br && br.nextRound ? br.nextInfo.name : null;
   }
-  res.set('Cache-Control', 'no-store');
   next();
 });
 
@@ -155,6 +156,10 @@ router.post('/seasons/:id', adminOnly, (req, res) => {
     return back(res, '/admin/league', 'Current season updated');
   }
   if (req.body.action === 'delete') {
+    const season = get('SELECT id, is_current FROM seasons WHERE id = ?', id);
+    if (!season) return back(res, '/admin/league', 'That season was already deleted', true);
+    if (season.is_current) return back(res, '/admin/league', 'This is the current season. Make another season current before deleting it.', true);
+    if (get('SELECT COUNT(*) AS n FROM seasons').n <= 1) return back(res, '/admin/league', 'The league needs at least one season', true);
     const n = get('SELECT COUNT(*) AS n FROM games WHERE season_id = ?', id).n;
     if (n) return back(res, '/admin/league', 'Delete the season\'s games first', true);
     run('DELETE FROM seasons WHERE id = ?', id);
@@ -641,17 +646,23 @@ function consoleState(gameId) {
         .map(p => ({ id: p.id, number: p.number || '', first: p.first_name, last: p.last_name, pos: p.position, status: p.status, letter: p.letter || null, apGames: p.status === 'AP' ? (apGames.get(`${tid}:${p.id}`) || 0) : null, susp: suspOf(p.id) })),
       staffSusp: suspended.filter(x => !x.s.player_id && x.team_id === tid).map(x => ({ who: x.s.who, note: suspLib.gameNote(x), why: x.s.infraction })),
       lineup: lineup.filter(l => l.team_id === tid).map(l => l.player_id),
+      // before puck drop: the goalie who'll start unless the scorekeeper picks another
+      expectedStarter: g.status === 'scheduled' || g.status === 'postponed' ? games.defaultStarter(g, tid) : null,
     };
   };
   return {
     serverNow: Date.now(),
     game: {
       id: g.id, status: g.status, game_type: g.game_type, date: g.date, time: g.time, venue: g.venue, period: g.period, intermission: !!g.intermission,
-      clockRemaining: fmt.clockRemaining(g), clockRunning: !!g.clock_running, periodLength: fmt.periodLengthSec(g.period || 1, g.game_type, s),
+      // to the millisecond (the website rounds to seconds), so a refresh never sets the console's running clock back
+      clockRemaining: g.clock_mode === 'arena' || g.clock_remaining == null ? null
+        : g.clock_running && g.clock_set_at ? Math.max(0, g.clock_remaining - (Date.now() - g.clock_set_at) / 1000) : g.clock_remaining,
+      clockRunning: !!g.clock_running, periodLength: fmt.periodLengthSec(g.period || 1, g.game_type, s),
       periodLengths: Array.from({ length: Math.max(5, (g.period || 1) + 2) }, (_, i) => fmt.periodLengthSec(i || 1, g.game_type, s)),
       periodLabel: fmt.periodLabel(g.period, g.game_type), home_score: g.home_score, away_score: g.away_score, final_type: g.final_type,
       so_winner_team_id: g.so_winner_team_id, suggestedFinal: games.suggestFinalType(g), statusText: fmt.statusText(g),
       star1_id: g.star1_id, star2_id: g.star2_id, star3_id: g.star3_id, attendance: g.attendance, officials: g.officials, notes: g.notes,
+      clockMode: g.clock_mode || 'run',
     },
     home: side(g.home_team_id), away: side(g.away_team_id),
     events: all('SELECT * FROM game_events WHERE game_id = ? ORDER BY period, elapsed, id', g.id),
@@ -674,24 +685,48 @@ api.use((req, res, next) => {
   } catch (e) { next(e); }
 });
 const ok = (req, res) => res.json({ state: consoleState(req.game.id) });
-const wrap = fn => (req, res, next) => { try { fn(req, res); ok(req, res); } catch (e) { next(e); } };
+// The console queues changes on the device and sends each with an id. When the network drops
+// after the server saved a change, the console sends it again: answer the repeat without
+// saving it twice (a goal must not count double). The change and its id are saved together,
+// so this holds across a restart too.
+let requestsSaved = 0;
+const wrap = fn => (req, res, next) => {
+  try {
+    const gid = req.game.id;
+    const rid = String(req.get('X-Request-Id') || '').slice(0, 64);
+    const reply = (id, extra) => res.json(Object.assign(id ? { id, state: consoleState(gid) } : { state: consoleState(gid) }, extra));
+    if (rid) {
+      const done = get('SELECT event_id FROM console_requests WHERE game_id = ? AND request_id = ?', gid, rid);
+      if (done) return reply(done.event_id, { repeat: true });
+    }
+    const id = tx(() => {
+      const r = fn(req, res);
+      if (rid) run('INSERT INTO console_requests (game_id, request_id, event_id, created_at) VALUES (?, ?, ?, ?)', gid, rid, typeof r === 'number' ? r : null, Date.now());
+      return r;
+    });
+    if (rid && ++requestsSaved % 500 === 0) run('DELETE FROM console_requests WHERE created_at < ?', Date.now() - 14 * 86400e3);
+    reply(typeof id === 'number' ? id : null);
+  } catch (e) { next(e); }
+};
 
 api.get('/state', (req, res) => ok(req, res));
-api.post('/start', wrap(req => games.startGame(req.game.id)));
-api.post('/clock', wrap(req => games.clock(req.game.id, req.body.action, req.body.value)));
+api.post('/start', wrap(req => { games.startGame(req.game.id, { clock_mode: req.body.clock_mode }); }));
+api.post('/clock', wrap(req => { games.clock(req.game.id, req.body.action, req.body.value); }));
+// the new event's id comes back too, so the console can undo it
 api.post('/events', wrap(req => games.addEvent(req.game.id, req.body)));
-api.post('/events/:eid', wrap(req => games.updateEvent(req.game.id, req.params.eid, req.body)));
-api.post('/events/:eid/delete', wrap(req => games.deleteEvent(req.game.id, req.params.eid)));
+api.post('/events/:eid', wrap(req => { games.updateEvent(req.game.id, req.params.eid, req.body); }));
+api.post('/events/:eid/delete', wrap(req => { games.deleteEvent(req.game.id, req.params.eid); }));
 api.post('/shots', wrap(req => {
   if (req.body.delta != null) games.adjustShots(req.game.id, req.body.team_id, req.body.period, req.body.delta, req.body.player_id);
   else games.setShots(req.game.id, req.body.team_id, req.body.period, req.body.shots);
 }));
-api.post('/pstats', wrap(req => games.setPlayerStats(req.game.id, req.body.player_id, req.body)));
-api.post('/starter', wrap(req => games.setStarter(req.game.id, req.body.team_id, req.body.player_id)));
-api.post('/lineup', wrap(req => games.setLineup(req.game.id, req.body.team_id, Array.isArray(req.body.player_ids) ? req.body.player_ids : [])));
-api.post('/final', wrap(req => games.finalize(req.game.id, req.body.final_type, req.body.so_winner_team_id)));
-api.post('/reopen', wrap(req => games.reopen(req.game.id)));
-api.post('/meta', wrap(req => games.setMeta(req.game.id, req.body)));
+api.post('/pstats', wrap(req => { games.setPlayerStats(req.game.id, req.body.player_id, req.body); }));
+api.post('/starter', wrap(req => { games.setStarter(req.game.id, req.body.team_id, req.body.player_id); }));
+api.post('/lineup', wrap(req => { games.setLineup(req.game.id, req.body.team_id, Array.isArray(req.body.player_ids) ? req.body.player_ids : []); }));
+api.post('/lineup/add', wrap(req => { games.addToLineup(req.game.id, req.body.team_id, req.body.player_id); }));
+api.post('/final', wrap(req => { games.finalize(req.game.id, req.body.final_type, req.body.so_winner_team_id); }));
+api.post('/reopen', wrap(req => { games.reopen(req.game.id); }));
+api.post('/meta', wrap(req => { games.setMeta(req.game.id, req.body); }));
 
 // ---------------------------------------------------------------------------
 // News

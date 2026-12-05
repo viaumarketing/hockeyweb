@@ -19,6 +19,8 @@ function addColumn(table, col, def) {
 addColumn('games', 'series_id', 'INTEGER REFERENCES playoff_series(id) ON DELETE SET NULL');
 addColumn('games', 'auto_cancelled', 'INTEGER NOT NULL DEFAULT 0');   // "if necessary" game not needed: series already decided
 addColumn('game_events', 'penalty_class_id', 'INTEGER REFERENCES penalty_classes(id) ON DELETE SET NULL');
+addColumn('game_events', 'served_by_id', 'INTEGER REFERENCES players(id) ON DELETE SET NULL');   // who sits a bench or goalie penalty
+addColumn('games', 'clock_mode', "TEXT NOT NULL DEFAULT 'run'");   // 'run': the scorekeeper runs the clock; 'arena': times are typed from the arena clock
 db.exec('CREATE INDEX IF NOT EXISTS games_series ON games(series_id)');
 
 // Data version: bumped on every write so computed stats can be cached safely.

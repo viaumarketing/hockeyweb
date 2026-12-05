@@ -91,7 +91,7 @@ const OFFICIALS = ['M. Leduc', 'J. Brennan', 'S. Ouimet', 'K. Patterson', 'D. La
 function wipe() {
   db.exec('PRAGMA foreign_keys = OFF');
   for (const t of ['home_dates', 'playoff_series', 'playoff_teams', 'playoffs', 'penalty_reviews', 'suspension_moves', 'suspensions', 'trade_items', 'trade_teams', 'trades', 'draft_picks', 'draft_prospects', 'draft_order', 'drafts', 'list_entries', 'player_lists',
-    'goal_onice', 'game_player_stats', 'sessions', 'users', 'sponsors', 'news', 'game_lineups', 'game_shots', 'game_events', 'games', 'staff', 'roster', 'players', 'teams', 'divisions', 'seasons', 'settings']) {
+    'goal_onice', 'console_requests', 'game_player_stats', 'sessions', 'users', 'sponsors', 'news', 'game_lineups', 'game_shots', 'game_events', 'games', 'staff', 'roster', 'players', 'teams', 'divisions', 'seasons', 'settings']) {
     db.exec(`DELETE FROM ${t}`);
   }
   db.exec('PRAGMA foreign_keys = ON');
@@ -833,8 +833,10 @@ function seedNews(seasonId, teamIds, rosters, today, champId) {
   }
 }
 
+// A brand-new database: nothing in it at all. Seeding starts by wiping, so a league that has
+// any users, teams or seasons is never treated as empty.
 function isEmpty() {
-  return !get('SELECT id FROM seasons LIMIT 1');
+  return !get('SELECT 1 FROM users LIMIT 1') && !get('SELECT 1 FROM teams LIMIT 1') && !get('SELECT 1 FROM seasons LIMIT 1');
 }
 
 // The demo league's home dates: every team's home games this season are its booked ice, plus a few
