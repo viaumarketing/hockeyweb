@@ -27,6 +27,7 @@
       <% } %>
       <% if (u.role !== 'scorekeeper') { %>
         <li><a class="<%= _p.startsWith('/admin/players') ? 'on' : '' %>" href="/admin/players"><span class="ic">🏒</span>Players</a></li>
+        <li><a class="<%= _p.startsWith('/admin/suspensions') ? 'on' : '' %>" href="/admin/suspensions"><span class="ic">🚫</span>Suspensions<% if (disc.review) { %><span class="nav-badge" title="Penalties waiting for review"><%= disc.review %></span><% } else if (disc.current && u.role === 'team') { %><span class="nav-badge"><%= disc.current %></span><% } %></a></li>
         <li><a class="<%= _p.startsWith('/admin/news') ? 'on' : '' %>" href="/admin/news"><span class="ic">📰</span>News</a></li>
         <li><a class="<%= _p.startsWith('/admin/sponsors') ? 'on' : '' %>" href="/admin/sponsors"><span class="ic">🤝</span>Sponsors</a></li>
         <li class="hd">Player movement</li>

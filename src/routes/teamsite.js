@@ -83,7 +83,7 @@ router.get('/transactions', (req, res) => {
 });
 
 router.get('/about', (req, res) => {
-  res.render('teamsite/page', { view: 'about', title: 'Team Info', heading: 'Team Info', sub: req.siteTeam.arena || '', staff: all('SELECT * FROM staff WHERE team_id = ? ORDER BY sort_order, id', req.siteTeam.id) });
+  res.render('teamsite/page', { view: 'about', title: 'Team Info', heading: 'Team Info', sub: req.siteTeam.arena || '', staff: require('../lib/suspensions').decorateStaff(all('SELECT * FROM staff WHERE team_id = ? ORDER BY sort_order, id', req.siteTeam.id), { publicOnly: true }) });
 });
 
 router.get('/games/:id', (req, res, next) => {

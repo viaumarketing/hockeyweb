@@ -1,0 +1,70 @@
+<%- include('_head', { topActions: '<a class="btn" href="/admin/suspensions">← All suspensions</a>' + (s.player_id && s.public && s.state !== 'rescinded' ? ` <a class="btn" href="/players/${s.player_id}" target="_blank">Player profile ↗</a>` : '') }) %>
+<div class="grid g-2" style="align-items:start">
+  <div class="stack">
+    <div class="card">
+      <div class="card-h"><h2><%= s.person_name %></h2><span class="susp-chip <%= s.state %>"><%= s.stateLabel %></span></div>
+      <dl class="bio-grid" style="margin:0">
+        <div><dt>Role</dt><dd><%= s.isStaff ? (s.person_role || 'Team staff') : 'Player' %></dd></div>
+        <div><dt>Team</dt><dd><span class="team-cell" style="display:inline-flex"><img src="<%= teamLogo(s.team) %>" alt=""><%= s.team.city %> <%= s.team.name %></span></dd></div>
+        <div><dt>Reason</dt><dd><%= s.infraction %></dd></div>
+        <div><dt>Length</dt><dd><%= s.lengthText %></dd></div>
+        <div><dt>Starts</dt><dd><%= fmt.fmtDate(s.start_date, 'medium') %></dd></div>
+        <div><dt>Progress</dt><dd><%= s.progressText %></dd></div>
+        <div><dt>Incident</dt><dd><% if (incident) { %><a href="/admin/games/<%= incident.id %>"><%= fmt.fmtDate(incident.date, 'medium') %> · <%= incident.away.abbr %> @ <%= incident.home.abbr %></a><% } else { %>—<% } %></dd></div>
+        <div><dt>Website</dt><dd><%= s.public ? 'Published' : 'Not published' %></dd></div>
+      </dl>
+      <% if (s.moves.length) { %><div class="card-b small" style="border-top:1px solid var(--line-2)"><% for (const m of s.moves) { %>Traded to the <b><%= m.team ? m.team.city + ' ' + m.team.name : '?' %></b> on <%= fmt.fmtDate(m.from, 'medium') %>: the rest is served with their games.<br><% } %></div><% } %>
+      <% if (s.end_note) { %><div class="card-b small" style="border-top:1px solid var(--line-2)"><b><%= s.state === 'rescinded' ? 'Rescinded' : 'Lifted' %>:</b> <%= s.end_note %></div><% } %>
+      <% if (s.notes) { %><div class="card-b small" style="border-top:1px solid var(--line-2)"><b>Notes:</b> <%= s.notes %></div><% } %>
+      <div class="card-b small muted" style="border-top:1px solid var(--line-2)">Entered <%= s.created_at ? fmt.relTime(s.created_at) : '' %><%= created ? ' by ' + (created.name || created.email) : '' %></div>
+    </div>
+
+    <div class="card">
+      <div class="card-h"><h3>Games <%= s.state === 'upcoming' || s.state === 'active' ? 'missed' : 'covered' %></h3><span class="small muted"><%= s.kind === 'games' ? 'Next ' + s.games + ' league games after the incident' : s.kind === 'date' ? 'Every game ' + fmt.fmtDate(s.start_date, 'medium') + ' – ' + fmt.fmtDate(s.end_date, 'medium') : 'Every game until reinstated' %></span></div>
+      <div class="tbl-wrap"><table class="tbl admin-tbl">
+        <tbody>
+        <% if (s.served_adjust && s.kind === 'games') { %><tr><td class="small muted">1–<%= s.served_adjust %></td><td colspan="3" class="small muted">Served before it was entered here</td></tr><% } %>
+        <% for (const g of covered) { const home = g.home_team_id === g.servingTeam.id, opp = home ? g.away : g.home; %>
+          <tr>
+            <td class="small nowrap"><%= s.kind === 'games' ? 'Game ' + g.nth : '' %></td>
+            <td class="nowrap small"><%= fmt.fmtDate(g.date, 'medium') %></td>
+            <td><a class="team-cell" style="display:inline-flex" href="/admin/games/<%= g.id %>"><img src="<%= teamLogo(g.servingTeam) %>" alt=""><%= g.servingTeam.abbr %> <%= home ? 'vs' : '@' %> <%= opp.abbr %></a></td>
+            <td class="small nowrap"><%= g.status === 'final' ? '✓ Served' : g.status === 'live' ? '● Serving now' : 'Upcoming' %></td>
+          </tr>
+        <% } %>
+        <% if (!covered.length && !s.served_adjust) { %><tr><td class="empty"><%= s.state === 'rescinded' ? 'Rescinded: no games count.' : 'No games on the schedule yet.' %></td></tr><% } %>
+        <% if (s.carriesOver) { %><tr><td colspan="4" class="small muted"><%= s.remaining - s.upcomingGames.length %> more game(s) carry over to the next games scheduled (playoffs or next season).</td></tr><% } %>
+        </tbody>
+      </table></div>
+    </div>
+  </div>
+
+  <% if (isAdmin) { %>
+  <div class="stack">
+    <div class="card"><div class="card-h"><h3>League decision</h3></div><div class="card-b stack" style="gap:12px">
+      <% if (s.status === 'active') { %>
+        <form method="post" action="/admin/suspensions/<%= s.id %>" class="form-grid" style="grid-template-columns:1fr auto auto;align-items:end">
+          <label class="field"><span>Note (optional)</span><input type="text" name="end_note" maxlength="300" placeholder="e.g. Reduced on appeal"></label>
+          <button class="btn btn-ok" name="action" value="lift" data-confirm="Lift this suspension now? Games from now on are no longer missed.">Lift now</button>
+          <button class="btn" name="action" value="rescind" data-confirm="Rescind this suspension? It will be treated as if it never happened and removed from the website.">Rescind</button>
+        </form>
+        <p class="small muted" style="margin:0"><b>Lift</b> ends it early and keeps the games already missed. <b>Rescind</b> cancels it completely (for example, overturned on appeal).</p>
+      <% } else { %>
+        <form method="post" action="/admin/suspensions/<%= s.id %>" class="form-actions" style="margin:0">
+          <button class="btn" name="action" value="reinstate">Put back in effect</button>
+        </form>
+      <% } %>
+      <form method="post" action="/admin/suspensions/<%= s.id %>" class="form-actions" style="margin:0">
+        <button class="btn btn-danger btn-sm" name="action" value="delete" data-confirm="Delete this suspension record permanently?">Delete record</button>
+      </form>
+    </div></div>
+    <div class="card"><div class="card-h"><h3>Edit</h3></div><div class="card-b">
+      <form method="post" action="/admin/suspensions/<%= s.id %>" class="form-grid">
+        <input type="hidden" name="action" value="save">
+        <%- include('_suspension-fields', { team: s.team, submit: 'Save changes' }) %>
+      </form>
+    </div></div>
+  </div>
+  <% } %>
+</div>
+<%- include('_foot') %>

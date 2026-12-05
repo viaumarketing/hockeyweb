@@ -193,13 +193,18 @@ function setPlayerStats(gameId, playerId, d) {
   live.publish(g.id);
 }
 
+// Default lineups: each team's active roster, leaving out anyone serving a suspension in this game
 function ensureLineups(gameId) {
   const g = getGame(gameId);
+  const suspended = require('./suspensions').suspendedPlayerIds(g.id);
   for (const tid of [g.home_team_id, g.away_team_id]) {
     const has = get('SELECT COUNT(*) AS n FROM game_lineups WHERE game_id = ? AND team_id = ?', g.id, tid).n;
     if (has) continue;
     const players = all("SELECT player_id FROM roster WHERE season_id = ? AND team_id = ? AND status = 'active'", g.season_id, tid);
-    for (const p of players) run('INSERT OR IGNORE INTO game_lineups (game_id, team_id, player_id) VALUES (?, ?, ?)', g.id, tid, p.player_id);
+    for (const p of players) {
+      if (suspended.has(p.player_id)) continue;
+      run('INSERT OR IGNORE INTO game_lineups (game_id, team_id, player_id) VALUES (?, ?, ?)', g.id, tid, p.player_id);
+    }
   }
 }
 
@@ -217,12 +222,14 @@ function setLineup(gameId, teamId, playerIds) {
 }
 
 function defaultStarter(g, teamId) {
-  // the goalie with the most starts this season, otherwise the first roster goalie
-  const r = get(`SELECT r.player_id FROM roster r JOIN players p ON p.id = r.player_id
+  // the goalie with the most starts this season, otherwise the first roster goalie (never a suspended one)
+  const suspended = require('./suspensions').suspendedPlayerIds(g.id);
+  const r = all(`SELECT r.player_id FROM roster r JOIN players p ON p.id = r.player_id
     LEFT JOIN (SELECT e.player_id, COUNT(*) AS n FROM game_events e JOIN games gg ON gg.id = e.game_id
                WHERE e.type = 'goalie' AND gg.season_id = ? AND e.team_id = ? GROUP BY e.player_id) st ON st.player_id = r.player_id
     WHERE r.season_id = ? AND r.team_id = ? AND p.position = 'G' AND r.status = 'active'
-    ORDER BY COALESCE(st.n, 0) DESC, CAST(r.number AS INTEGER) LIMIT 1`, g.season_id, teamId, g.season_id, teamId);
+    ORDER BY COALESCE(st.n, 0) DESC, CAST(r.number AS INTEGER)`, g.season_id, teamId, g.season_id, teamId)
+    .find(x => !suspended.has(x.player_id));
   return r ? r.player_id : null;
 }
 

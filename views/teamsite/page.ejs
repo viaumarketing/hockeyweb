@@ -24,7 +24,7 @@
     <%- include('../partials/team-roster', { team: T }) %>
     <% if (staff.length) { %>
     <div class="section-title" style="margin-top:28px"><h2>Hockey Operations</h2></div>
-    <div class="card"><div class="bio-grid"><% for (const m of staff) { %><div><dt><%= m.role %></dt><dd><%= m.name %></dd></div><% } %></div></div>
+    <div class="card"><div class="bio-grid"><% for (const m of staff) { %><div><dt><%= m.role %></dt><dd><%= m.name %><% if (m.susp) { %> <span class="desig susp" title="Suspended: <%= m.susp.infraction %>">SUSP</span><% } %></dd></div><% } %></div></div>
     <% } %>
   <% } else if (view === 'stats') { %>
     <%- include('../partials/team-stats', { team: T }) %>
@@ -67,7 +67,7 @@
     <div class="layout">
       <div class="stack">
         <div class="card"><div class="card-b prose" style="font-size:16px"><%- T.about ? md.render(T.about) : '<p>Team information coming soon.</p>' %></div></div>
-        <% if (staff.length) { %><div class="card"><div class="card-h"><h2>Front Office &amp; Coaching Staff</h2></div><div class="bio-grid"><% for (const m of staff) { %><div><dt><%= m.role %></dt><dd><%= m.name %></dd></div><% } %></div></div><% } %>
+        <% if (staff.length) { %><div class="card"><div class="card-h"><h2>Front Office &amp; Coaching Staff</h2></div><div class="bio-grid"><% for (const m of staff) { %><div><dt><%= m.role %></dt><dd><%= m.name %><% if (m.susp) { %> <span class="desig susp" title="Suspended: <%= m.susp.infraction %>">SUSP</span><% } %></dd></div><% } %></div></div><% } %>
       </div>
       <aside class="stack">
         <div class="card" id="tickets"><div class="card-h"><h3>Tickets</h3></div><div class="card-b small">

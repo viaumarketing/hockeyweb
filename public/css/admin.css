@@ -249,3 +249,22 @@ dialog.sk-dlg::backdrop { background: rgba(2, 6, 23, .7); }
   .room-pick { position: static; order: -1; }
   .trade-build { grid-template-columns: 1fr; }
 }
+
+/* segmented radio choice (light) */
+.choice { display: flex; flex-wrap: wrap; gap: 6px; }
+.choice label { display: inline-flex; }
+.choice input { position: absolute; opacity: 0; pointer-events: none; }
+.choice span { padding: 8px 14px; border-radius: 9px; border: 1px solid #cbd5e1; background: #fff; font-weight: 700; font-size: 13.5px; cursor: pointer; }
+.choice input:checked + span { background: var(--brand, #0b2346); border-color: var(--brand, #0b2346); color: #fff; }
+.choice input:focus-visible + span { box-shadow: 0 0 0 3px rgba(59, 130, 246, .35); }
+[hidden] { display: none !important; }
+
+/* scorekeeper console: designations and suspensions */
+.sk-desig { display: inline-block; min-width: 16px; padding: 0 4px; border-radius: 4px; background: #334155; color: #e2e8f0; font-size: 10.5px; font-weight: 800; text-align: center; line-height: 16px; vertical-align: 1px; }
+.sk-desig.ap { background: #3730a3; color: #e0e7ff; }
+.sk-desig.susp { background: #b91c1c; color: #fff; }
+.sk-susp { margin: 8px 0 10px; padding: 8px 10px; border-radius: 8px; background: #2a1215; border: 1px solid #7f1d1d; color: #fecaca; font-size: 13px; text-align: left; }
+.sk-lu label.is-susp { color: #fca5a5; }
+.sk-lu .sk-form label.lu-p { flex-direction: row; align-items: center; gap: 10px; font-size: 14px; font-weight: 500; color: #e2e8f0; text-transform: none; letter-spacing: 0; }
+.sk-lu .sk-form label.lu-p input { flex: none; width: 18px; height: 18px; padding: 0; }
+.sk-lu .sk-form label.lu-p.is-susp { color: #fca5a5; }

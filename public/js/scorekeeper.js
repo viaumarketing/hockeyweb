@@ -271,7 +271,19 @@
     var h = '';
     if (p.letter) h += ' <span class="sk-desig">' + esc(p.letter) + '</span>';
     if (p.status === 'AP') h += ' <span class="sk-desig ap">AP</span>';
+    if (p.susp) h += ' <span class="sk-desig susp" title="' + esc(p.susp.why) + '">SUSP</span>';
     return h;
+  }
+  function suspNote(p) {
+    if (!p || !p.susp) return '';
+    return ' <span style="color:#f87171;font-size:12px;font-weight:700">Suspended · ' + esc(p.susp.note) + '</span>';
+  }
+  // who can't play or coach in this game: suspended players and staff of both teams
+  function suspendedHtml(t) {
+    var rows = t.roster.filter(function (p) { return p.susp; }).map(function (p) { return esc((p.number ? '#' + p.number + ' ' : '') + p.first + ' ' + p.last) + ' <span style="color:#94a3b8">(' + esc(p.susp.note) + ')</span>'; })
+      .concat((t.staffSusp || []).map(function (m) { return esc(m.who) + ' <span style="color:#94a3b8">(' + esc(m.note) + ')</span>'; }));
+    if (!rows.length) return '';
+    return '<div class="sk-susp"><b>' + esc(t.abbr) + ' suspended:</b> ' + rows.join(' · ') + '</div>';
   }
   function apNote(p) {
     if (!p || p.status !== 'AP') return '';
@@ -378,7 +390,8 @@
         '<div class="sk-period">Puck drop ' + esc(g.time ? g.time : '') + '</div>' +
         '<div class="sk-clock" style="cursor:default">' + mmss(periodLen(1)) + '</div>' +
         '<button class="sk-btn goal big" data-act="start-game">▶ Start game</button>' +
-        '<p class="small" style="color:#94a3b8;margin:0">Starting loads both teams\' active rosters as the lineups and sets the usual starting goalies. Adjust them in the Lineups tab.</p>';
+        '<p class="small" style="color:#94a3b8;margin:0">Starting loads both teams\' active rosters as the lineups (leaving out suspended players) and sets the usual starting goalies. Adjust them in the Lineups tab.</p>' +
+        suspendedHtml(state.away) + suspendedHtml(state.home);
     } else if (g.status === 'final') {
       h += '<div class="sk-status">Game over</div>' +
         '<div class="sk-period" style="color:#4ade80">' + esc(g.final_type && g.final_type !== 'REG' ? 'Final / ' + g.final_type : 'Final') + '</div>' +
@@ -484,10 +497,11 @@
       var start = sortedEvents().filter(function (e) { return e.type === 'goalie' && e.team_id === t.id; })[0];
       return '<form class="sk-form" data-form="lineup" data-team="' + t.id + '">' +
         '<h3 style="display:flex;align-items:center;gap:8px"><img src="' + esc(t.logo) + '" alt="" width="28" height="28">' + esc(t.city + ' ' + t.name) + ' <span style="color:#94a3b8;font-size:13px;font-weight:600">' + t.lineup.length + ' dressed</span></h3>' +
+        suspendedHtml(t) +
         '<label style="margin-bottom:10px">Starting goalie<select name="starter" data-starter="' + t.id + '"><option value="">— none —</option>' +
         goalies.map(function (p) { return '<option value="' + p.id + '"' + (start && start.player_id === p.id ? ' selected' : '') + '>' + esc(pname(p.id)) + '</option>'; }).join('') + '</select></label>' +
         t.roster.map(function (p) {
-          return '<label><input type="checkbox" name="p" value="' + p.id + '"' + (inLu[p.id] ? ' checked' : '') + '><span class="n">' + esc(p.number) + '</span> ' + esc(p.first + ' ' + p.last) + badges(p) + ' <span style="color:#64748b">' + esc(p.pos) + (['active', 'AP'].indexOf(p.status) < 0 ? ' · ' + esc(p.status) : '') + '</span>' + apNote(p) + '</label>';
+          return '<label class="lu-p' + (p.susp ? ' is-susp' : '') + '"><input type="checkbox" name="p" value="' + p.id + '"' + (inLu[p.id] ? ' checked' : '') + '><span class="n">' + esc(p.number) + '</span> ' + esc(p.first + ' ' + p.last) + badges(p) + ' <span style="color:#64748b">' + esc(p.pos) + (['active', 'AP'].indexOf(p.status) < 0 ? ' · ' + esc(p.status) : '') + '</span>' + apNote(p) + suspNote(p) + '</label>';
         }).join('') +
         '<div style="display:flex;gap:8px;margin-top:10px"><button type="button" class="sk-btn sm ghost" data-act="lu-all">Select active</button><button type="submit" class="sk-btn sm blue">Save lineup</button></div>' +
         '</form>';
@@ -889,7 +903,7 @@
         var t = teamById(f.getAttribute('data-team'));
         f.querySelectorAll('input[name=p]').forEach(function (cb) {
           var p = player(cb.value);
-          cb.checked = !!p && t.roster.some(function (r) { return r.id === p.id && r.status === 'active'; });
+          cb.checked = !!p && t.roster.some(function (r) { return r.id === p.id && r.status === 'active' && !r.susp; });
         });
         dirty = true;
         break;
@@ -942,7 +956,11 @@
     e.preventDefault();
     var fd = new FormData(f);
     if (kind === 'lineup') {
-      send('/lineup', { team_id: Number(f.getAttribute('data-team')), player_ids: fd.getAll('p').map(Number) });
+      var luTeam = teamById(f.getAttribute('data-team'));
+      var picked = fd.getAll('p').map(Number);
+      var susp = luTeam.roster.filter(function (r) { return r.susp && picked.indexOf(r.id) >= 0; });
+      if (susp.length && !confirm(susp.map(function (r) { return r.first + ' ' + r.last; }).join(', ') + (susp.length === 1 ? ' is' : ' are') + ' suspended for this game. Dress anyway?')) return;
+      send('/lineup', { team_id: Number(f.getAttribute('data-team')), player_ids: picked });
       toast('Lineup saved', true);
     } else if (kind === 'toi-paste') {
       var team = teamById(f.getAttribute('data-team'));

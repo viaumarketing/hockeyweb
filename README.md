@@ -9,6 +9,7 @@ HockeyWeb is a complete platform for running a hockey league:
 - **Live draft**: teams sign in to a draft room and make their pick when they're on the clock. Fans follow the board live on the website.
 - **Trades**: teams propose trades; every team involved accepts, then the league approves. Players, draft picks and list rights move automatically.
 - **Player lists**: protected lists, affiliate lists and any other list the league creates, with players from the system or external players.
+- **Suspensions**: suspend players, coaches and team staff for a number of games, until a date or indefinitely. A suspended person is marked on their profile, the roster and every game sheet they miss.
 - **Admin panel**: manage seasons, divisions, teams, rosters (with CSV import), players, the schedule (with an automatic generator and CSV import), results, news, sponsors, users and branding.
 - **Sharing**: embeddable widgets, a public JSON API and calendar (ICS) feeds.
 
@@ -136,10 +137,34 @@ Fans follow the board live at `/draft` (by round or by team), with the team on t
 
 Trades waiting for someone show on the dashboard and as a badge in the menu. Approved trades are published at `/transactions`, on each team website's Transactions page and on player profiles.
 
+## Suspensions
+
+**Admin → Suspensions → + New suspension**. Choose the team, then the person: a player on the roster, a coach or staff member, or anyone else (type their name and role). Enter the reason, the game where it happened, and the length:
+
+- **Number of games**: the team's next *N* league games after the incident. Postponed, cancelled and exhibition games don't count. If some games were served before you entered it, put them in *Games already served*.
+- **Until a date**: every game from the start date through the end date.
+- **Indefinite**: every game until the league lifts it.
+
+Games are counted from the schedule automatically, so there is nothing to update after each game. If the schedule runs out, the games left carry over to the next games scheduled. If a suspended player is traded, the rest is served with the new team's games.
+
+While a suspension is in effect:
+
+- The **player profile** shows a *SUSPENDED* badge, the games served (for example 1 of 3) and the next game they miss. Their full suspension history is listed under *Discipline*.
+- **Game sheets** (preview and box score) list who is suspended for that game, with *SUSP* next to the player in the lineup and next to the penalty that caused it.
+- **Team rosters**, staff lists and the team website show a *SUSP* badge.
+- The **scorekeeper console** lists who is suspended before the game starts. Suspended players are left out of the starting lineup and can't be the default starting goalie. If the scorekeeper dresses one anyway, the console asks them to confirm.
+- Fans can see every suspension at `/suspensions`, and the API at `/api/v1/suspensions`.
+
+The league can **Lift** a suspension (end it early and keep the games already missed) or **Rescind** it (cancel it completely and remove it from the website, for example after an appeal). Untick *Publish on the website* to keep a suspension internal.
+
+**Penalties to review**: match penalties, game misconducts, gross misconducts and any penalty of 20 minutes or more go into a review list on the Suspensions page, with a badge in the menu. Click *Suspend…* (the form is filled in from the penalty) or *No suspension*. Change the minutes under **Settings → Discipline review**. Penalties on a game sheet in the admin panel also have a *Suspend…* button.
+
+Team managers see their own team's suspensions under **Suspensions**; only the league office can create or change them.
+
 ## Widgets, API and calendars
 
 - **Widgets** (`/embed/scoreboard`, `/embed/standings`, `/embed/schedule`, `/embed/leaders`, `/embed/news`): copy the iframe code from **Admin → Widgets & API** and paste it into any site (WordPress, Wix, Squarespace). Widgets update live.
-- **JSON API** (`/api/v1/...`): read-only and CORS-enabled. Covers league, teams, standings, schedule, scoreboard, games, stats, players, news, drafts, transactions and public lists. Live streams (Server-Sent Events) are at `/api/live?games=1,2` for games and `/api/live?draft=1` for a draft.
+- **JSON API** (`/api/v1/...`): read-only and CORS-enabled. Covers league, teams, standings, schedule, scoreboard, games, stats, players, news, drafts, transactions, public lists and suspensions. Live streams (Server-Sent Events) are at `/api/live?games=1,2` for games and `/api/live?draft=1` for a draft.
 - **Calendars**: `/schedule.ics` and `/teams/<slug>/schedule.ics` can be subscribed to in Google, Apple or Outlook calendars.
 - **CSV export**: on the schedule and stats pages.
 

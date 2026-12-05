@@ -51,7 +51,7 @@
   <section id="schedule"><div class="section-title"><h2>Schedule &amp; Results</h2><a class="small" href="/schedule?team=<%= team.slug %>">Full schedule →</a></div><%- include('../partials/team-schedule') %></section>
   <section id="stats"><div class="section-title"><h2>Statistics</h2></div><%- include('../partials/team-stats') %></section>
   <section id="staff"><div class="section-title"><h2>Hockey Operations</h2></div>
-    <div class="card"><div class="bio-grid"><% for (const m of staff) { %><div><dt><%= m.role %></dt><dd><%= m.name %></dd></div><% } %><% if (!staff.length) { %><div class="empty">Staff not posted.</div><% } %></div></div>
+    <div class="card"><div class="bio-grid"><% for (const m of staff) { %><div><dt><%= m.role %></dt><dd><%= m.name %><% if (m.susp) { %> <span class="desig susp" title="Suspended: <%= m.susp.infraction %>">SUSP</span><% } %></dd></div><% } %><% if (!staff.length) { %><div class="empty">Staff not posted.</div><% } %></div></div>
   </section>
 </div></main>
 <%- include('../partials/foot') %>

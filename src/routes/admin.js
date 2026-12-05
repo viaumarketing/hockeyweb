@@ -35,6 +35,7 @@ router.use((req, res, next) => {
   res.locals.myTeam = req.user.team_id ? st.teamsMap().map.get(req.user.team_id) : null;
   res.locals.tradeBadge = req.user.role === 'scorekeeper' ? 0 : require('../lib/trades').needsAction(req.user).length;
   res.locals.liveDraft = get("SELECT id, name FROM drafts WHERE status IN ('live', 'paused') ORDER BY id DESC LIMIT 1") || null;
+  res.locals.disc = require('./admin-discipline').counts(req.user);
   res.set('Cache-Control', 'no-store');
   next();
 });
@@ -63,6 +64,7 @@ function seasonParam(req) {
 router.use(require('./admin-lists'));
 router.use(require('./admin-trades'));
 router.use(require('./admin-drafts'));
+router.use(require('./admin-discipline'));
 
 // ---------------------------------------------------------------------------
 // Dashboard
@@ -108,6 +110,7 @@ router.post('/settings', adminOnly, upload.any(), (req, res) => {
     if (k in b) out[k] = String(Math.max(0, Math.min(60, Number(b[k]) || 0)));
   }
   if ('ap_game_limit' in b) out.ap_game_limit = String(Math.max(0, Math.min(99, Math.floor(Number(b.ap_game_limit) || 0))));
+  if ('review_pim' in b) out.review_pim = String(Math.max(0, Math.min(99, Math.floor(Number(b.review_pim) || 0))));
   out.base_domain = str(b.base_domain).toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '');
   if (!out.league_name) out.league_name = s.league_name;
   setSettings(out);
@@ -261,7 +264,7 @@ router.get('/teams/:id/roster', (req, res) => {
   if (!t) throw notFound();
   guardTeam(req, t.id);
   const season = seasonParam(req);
-  const roster = season ? st.teamRoster(season.id, t.id) : [];
+  const roster = season ? require('../lib/suspensions').decorateRoster(st.teamRoster(season.id, t.id)) : [];
   res.render('admin/roster', { title: `${t.name} Roster`, t, rseason: season, roster, apGames: season ? st.apGameCounts(season.id) : new Map() });
 });
 
@@ -486,7 +489,8 @@ router.get('/games/:id', (req, res) => {
   const g = games.getGame(req.params.id);
   if (!canScore(req.user, g)) throw forbid();
   const detail = st.gameDetail(g.id);
-  res.render('admin/game-form', { title: `Game #${g.game_number || g.id}`, g, detail });
+  const susp = require('../lib/suspensions');
+  res.render('admin/game-form', { title: `Game #${g.game_number || g.id}`, g, detail, suspended: susp.forGame(g.id), penaltySusp: susp.byEvent(g.id), gameNote: susp.gameNote });
 });
 router.post('/games/:id', (req, res) => {
   const g = games.getGame(req.params.id);
@@ -529,12 +533,16 @@ function consoleState(gameId) {
   const teams = st.teamsMap().map;
   const lineup = all('SELECT team_id, player_id FROM game_lineups WHERE game_id = ?', g.id);
   const apGames = st.apGameCounts(g.season_id);
+  const suspLib = require('../lib/suspensions');
+  const suspended = suspLib.forGame(g.id);
+  const suspOf = pid => { const x = suspended.find(y => y.s.player_id === pid); return x ? { note: suspLib.gameNote(x), why: x.s.infraction } : null; };
   const side = tid => {
     const t = teams.get(tid);
     return {
       id: t.id, abbr: t.abbr, city: t.city, name: t.name, color: t.primary_color, color2: t.secondary_color, logo: require('../lib/logo').teamLogoUrl(t),
       roster: st.teamRoster(g.season_id, tid).filter(p => !['released', 'traded'].includes(p.status) || lineup.some(l => l.player_id === p.id))
-        .map(p => ({ id: p.id, number: p.number || '', first: p.first_name, last: p.last_name, pos: p.position, status: p.status, letter: p.letter || null, apGames: p.status === 'AP' ? (apGames.get(`${tid}:${p.id}`) || 0) : null })),
+        .map(p => ({ id: p.id, number: p.number || '', first: p.first_name, last: p.last_name, pos: p.position, status: p.status, letter: p.letter || null, apGames: p.status === 'AP' ? (apGames.get(`${tid}:${p.id}`) || 0) : null, susp: suspOf(p.id) })),
+      staffSusp: suspended.filter(x => !x.s.player_id && x.team_id === tid).map(x => ({ who: x.s.who, note: suspLib.gameNote(x), why: x.s.infraction })),
       lineup: lineup.filter(l => l.team_id === tid).map(l => l.player_id),
     };
   };

@@ -26,6 +26,7 @@ const DEFAULTS = {
   site_url: '',
   base_domain: '',
   ap_game_limit: '0',
+  review_pim: '20',
 };
 
 const NUMERIC = ['points_win', 'points_otl', 'points_sol', 'period_minutes', 'ot_minutes', 'playoff_ot_minutes'];
@@ -40,6 +41,7 @@ function getSettings() {
   for (const row of all('SELECT key, value FROM settings')) s[row.key] = row.value ?? '';
   for (const k of NUMERIC) s[k] = Number(s[k]) || Number(DEFAULTS[k]);
   s.ap_game_limit = Math.max(0, Math.floor(Number(s.ap_game_limit) || 0));
+  s.review_pim = Math.max(0, Math.floor(Number(s.review_pim) || 0));
   cache = s;
   cacheV = v;
   return s;

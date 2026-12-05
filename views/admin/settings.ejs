@@ -23,6 +23,7 @@
       <label class="field"><span>Regular-season OT (minutes)</span><input type="number" name="ot_minutes" value="<%= s.ot_minutes %>" min="1" max="20"></label>
       <label class="field"><span>Playoff OT period (minutes)</span><input type="number" name="playoff_ot_minutes" value="<%= s.playoff_ot_minutes %>" min="1" max="30"></label>
       <label class="field"><span>Affiliate (AP) game limit</span><input type="number" name="ap_game_limit" value="<%= s.ap_game_limit %>" min="0" max="99"><small>Games an affiliate player may dress per season. 0 = no limit. The scorekeeper console warns when a player reaches it.</small></label>
+      <label class="field"><span>Discipline review (penalty minutes)</span><input type="number" name="review_pim" value="<%= s.review_pim %>" min="0" max="99"><small>Penalties of at least this many minutes go to the league's review list under Suspensions, along with every match penalty and game misconduct. 0 = only match penalties and game misconducts.</small></label>
       <label class="field"><span>League time zone</span><select name="timezone"><% for (const z of tzs) { %><option <%= z === s.timezone ? 'selected' : '' %>><%= z %></option><% } %></select></label>
     </div>
   </div></div>

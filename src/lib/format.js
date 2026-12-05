@@ -183,7 +183,7 @@ function relTime(iso) {
   return fmtDate(iso.slice(0, 10), 'medium');
 }
 
-// Captain / alternate captain / affiliate badges for a roster row ({ letter, status } or { letter, rstatus }).
+// Captain / alternate captain / affiliate / suspended badges for a roster row ({ letter, status, susp } or { letter, rstatus }).
 // Returns trusted HTML (fixed strings only).
 function desig(r) {
   if (!r) return '';
@@ -192,6 +192,7 @@ function desig(r) {
   if (r.letter === 'C') h += ' <span class="desig c" title="Captain">C</span>';
   else if (r.letter === 'A') h += ' <span class="desig a" title="Alternate captain">A</span>';
   if (st === 'AP') h += ' <span class="desig ap" title="Affiliate player">AP</span>';
+  if (r.susp) h += ' <span class="desig susp" title="Suspended">SUSP</span>';
   return h;
 }
 function desigName(r) {

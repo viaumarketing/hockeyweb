@@ -203,6 +203,8 @@ function execute(i, season) {
     season.id, i.to_team_id, i.player_id, taken ? null : old.number, old.status === 'AP' ? 'AP' : 'active');
     // the player's list rights held by the old team go with him
     for (const e of all('SELECT id FROM list_entries WHERE player_id = ? AND team_id = ?', i.player_id, i.from_team_id)) lists.moveEntry(e.id, i.to_team_id);
+    // so does the rest of any suspension he is serving
+    require('./suspensions').followTrade(i.player_id, i.to_team_id);
   } else if (i.kind === 'pick') {
     run('UPDATE draft_picks SET team_id = ? WHERE id = ?', i.to_team_id, i.pick_id);
   } else if (i.kind === 'list') {

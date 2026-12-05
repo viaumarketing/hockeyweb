@@ -4,7 +4,7 @@
   <div class="container">
     <%- include('../partials/avatar', { avTeam: team, avNum: cur ? cur.number : '', avPhoto: p.photo_url, avSize: 'lg' }) %>
     <div>
-      <h1><small><%= cur && cur.number ? '#' + cur.number + ' · ' : '' %><%= fmt.posName(p.position) %><%= cur && fmt.desigName(cur) ? ' · ' + fmt.desigName(cur) : '' %></small><%= p.first_name %> <%= p.last_name %><% if (cur && cur.letter) { %> <span class="hero-letter" title="<%= fmt.desigName(cur) %>"><%= cur.letter %></span><% } %></h1>
+      <h1><small><%= cur && cur.number ? '#' + cur.number + ' · ' : '' %><%= fmt.posName(p.position) %><%= cur && fmt.desigName(cur) ? ' · ' + fmt.desigName(cur) : '' %></small><%= p.first_name %> <%= p.last_name %><% if (cur && cur.letter) { %> <span class="hero-letter" title="<%= fmt.desigName(cur) %>"><%= cur.letter %></span><% } %><% if (susp && susp.state === 'active') { %><span class="hero-susp">SUSPENDED</span><% } %></h1>
       <% if (team) { %><div style="margin-top:8px;display:flex;align-items:center;gap:8px;font-weight:700"><img src="<%= teamLogo(team) %>" alt="" style="width:28px;height:28px"><a href="<%= LG %>/teams/<%= team.slug %>" style="color:inherit"><%= team.city %> <%= team.name %></a></div><% } %>
       <div class="hero-stats">
         <% if (isG) { %>
@@ -18,6 +18,29 @@
   </div>
 </section>
 <main id="main" class="page"><div class="container stack">
+  <% if (susp) { const up = susp.state === 'upcoming', inc = susp.incident, nx = susp.nextGame;
+     const vs = (g, tid) => g ? (g.home_team_id === tid ? 'vs ' + g.away.abbr : '@ ' + g.home.abbr) : ''; %>
+  <div class="susp-banner <%= susp.state %>" role="status">
+    <span class="ic" aria-hidden="true">!</span>
+    <div>
+      <b><%= up ? 'Suspension begins ' + fmt.fmtDate(susp.start_date, 'medium') : 'Suspended' %></b> · <%= susp.infraction %>
+      <div class="meta">
+        <%= susp.lengthText %><% if (inc) { %> · Incident: <a href="<%= L %>/games/<%= inc.id %>" style="color:inherit;text-decoration:underline"><%= fmt.fmtDate(inc.date, 'medium') %> <%= vs(inc, susp.team_id) %></a><% } %>
+        <% if (nx) { %> · Not eligible <a href="<%= L %>/games/<%= nx.id %>" style="color:inherit;text-decoration:underline"><%= fmt.fmtDate(nx.date, 'medium') %> <%= vs(nx, susp.currentTeam.id) %></a><% } %>
+      </div>
+    </div>
+    <div class="prog">
+      <% if (susp.kind === 'games') { %>
+        <%= susp.served %> of <%= susp.games %> games served
+        <div class="susp-dots" aria-hidden="true"><% for (let i = 0; i < Math.min(susp.games, 20); i++) { %><i class="<%= i < susp.served ? 'on' : '' %>"></i><% } %></div>
+      <% } else if (susp.kind === 'date') { %>
+        Eligible <%= fmt.fmtDate(fmt.addDays(susp.end_date, 1), 'medium') %>
+      <% } else { %>
+        Until reinstated by the league
+      <% } %>
+    </div>
+  </div>
+  <% } %>
   <div class="card">
     <dl class="bio-grid" style="margin:0">
       <div><dt>Position</dt><dd><%= fmt.posName(p.position) %></dd></div>
@@ -38,6 +61,27 @@
       <% for (const r of rights) { %><li><span><span class="ti ti-list">Rights</span> On the <% if (r.team) { %><a href="<%= LG %>/teams/<%= r.team.slug %>"><%= r.team.city %> <%= r.team.name %></a><% } %> <a href="<%= LG %>/lists/<%= r.slug %>"><%= r.list_name %></a></span></li><% } %>
       <% for (const m of moves) { %><li><span><span class="ti ti-<%= m.kind === 'Draft' ? 'pick' : 'player' %>"><%= m.kind %></span> <a href="<%= LG %><%= m.link %>"><%= m.text %></a><%= m.sub ? ' · ' + m.sub : '' %></span><span class="muted small nowrap"><%= m.date ? fmt.fmtDate(m.date.slice(0, 10), 'medium') : '' %></span></li><% } %>
     </ul>
+  </div>
+  <% } %>
+
+  <% if (discipline.length) { %>
+  <div class="card" id="discipline">
+    <div class="card-h"><h2>Discipline</h2><a class="more" href="<%= LG %>/suspensions">League suspensions →</a></div>
+    <div class="tbl-wrap"><table class="tbl compact">
+      <thead><tr><th class="l">Date</th><th class="l">Team</th><th class="l">Reason</th><th class="l">Incident</th><th>Length</th><th>Status</th></tr></thead>
+      <tbody>
+      <% for (const x of discipline) { const g = x.incident; %>
+        <tr>
+          <td class="l nowrap"><%= fmt.fmtDate(x.start_date, 'medium') %></td>
+          <td class="l"><span class="pl-cell"><img src="<%= teamLogo(x.team) %>" alt=""><%= x.team.abbr %></span></td>
+          <td class="l"><%= x.infraction %></td>
+          <td class="l nowrap"><% if (g) { %><a href="<%= L %>/games/<%= g.id %>"><%= g.home_team_id === x.team_id ? 'vs ' + g.away.abbr : '@ ' + g.home.abbr %></a><% } else { %>—<% } %></td>
+          <td class="nowrap"><%= x.lengthText %></td>
+          <td class="nowrap"><span class="susp-chip <%= x.state %>"><%= x.stateLabel %></span><% if (x.current && x.kind === 'games') { %> <span class="small muted"><%= x.served %>/<%= x.games %></span><% } %></td>
+        </tr>
+      <% } %>
+      </tbody>
+    </table></div>
   </div>
   <% } %>
 

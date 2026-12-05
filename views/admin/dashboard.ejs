@@ -1,6 +1,8 @@
 <%- include('_head') %>
 <% if (liveDraft) { %><a class="dash-alert live" href="/admin/drafts/<%= liveDraft.id %>/room"><b>● <%= liveDraft.name %> is live.</b> Open the draft room →</a><% } %>
 <% if (tradeBadge) { %><a class="dash-alert" href="/admin/trades"><b><%= tradeBadge %> trade<%= tradeBadge === 1 ? '' : 's' %> waiting for <%= isAdmin ? 'league approval' : 'your answer' %>.</b> Review →</a><% } %>
+<% if (disc.review) { %><a class="dash-alert" href="/admin/suspensions"><b><%= disc.review %> serious penalt<%= disc.review === 1 ? 'y is' : 'ies are' %> waiting for discipline review.</b> Suspend or clear →</a><% } %>
+<% if (u.role === 'team' && disc.current) { %><a class="dash-alert" href="/admin/suspensions"><b><%= disc.current %> of your <%= disc.current === 1 ? 'players or staff is' : 'players and staff are' %> suspended.</b> Suspended players are left out of the lineup automatically. Details →</a><% } %>
 <div class="stat-tiles">
   <div class="tile live"><b><%= counts.live %></b><span>Live now</span></div>
   <div class="tile"><b><%= counts.played %></b><span>Games played</span></div>

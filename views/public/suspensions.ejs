@@ -1,0 +1,53 @@
+<%- include('../partials/head') %>
+<section class="page-head"><div class="container">
+  <div class="eyebrow"><%= s.league_short %> · Discipline</div>
+  <h1>Suspensions</h1>
+  <form class="page-tools" method="get">
+    <select class="select" name="team" onchange="this.form.submit()" aria-label="Team"><option value="">All teams</option><% for (const t of navTeams) { %><option value="<%= t.slug %>" <%= team && team.id === t.id ? 'selected' : '' %>><%= t.city %> <%= t.name %></option><% } %></select>
+  </form>
+</div></section>
+<% const vs = (g, tid) => g ? (g.home_team_id === tid ? 'vs ' + g.away.abbr : '@ ' + g.home.abbr) : ''; %>
+<main id="main" class="page"><div class="container stack">
+  <div class="card">
+    <div class="card-h"><h2>Currently suspended</h2><span class="small muted"><%= current.length %> <%= current.length === 1 ? 'person' : 'people' %></span></div>
+    <div class="tbl-wrap"><table class="tbl">
+      <thead><tr><th class="l">Suspended</th><th class="l">Team</th><th class="l">Reason</th><th class="l">Incident</th><th>Length</th><th>Served</th><th class="l">Next game missed</th></tr></thead>
+      <tbody>
+      <% for (const x of current) { %>
+        <tr>
+          <td class="l"><% if (x.player_id) { %><a class="b" href="/players/<%= x.player_id %>"><%= x.person_name %></a><% } else { %><%= x.person_name %><% } %> <span class="desig susp">SUSP</span><br><span class="small muted"><%= x.isStaff ? (x.person_role || 'Team staff') : 'Player' %><%= x.state === 'upcoming' ? ' · starts ' + fmt.fmtDate(x.start_date, 'medium') : '' %></span></td>
+          <td class="l"><a class="pl-cell" href="/teams/<%= x.currentTeam.slug %>"><img src="<%= teamLogo(x.currentTeam) %>" alt=""><%= x.currentTeam.abbr %></a></td>
+          <td class="l"><%= x.infraction %></td>
+          <td class="l nowrap"><% if (x.incident) { %><a href="/games/<%= x.incident.id %>"><%= fmt.fmtDate(x.incident.date, 'medium') %> <%= vs(x.incident, x.team_id) %></a><% } else { %>—<% } %></td>
+          <td class="nowrap"><%= x.lengthText %></td>
+          <td class="nowrap"><%= x.kind === 'games' ? x.served + ' of ' + x.games : x.servedGames.length + ' GP' %></td>
+          <td class="l nowrap"><% if (x.nextGame) { %><a href="/games/<%= x.nextGame.id %>"><%= fmt.fmtDate(x.nextGame.date, 'medium') %> <%= vs(x.nextGame, x.currentTeam.id) %></a><% } else { %><span class="muted">—</span><% } %></td>
+        </tr>
+      <% } %>
+      <% if (!current.length) { %><tr><td colspan="7" class="empty">Nobody<%= team ? ' on the ' + team.city + ' ' + team.name : '' %> is suspended right now.</td></tr><% } %>
+      </tbody>
+    </table></div>
+  </div>
+
+  <div class="card">
+    <div class="card-h"><h2>Served this season</h2></div>
+    <div class="tbl-wrap"><table class="tbl compact">
+      <thead><tr><th class="l">Date</th><th class="l">Suspended</th><th class="l">Team</th><th class="l">Reason</th><th class="l">Incident</th><th>Length</th><th>Status</th></tr></thead>
+      <tbody>
+      <% for (const x of past) { %>
+        <tr>
+          <td class="l nowrap"><%= fmt.fmtDate(x.start_date, 'medium') %></td>
+          <td class="l"><% if (x.player_id) { %><a href="/players/<%= x.player_id %>"><%= x.person_name %></a><% } else { %><%= x.person_name %><% } %><%= x.isStaff && x.person_role ? ' (' + x.person_role + ')' : '' %></td>
+          <td class="l"><span class="pl-cell"><img src="<%= teamLogo(x.team) %>" alt=""><%= x.team.abbr %></span></td>
+          <td class="l"><%= x.infraction %></td>
+          <td class="l nowrap"><% if (x.incident) { %><a href="/games/<%= x.incident.id %>"><%= vs(x.incident, x.team_id) %></a><% } else { %>—<% } %></td>
+          <td class="nowrap"><%= x.lengthText %></td>
+          <td><span class="susp-chip <%= x.state %>"><%= x.stateLabel %></span></td>
+        </tr>
+      <% } %>
+      <% if (!past.length) { %><tr><td colspan="7" class="empty">No suspensions served yet this season.</td></tr><% } %>
+      </tbody>
+    </table></div>
+  </div>
+</div></main>
+<%- include('../partials/foot') %>

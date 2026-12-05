@@ -1,0 +1,16 @@
+<%# Game sheet: players and staff serving a suspension in this game. Needs: suspended, H, A, fin %>
+<% if (suspended.length) { %>
+<div class="card" id="suspensions">
+  <div class="card-h"><h3>Suspended</h3><span class="small muted"><%= fin ? 'Served a suspension this game' : 'Not eligible for this game' %></span></div>
+  <ul class="gs-susp">
+    <% for (const x of suspended) { const t = x.team_id === H.id ? H : A; %>
+    <li>
+      <img src="<%= teamLogo(t) %>" alt="<%= t.abbr %>">
+      <span><span class="who"><% if (x.player_id) { %><a href="<%= L %>/players/<%= x.player_id %>"><%= x.number ? '#' + x.number + ' ' : '' %><%= x.name %></a><% } else { %><%= x.name %><% } %> <span class="desig susp">SUSP</span></span>
+        <span class="why"><%= x.isStaff ? (x.role || 'Team staff') + ' · ' : '' %><%= x.why %></span></span>
+      <span class="n"><%= x.note %></span>
+    </li>
+    <% } %>
+  </ul>
+</div>
+<% } %>

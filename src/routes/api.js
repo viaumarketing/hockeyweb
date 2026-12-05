@@ -65,7 +65,7 @@ v1.get('/', (req, res) => {
   res.json({
     endpoints: ['/api/v1/league', '/api/v1/teams', '/api/v1/teams/:slug', '/api/v1/standings', '/api/v1/schedule', '/api/v1/scoreboard',
       '/api/v1/games/:id', '/api/v1/stats/skaters', '/api/v1/stats/goalies', '/api/v1/stats/teams', '/api/v1/players/:id', '/api/v1/news',
-      '/api/v1/drafts', '/api/v1/drafts/:slug', '/api/v1/transactions', '/api/v1/lists/:slug',
+      '/api/v1/drafts', '/api/v1/drafts/:slug', '/api/v1/transactions', '/api/v1/lists/:slug', '/api/v1/suspensions',
       '/api/live?games=1,2 (Server-Sent Events)', '/api/live?draft=1 (Server-Sent Events)', '/api/live/state?ids=1,2'],
   });
 });
@@ -222,6 +222,15 @@ v1.get('/transactions', (req, res) => {
   const t = req.query.team ? st.teamsMap().bySlug.get(String(req.query.team)) : null;
   res.json(tradesLib.listTrades({ teamId: t ? t.id : null, status: ['approved'], limit: 100 }).map(x => ({
     id: x.id, date: x.decided_at, teams: x.sides.map(sd => ({ team: brief(sd.team), receives: sd.gets.map(i => ({ type: i.kind, description: i.description, from: brief(i.from) })) })),
+  })));
+});
+v1.get('/suspensions', (req, res) => {
+  const t = req.query.team ? st.teamsMap().bySlug.get(String(req.query.team)) : null;
+  const all = req.query.all === '1';
+  res.json(require('../lib/suspensions').list({ teamId: t ? t.id : null, publicOnly: true }).filter(x => all || x.current).map(x => ({
+    id: x.id, status: x.state, person: { name: x.person_name, type: x.person_type, role: x.person_role, player_id: x.player_id }, team: brief(x.currentTeam),
+    reason: x.infraction, length: x.lengthText, kind: x.kind, games: x.games, games_served: x.served, start_date: x.start_date, end_date: x.end_date,
+    incident_game_id: x.game_id, games_missed: x.covered.map(g => ({ id: g.id, date: g.date, served: g.status === 'final' })),
   })));
 });
 v1.get('/lists/:slug', (req, res) => {

@@ -359,3 +359,52 @@ CREATE TABLE IF NOT EXISTS trade_items (
   description   TEXT NOT NULL    -- snapshot, so the record survives later changes
 );
 CREATE INDEX IF NOT EXISTS trade_items_trade ON trade_items(trade_id);
+
+-- ---------------------------------------------------------------------------
+-- Discipline: suspensions for players and team staff
+-- ---------------------------------------------------------------------------
+-- kind: games (the team's next N league games after the incident), date (through end_date) or indefinite.
+-- Games served are counted from the schedule; status records only the league's decisions.
+CREATE TABLE IF NOT EXISTS suspensions (
+  id             INTEGER PRIMARY KEY,
+  season_id      INTEGER REFERENCES seasons(id) ON DELETE SET NULL,
+  person_type    TEXT NOT NULL DEFAULT 'player',   -- player | staff
+  player_id      INTEGER REFERENCES players(id) ON DELETE CASCADE,
+  staff_id       INTEGER REFERENCES staff(id) ON DELETE SET NULL,
+  person_name    TEXT NOT NULL,                    -- snapshot, so the record survives staff changes
+  person_role    TEXT,                             -- staff role, e.g. Head Coach
+  team_id        INTEGER NOT NULL REFERENCES teams(id) ON DELETE CASCADE,  -- team the suspension started with
+  game_id        INTEGER REFERENCES games(id) ON DELETE SET NULL,          -- incident game (not counted)
+  event_id       INTEGER REFERENCES game_events(id) ON DELETE SET NULL,    -- the penalty that led to it
+  infraction     TEXT NOT NULL,
+  kind           TEXT NOT NULL DEFAULT 'games',    -- games | date | indefinite
+  games          INTEGER,
+  start_date     TEXT NOT NULL,
+  end_date       TEXT,
+  served_adjust  INTEGER NOT NULL DEFAULT 0,       -- games already served outside the league schedule
+  status         TEXT NOT NULL DEFAULT 'active',   -- active | lifted | rescinded
+  ended_at       INTEGER,                          -- ms epoch when lifted or rescinded
+  end_note       TEXT,
+  public         INTEGER NOT NULL DEFAULT 1,
+  notes          TEXT,                             -- league/team only
+  created_by     INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at     TEXT DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS suspensions_player ON suspensions(player_id);
+CREATE INDEX IF NOT EXISTS suspensions_team ON suspensions(team_id);
+
+-- A traded player's suspension follows him: from from_date it is served with the new team's games.
+CREATE TABLE IF NOT EXISTS suspension_moves (
+  suspension_id  INTEGER NOT NULL REFERENCES suspensions(id) ON DELETE CASCADE,
+  team_id        INTEGER NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+  from_date      TEXT NOT NULL,
+  PRIMARY KEY (suspension_id, from_date)
+);
+
+-- Penalties the league looked at and decided needed no suspension
+CREATE TABLE IF NOT EXISTS penalty_reviews (
+  event_id    INTEGER PRIMARY KEY REFERENCES game_events(id) ON DELETE CASCADE,
+  decided_by  INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  decided_at  TEXT DEFAULT CURRENT_TIMESTAMP,
+  note        TEXT
+);

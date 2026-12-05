@@ -1,11 +1,13 @@
 'use strict';
-// Public pages for player movement: the live draft board, trades (transactions) and player lists.
+// Public pages for player movement and discipline: the live draft board, trades (transactions), player lists
+// and suspensions.
 const express = require('express');
-const { all } = require('../db');
+const { all, get } = require('../db');
 const st = require('../lib/stats');
 const draft = require('../lib/draft');
 const trades = require('../lib/trades');
 const lists = require('../lib/lists');
+const suspensions = require('../lib/suspensions');
 
 const router = express.Router();
 function notFound() { const e = new Error("We couldn't find that page."); e.status = 404; return e; }
@@ -60,6 +62,17 @@ router.get('/lists/:slug', (req, res, next) => {
     g.entries.push(e);
   }
   res.render('public/list', { title: l.name, l, groups, team, others: lists.allLists().filter(x => x.public && x.id !== l.id) });
+});
+
+// ---------- suspensions ----------
+router.get('/suspensions', (req, res) => {
+  const team = req.query.team ? st.teamsMap().bySlug.get(String(req.query.team)) : null;
+  const rows = suspensions.list({ teamId: team ? team.id : null, publicOnly: true });
+  const game = id => (id ? st.decorateGames([get('SELECT * FROM games WHERE id = ?', id)].filter(Boolean))[0] || null : null);
+  const current = rows.filter(s => s.current).map(s => ({ ...s, incident: game(s.game_id), nextGame: s.upcomingGames[0] ? game(s.upcomingGames[0].id) : null }));
+  const season = res.locals.season;
+  const past = rows.filter(s => !s.current && (!season || s.season_id === season.id)).slice(0, 100).map(s => ({ ...s, incident: game(s.game_id) }));
+  res.render('public/suspensions', { title: 'Suspensions', team, current, past });
 });
 
 // Team page data used by the team website's "Transactions" page

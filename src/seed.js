@@ -90,7 +90,7 @@ const OFFICIALS = ['M. Leduc', 'J. Brennan', 'S. Ouimet', 'K. Patterson', 'D. La
 // ---------------------------------------------------------------------------
 function wipe() {
   db.exec('PRAGMA foreign_keys = OFF');
-  for (const t of ['trade_items', 'trade_teams', 'trades', 'draft_picks', 'draft_prospects', 'draft_order', 'drafts', 'list_entries', 'player_lists',
+  for (const t of ['penalty_reviews', 'suspension_moves', 'suspensions', 'trade_items', 'trade_teams', 'trades', 'draft_picks', 'draft_prospects', 'draft_order', 'drafts', 'list_entries', 'player_lists',
     'goal_onice', 'game_player_stats', 'sessions', 'users', 'sponsors', 'news', 'game_lineups', 'game_shots', 'game_events', 'games', 'staff', 'roster', 'players', 'teams', 'divisions', 'seasons', 'settings']) {
     db.exec(`DELETE FROM ${t}`);
   }
@@ -540,6 +540,7 @@ function seedDemo() {
 
     // protected / affiliate lists, drafts and trades
     seedMovement({ prevId, curId, y, teamIds, rosters, today, admin: { id: adminId, role: 'admin' }, mgr: { id: mgrId, role: 'team', team_id: teamIds[1] } });
+    seedDiscipline({ curId, teamIds, today, admin: { id: adminId, role: 'admin' } });
     out.users = [[adminEmail, adminPw, 'admin'], ['scorekeeper@example.com', 'score123', 'scorekeeper'], ['manager@example.com', 'team123', 'team manager (Stonebridge Stallions)']];
     out.games = prevGames.length + curGames.length;
   });
@@ -706,6 +707,90 @@ function seedMovement({ prevId, curId, y, teamIds, rosters, today, admin, mgr })
     upd('trades', id, { proposed_by_team_id: b });
     for (const t of [a, b]) trades.respond(id, t, true, admin);
     dated(id, addDays(today, -1));
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Discipline: suspensions in progress, served and upcoming, plus penalties waiting for review
+// ---------------------------------------------------------------------------
+function seedDiscipline({ curId, teamIds, today, admin }) {
+  const susp = require('./lib/suspensions');
+  const q = ids => ids.map(() => '?').join(',');
+  const finals = tid => all(`SELECT * FROM games WHERE season_id = ? AND (home_team_id = ? OR away_team_id = ?) AND status = 'final' AND game_type = 'regular'
+    ORDER BY date DESC, time DESC, id DESC`, curId, tid, tid);
+  const penalty = (g, tid, pid, infraction, pim) => insert('game_events', { game_id: g.id, type: 'penalty', team_id: tid, period: 3, elapsed: rnd(300, 1100), player_id: pid, pim, infraction });
+
+  // Suspend a depth player who has no points or penalties in the games he has to miss, then take him out of
+  // those games so the scoresheets agree: off the lineup, a dressed teammate in his on-ice spots, his shots to a teammate.
+  function scratch(gid, tid, pid) {
+    const mates = all(`SELECT l.player_id FROM game_lineups l JOIN players p ON p.id = l.player_id
+      WHERE l.game_id = ? AND l.team_id = ? AND l.player_id != ? AND p.position != 'G' ORDER BY l.player_id`, gid, tid, pid).map(r => r.player_id);
+    for (const o of all('SELECT o.event_id FROM goal_onice o JOIN game_events e ON e.id = o.event_id WHERE e.game_id = ? AND o.player_id = ?', gid, pid)) {
+      const on = new Set(all('SELECT player_id FROM goal_onice WHERE event_id = ?', o.event_id).map(r => r.player_id));
+      const sub = mates.find(m => !on.has(m));
+      run('DELETE FROM goal_onice WHERE event_id = ? AND player_id = ?', o.event_id, pid);
+      if (sub) run('INSERT INTO goal_onice (event_id, team_id, player_id) VALUES (?, ?, ?)', o.event_id, tid, sub);
+    }
+    const ps = get('SELECT * FROM game_player_stats WHERE game_id = ? AND player_id = ?', gid, pid);
+    if (ps && ps.shots && mates.length) run('UPDATE game_player_stats SET shots = COALESCE(shots, 0) + ? WHERE game_id = ? AND player_id = ?', ps.shots, gid, mates[0]);
+    run('DELETE FROM game_player_stats WHERE game_id = ? AND player_id = ?', gid, pid);
+    run('DELETE FROM game_lineups WHERE game_id = ? AND player_id = ?', gid, pid);
+  }
+  function suspendPlayer(tid, data, incident) {
+    const pool = all(`SELECT r.player_id FROM roster r JOIN players p ON p.id = r.player_id
+      LEFT JOIN (SELECT player_id AS pid, COUNT(*) AS n FROM game_events GROUP BY player_id) e ON e.pid = r.player_id
+      WHERE r.season_id = ? AND r.team_id = ? AND r.status = 'active' AND r.letter IS NULL AND p.position != 'G'
+      ORDER BY COALESCE(e.n, 0), r.player_id`, curId, tid);
+    for (const { player_id: pid } of pool) {
+      if (incident && !get('SELECT 1 FROM game_lineups WHERE game_id = ? AND player_id = ?', incident.id, pid)) continue;
+      const id = susp.create({ team_id: tid, person: `player:${pid}`, game_id: incident ? incident.id : '', ...data }, admin);
+      const gids = susp.getSuspension(id).covered.filter(g => g.status !== 'scheduled').map(g => g.id);
+      const busy = gids.length && get(`SELECT 1 AS x FROM game_events WHERE game_id IN (${q(gids)}) AND (player_id = ? OR assist1_id = ? OR assist2_id = ?) LIMIT 1`, ...gids, pid, pid, pid);
+      if (busy) { susp.remove(id); continue; }
+      for (const gid of gids) scratch(gid, tid, pid);
+      if (incident && data.infraction) run('UPDATE suspensions SET event_id = ? WHERE id = ?', penalty(incident, tid, pid, data.infraction, data.pim || 20), id);
+      return id;
+    }
+    return null;
+  }
+
+  // 1. Stallions forward: match penalty two games ago, 3 games, one served (the team manager sees this one)
+  {
+    const tid = teamIds[1];
+    const g = finals(tid)[1];
+    suspendPlayer(tid, { infraction: 'Match penalty: checking to the head', kind: 'games', games: 3, public: 1, pim: 20,
+      notes: 'Video reviewed with both clubs. Second head contact of the season.' }, g);
+  }
+  // 2. A head coach: game misconduct for abuse of officials in the last game, misses the next one
+  {
+    const tid = teamIds[4];
+    const g = finals(tid)[0];
+    const coach = get("SELECT * FROM staff WHERE team_id = ? AND role = 'Head Coach'", tid) || get('SELECT * FROM staff WHERE team_id = ? ORDER BY sort_order LIMIT 1', tid);
+    const ev = penalty(g, tid, null, 'Game misconduct: abuse of officials', 10);
+    susp.create({ team_id: tid, person: `staff:${coach.id}`, game_id: g.id, event_id: ev, infraction: 'Abuse of officials', kind: 'games', games: 1, public: 1 }, admin);
+  }
+  // 3. Served earlier this season
+  {
+    const tid = teamIds[2];
+    const list = finals(tid);
+    const g = list[Math.min(list.length - 1, 12)];
+    suspendPlayer(tid, { infraction: 'Fighting: third major of the season', kind: 'games', games: 2, public: 1, pim: 5 }, g);
+  }
+  // 4. Off-ice: suspended until a date
+  suspendPlayer(teamIds[6], { infraction: 'Conduct detrimental to the league', kind: 'date', start_date: today, end_date: addDays(today, 9), public: 1 }, null);
+  // 5. Indefinite, pending a league hearing
+  suspendPlayer(teamIds[9], { infraction: 'Under league review: spearing', kind: 'indefinite', start_date: today, public: 1 }, null);
+
+  // Penalties waiting for the league to decide
+  {
+    const tid = teamIds[3];
+    const g = finals(tid)[0];
+    const pid = (get(`SELECT l.player_id FROM game_lineups l JOIN players p ON p.id = l.player_id WHERE l.game_id = ? AND l.team_id = ? AND p.position = 'D' LIMIT 1`, g.id, tid) || {}).player_id;
+    if (pid) penalty(g, tid, pid, 'Match penalty: kneeing', 20);
+    const t2 = teamIds[7];
+    const g2 = finals(t2)[0];
+    const p2 = (get(`SELECT l.player_id FROM game_lineups l JOIN players p ON p.id = l.player_id WHERE l.game_id = ? AND l.team_id = ? AND p.position != 'G' LIMIT 1 OFFSET 3`, g2.id, t2) || {}).player_id;
+    if (p2) penalty(g2, t2, p2, 'Gross misconduct', 10);
   }
 }
 

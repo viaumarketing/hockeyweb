@@ -6,6 +6,17 @@ document.querySelectorAll('[data-confirm]').forEach(function (el) {
   el.addEventListener('click', function (e) { if (!confirm(el.getAttribute('data-confirm'))) e.preventDefault(); });
 });
 document.querySelectorAll('[data-autosubmit]').forEach(function (el) { el.addEventListener('change', function () { el.form.submit(); }); });
+// data-show-if="field=value|value2": show (and enable) a block only while a field in the same form has one of those values
+document.querySelectorAll('[data-show-if]').forEach(function (el) {
+  var f = el.closest('form'), spec = el.getAttribute('data-show-if').split('='), vals = spec[1].split('|');
+  function upd() {
+    var on = vals.indexOf(String(new FormData(f).get(spec[0]))) >= 0;
+    el.hidden = !on;
+    el.querySelectorAll('input,select,textarea').forEach(function (i) { i.disabled = !on; });
+  }
+  f.addEventListener('change', upd);
+  upd();
+});
 </script>
 <script src="/static/js/site.js" defer></script>
 </body>

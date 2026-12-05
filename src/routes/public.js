@@ -2,6 +2,7 @@
 const express = require('express');
 const { all, get } = require('../db');
 const st = require('../lib/stats');
+const suspensions = require('../lib/suspensions');
 const fmt = require('../lib/format');
 const { teamLogoSvg, leagueLogoSvg } = require('../lib/logo');
 const { buildCalendar } = require('../lib/ics');
@@ -246,7 +247,7 @@ function teamPageData(team, seasonId, today) {
   const next = games.find(g => g.status === 'scheduled' && g.date >= today) || null;
   const liveGame = games.find(g => g.status === 'live') || null;
   const recent = games.filter(g => g.status === 'final').slice(-5).reverse();
-  const roster = st.teamRoster(seasonId, team.id).filter(p => !['released', 'traded'].includes(p.status));
+  const roster = suspensions.decorateRoster(st.teamRoster(seasonId, team.id).filter(p => !['released', 'traded'].includes(p.status)), { publicOnly: true });
   const skaters = st.skaterStats(seasonId).filter(r => r.team_id === team.id && r.pos !== 'G');
   const goalies = st.goalieStats(seasonId).filter(r => r.team_id === team.id);
   const pstat = new Map(skaters.map(r => [r.player_id, r]));
@@ -257,7 +258,7 @@ function teamPageData(team, seasonId, today) {
     assists: [...skaters].sort((a, b) => b.a - a.a || b.pts - a.pts)[0],
     goalie: [...goalies].sort((a, b) => b.gp - a.gp)[0],
   };
-  const staff = all('SELECT * FROM staff WHERE team_id = ? ORDER BY sort_order, id', team.id);
+  const staff = suspensions.decorateStaff(all('SELECT * FROM staff WHERE team_id = ? ORDER BY sort_order, id', team.id), { publicOnly: true });
   const ts = st.teamStats(seasonId).find(r => r.team.id === team.id) || null;
   return { rec, games, next, liveGame, recent, roster, skaters, goalies, pstat, gstat, leaders, staff, ts };
 }
@@ -326,7 +327,13 @@ function playerPageData(id, seasonId) {
   moves.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
   const rights = all(`SELECT e.team_id, l.name AS list_name, l.slug FROM list_entries e JOIN player_lists l ON l.id = e.list_id WHERE e.player_id = ? AND l.public = 1 ORDER BY l.sort_order`, p.id)
     .map(r => ({ ...r, team: st.teamsMap().map.get(r.team_id) }));
-  return { title: `${p.first_name} ${p.last_name}`, p, cur, team, career, log, line, isG, moves, rights };
+  // discipline: the suspension in effect (if any) and the published record
+  const gameById = id => (id ? st.decorateGames(all('SELECT * FROM games WHERE id = ?', id))[0] || null : null);
+  const discipline = suspensions.forPlayer(p.id, { publicOnly: true }).map(x => ({ ...x, incident: gameById(x.game_id) }));
+  const susp = discipline.find(x => x.current) || null;
+  if (susp) susp.nextGame = susp.upcomingGames[0] ? gameById(susp.upcomingGames[0].id) : null;
+  if (cur && susp) cur.susp = susp;
+  return { title: `${p.first_name} ${p.last_name}`, p, cur, team, career, log, line, isG, moves, rights, susp, discipline };
 }
 helpers.playerPageData = playerPageData;
 
@@ -341,7 +348,7 @@ function gamePageData(id) {
   const d = st.gameDetail(Number(id));
   if (!d) return null;
   const g = d.game;
-  const data = { title: `${d.away.abbr} @ ${d.home.abbr} · ${fmt.fmtDate(g.date, 'medium')}`, d, g };
+  const data = { title: `${d.away.abbr} @ ${d.home.abbr} · ${fmt.fmtDate(g.date, 'medium')}`, d, g, ...gameSuspensions(g) };
   if (g.status === 'scheduled' || g.status === 'postponed' || g.status === 'cancelled') {
     const h2h = st.headToHead(g.season_id, g.home_team_id, g.away_team_id);
     const recH = teamRecord(g.season_id, g.home_team_id), recA = teamRecord(g.season_id, g.away_team_id);
@@ -358,6 +365,20 @@ function gamePageData(id) {
   return data;
 }
 helpers.gamePageData = gamePageData;
+
+// Players and staff serving a (published) suspension in this game, for the game sheet
+function gameSuspensions(g) {
+  const roster = st.rosterIndex(g.season_id);
+  const list = suspensions.forGame(g.id, { publicOnly: true }).map(x => {
+    const r = x.s.player_id ? roster.get(`${x.team_id}:${x.s.player_id}`) : null;
+    return {
+      id: x.s.id, team_id: x.team_id, player_id: x.s.player_id, isStaff: x.s.isStaff, name: x.s.person_name, role: x.s.person_role,
+      number: r ? r.number : '', pos: x.s.player_id ? ((st.playersMap().get(x.s.player_id) || {}).position || '') : '',
+      why: x.s.infraction, note: suspensions.gameNote(x), served: x.served,
+    };
+  }).sort((a, b) => Number(a.isStaff) - Number(b.isStaff) || String(a.name).localeCompare(String(b.name)));
+  return { suspended: list, penSusp: suspensions.byEvent(g.id, { publicOnly: true }) };
+}
 
 router.get('/games/:id', (req, res, next) => {
   const data = gamePageData(req.params.id);

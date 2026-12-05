@@ -1,0 +1,76 @@
+<%- include('_head', { topActions: isAdmin ? '<a class="btn btn-primary" href="/admin/suspensions/new">+ New suspension</a>' : '' }) %>
+<p class="muted" style="margin-top:-6px;max-width:820px">
+  <% if (isAdmin) { %>Suspend players, coaches and team staff. Games served are counted from the schedule automatically. While a suspension is in effect it shows on the person's profile, the team roster, every game sheet they miss and the scorekeeper console, and suspended players are left out of the starting lineup.<% } else { %>Suspensions handed out by the league to your players and staff. Suspended players are left out of the starting lineup automatically. Contact the league office about an appeal.<% } %>
+</p>
+<% if (isAdmin) { %>
+<form method="get" class="page-tools" style="margin-bottom:14px">
+  <label class="small muted">Team <select class="select" name="team" data-autosubmit><option value="">All teams</option><% for (const t of teams) { %><option value="<%= t.id %>" <%= teamId === t.id ? 'selected' : '' %>><%= t.city %> <%= t.name %></option><% } %></select></label>
+</form>
+
+<div class="section-title" style="margin-top:6px"><h2 style="font-size:20px">Penalties to review<% if (review.length) { %> <span class="nav-badge" style="font-size:13px;vertical-align:middle"><%= review.length %></span><% } %></h2><a class="more" href="/admin/settings">Review rules →</a></div>
+<div class="card" style="margin-bottom:22px">
+  <% if (!review.length) { %><div class="empty">No serious penalties waiting for a decision.</div><% } else { %>
+  <div class="tbl-wrap"><table class="tbl admin-tbl">
+    <thead><tr><th>Date</th><th>Game</th><th>Player</th><th>Penalty</th><th>PIM</th><th></th></tr></thead>
+    <tbody>
+    <% for (const e of review) { %>
+      <tr>
+        <td class="nowrap small"><%= fmt.fmtDate(e.date, 'medium') %><br><span class="muted"><%= e.periodLabel %> · <%= e.time %></span></td>
+        <td class="nowrap"><a class="team-cell" style="display:inline-flex" href="/admin/games/<%= e.game_id %>"><img src="<%= teamLogo(e.team) %>" alt=""><%= e.team.abbr %> vs <%= e.opp ? e.opp.abbr : '' %></a></td>
+        <td class="b"><%= e.who %></td>
+        <td><%= e.infraction %></td>
+        <td><%= e.pim %></td>
+        <td class="nowrap" style="text-align:right">
+          <a class="btn btn-sm btn-primary" href="/admin/suspensions/new?event=<%= e.id %>">Suspend…</a>
+          <form class="inline-form" method="post" action="/admin/penalties/<%= e.id %>/review"><button class="btn btn-sm" data-confirm="Clear this penalty with no suspension?">No suspension</button></form>
+        </td>
+      </tr>
+    <% } %>
+    </tbody>
+  </table></div>
+  <% } %>
+</div>
+<% } %>
+
+<div class="section-title"><h2 style="font-size:20px">In effect<% if (current.length) { %> <span class="muted" style="font-size:15px">(<%= current.length %>)</span><% } %></h2></div>
+<div class="card" style="margin-bottom:22px">
+  <% if (!current.length) { %><div class="empty">Nobody is suspended right now.</div><% } else { %>
+  <div class="tbl-wrap"><table class="tbl admin-tbl">
+    <thead><tr><th>Suspended</th><th>Team</th><th>Reason</th><th>Length</th><th>Progress</th><th>Next game missed</th></tr></thead>
+    <tbody>
+    <% for (const x of current) { const nx = x.upcomingGames[0]; %>
+      <tr>
+        <td><a class="b" href="/admin/suspensions/<%= x.id %>"><%= x.person_name %></a> <span class="susp-chip <%= x.state %>"><%= x.stateLabel %></span><br><span class="small muted"><%= x.isStaff ? (x.person_role || 'Staff') : 'Player' %><%= x.public ? '' : ' · not published' %></span></td>
+        <td class="nowrap"><span class="team-cell"><img src="<%= teamLogo(x.currentTeam) %>" alt=""><%= x.currentTeam.abbr %></span></td>
+        <td><%= x.infraction %></td>
+        <td class="nowrap"><%= x.lengthText %></td>
+        <td class="small"><%= x.progressText %><%= x.carriesOver ? ' (carries over)' : '' %></td>
+        <td class="small nowrap"><%= nx ? fmt.fmtDate(nx.date, 'medium') : '—' %></td>
+      </tr>
+    <% } %>
+    </tbody>
+  </table></div>
+  <% } %>
+</div>
+
+<div class="section-title"><h2 style="font-size:20px">History</h2></div>
+<div class="card">
+  <% if (!history.length) { %><div class="empty">No completed suspensions yet.</div><% } else { %>
+  <div class="tbl-wrap"><table class="tbl admin-tbl">
+    <thead><tr><th>Suspended</th><th>Team</th><th>Reason</th><th>Length</th><th>Started</th><th>Result</th></tr></thead>
+    <tbody>
+    <% for (const x of history) { %>
+      <tr>
+        <td><a class="b" href="/admin/suspensions/<%= x.id %>"><%= x.person_name %></a><br><span class="small muted"><%= x.isStaff ? (x.person_role || 'Staff') : 'Player' %></span></td>
+        <td class="nowrap"><span class="team-cell"><img src="<%= teamLogo(x.team) %>" alt=""><%= x.team.abbr %></span></td>
+        <td><%= x.infraction %></td>
+        <td class="nowrap"><%= x.lengthText %></td>
+        <td class="small nowrap"><%= fmt.fmtDate(x.start_date, 'medium') %></td>
+        <td><span class="susp-chip <%= x.state %>"><%= x.stateLabel %></span></td>
+      </tr>
+    <% } %>
+    </tbody>
+  </table></div>
+  <% } %>
+</div>
+<%- include('_foot') %>

@@ -71,6 +71,7 @@
       </div>
     </div>
     <aside class="stack">
+      <%- include('../partials/game-suspensions', { H, A, fin }) %>
       <div class="card">
         <div class="card-h"><h3>Season Series</h3><span class="small"><b><%= A.abbr %> <%= h2h.rec[A.id] %> – <%= h2h.rec[H.id] %> <%= H.abbr %></b></span></div>
         <ul class="mini-games"><% for (const x of h2h.games) { %><%- include('../partials/mini-game', { g: x }) %><% } %></ul>
@@ -140,7 +141,7 @@
         <div class="tbl-wrap"><table class="tbl compact">
           <thead><tr><th>Per</th><th>Time</th><th class="l">Team</th><th class="l">Player</th><th class="l">Infraction</th><th>PIM</th></tr></thead>
           <tbody>
-          <% for (const x of d.penalties) { %><tr><td><%= x.periodLabel %></td><td><%= x.time %></td><td class="l"><span class="pl-cell"><img src="<%= teamLogo(x.team) %>" alt=""><%= x.team.abbr %></span></td><td class="l"><% if (x.player) { %><a href="<%= L %>/players/<%= x.player.id %>"><%= x.player.number ? '#' + x.player.number + ' ' : '' %><%= x.player.name %></a><% } else { %>Bench<% } %></td><td class="l"><%= x.infraction %></td><td><%= x.pim %></td></tr><% } %>
+          <% for (const x of d.penalties) { %><tr><td><%= x.periodLabel %></td><td><%= x.time %></td><td class="l"><span class="pl-cell"><img src="<%= teamLogo(x.team) %>" alt=""><%= x.team.abbr %></span></td><td class="l"><% if (x.player) { %><a href="<%= L %>/players/<%= x.player.id %>"><%= x.player.number ? '#' + x.player.number + ' ' : '' %><%= x.player.name %></a><% } else { %>Bench<% } %></td><td class="l"><%= x.infraction %><% const ps = penSusp.get(x.id) || (x.player && penSusp.get('p' + x.player.id)); if (ps) { %> <a class="desig susp pen-susp" href="<%= LG %>/suspensions" title="Suspended: <%= ps.lengthText %>">SUSP <%= ps.kind === 'games' ? ps.games + ' GP' : '' %></a><% } %></td><td><%= x.pim %></td></tr><% } %>
           <% if (!d.penalties.length) { %><tr><td colspan="6" class="empty">No penalties.</td></tr><% } %>
           </tbody>
         </table></div>
@@ -158,14 +159,17 @@
             <tbody>
               <% for (const p of lu) { %><tr><td><%= p.number %></td><td class="l"><a class="pl-cell" href="<%= L %>/players/<%= p.id %>"><%= p.name %><%- fmt.desig(p) %></a></td><td><%= p.pos %></td><td><%= p.g %></td><td><%= p.a %></td><td class="b"><%= p.pts %></td><% if (d.hasPlusMinus) { %><td class="<%= p.pm > 0 ? 'pm-pos' : p.pm < 0 ? 'pm-neg' : '' %>"><%= p.pos === 'G' ? '' : fmt.plusMinus(p.pm) %></td><% } %><% if (d.hasPlayerShots) { %><td><%= p.pos === 'G' ? '' : (p.sog ?? 0) %></td><% } %><td><%= p.pim %></td><% if (d.hasToi) { %><td><%= p.toi == null ? '' : fmt.toi(p.toi) %></td><% } %></tr><% } %>
               <% if (!lu.length) { %><tr><td colspan="10" class="empty">Lineup not available.</td></tr><% } %>
+              <% for (const x of suspended.filter(y => y.team_id === t.id && y.player_id)) { %><tr class="susp-row"><td><%= x.number %></td><td class="l"><a class="pl-cell" href="<%= L %>/players/<%= x.player_id %>"><%= x.name %> <span class="desig susp">SUSP</span></a></td><td><%= x.pos %></td><td colspan="10" class="l small">Suspended · <%= x.note %> · <%= x.why %></td></tr><% } %>
             </tbody>
           </table></div>
+          <% const _staff = suspended.filter(y => y.team_id === t.id && !y.player_id); if (_staff.length) { %><div class="legend" style="color:#991b1b"><b>Suspended staff:</b> <%= _staff.map(y => (y.role ? y.role + ' ' : '') + y.name + ' (' + y.note + ')').join(' · ') %></div><% } %>
         </div>
         <% } %>
       </div>
     </div>
 
     <aside class="stack">
+      <%- include('../partials/game-suspensions', { H, A, fin }) %>
       <% if (d.stars.some(Boolean)) { %>
       <div class="card">
         <div class="card-h"><h3>Three Stars</h3></div>

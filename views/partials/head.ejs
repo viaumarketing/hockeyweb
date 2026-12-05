@@ -40,11 +40,12 @@
         <li><a href="/playoffs" class="<%= path.startsWith('/playoffs') ? 'active' : '' %>">Playoffs</a></li>
         <li><a href="/news" class="<%= path.startsWith('/news') ? 'active' : '' %>">News</a></li>
         <li class="has-menu" data-menu>
-          <button aria-expanded="false" aria-haspopup="true" class="<%= /^\/(draft|transactions|lists|about)/.test(path) ? 'active' : '' %>">More ▾</button>
+          <button aria-expanded="false" aria-haspopup="true" class="<%= /^\/(draft|transactions|lists|suspensions|about)/.test(path) ? 'active' : '' %>">More ▾</button>
           <div class="menu menu-more">
             <a class="tm" href="/draft">🎯 Draft</a>
             <a class="tm" href="/transactions">🔁 Transactions</a>
             <a class="tm" href="/lists">📋 Player Lists</a>
+            <a class="tm" href="/suspensions">🚫 Suspensions</a>
             <a class="tm" href="/about">ℹ️ About the League</a>
           </div>
         </li>

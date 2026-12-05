@@ -1,0 +1,47 @@
+<%# Suspension form fields. Needs: f, team, roster, staff, gameRows, REASONS, submit %>
+<input type="hidden" name="team_id" value="<%= team.id %>">
+<% if (f.event_id) { %><input type="hidden" name="event_id" value="<%= f.event_id %>"><% } %>
+<label class="field"><span>Who is suspended</span>
+  <select name="person" required>
+    <option value="">Choose a player or staff member…</option>
+    <optgroup label="Players">
+      <% for (const p of roster) { const v = 'player:' + p.id; %><option value="<%= v %>" <%= f.person === v ? 'selected' : '' %>><%= p.number ? '#' + p.number + ' ' : '' %><%= p.first_name %> <%= p.last_name %> (<%= p.position %>)<%= p.status === 'AP' ? ' · AP' : '' %></option><% } %>
+      <% if (f.player_id && !roster.some(p => p.id === f.player_id)) { %><option value="player:<%= f.player_id %>" selected><%= f.person_name %></option><% } %>
+    </optgroup>
+    <optgroup label="Coaches &amp; team staff">
+      <% for (const m of staff) { const v = 'staff:' + m.id; %><option value="<%= v %>" <%= f.person === v ? 'selected' : '' %>><%= m.name %> · <%= m.role %></option><% } %>
+    </optgroup>
+    <option value="other" <%= f.person === 'other' ? 'selected' : '' %>>Someone not listed (enter name)…</option>
+  </select>
+  <small>Add coaches and trainers under the team's <a href="/admin/teams/<%= team.id %>#staff">Staff</a> list so they can be picked here.</small>
+</label>
+<label class="field"><span>Reason</span><input type="text" name="infraction" list="susp-reasons" required maxlength="200" value="<%= f.infraction || '' %>" placeholder="e.g. Match penalty: checking to the head">
+  <datalist id="susp-reasons"><% for (const r of REASONS) { %><option><%= r %></option><% } %></datalist>
+</label>
+<div class="full form-grid" data-show-if="person=other">
+  <label class="field"><span>Name</span><input type="text" name="person_name" maxlength="80" required value="<%= f.person === 'other' ? f.person_name || '' : '' %>"></label>
+  <label class="field"><span>Role</span><input type="text" name="person_role" maxlength="60" value="<%= f.person === 'other' ? f.person_role || '' : '' %>" placeholder="e.g. Assistant Coach"></label>
+</div>
+<label class="field full"><span>Incident game</span>
+  <select name="game_id">
+    <option value="">No game (off-ice incident or league decision)</option>
+    <% for (const g of gameRows) { const home = g.home_team_id === team.id, opp = home ? g.away : g.home; %>
+      <option value="<%= g.id %>" <%= Number(f.game_id) === g.id ? 'selected' : '' %>><%= fmt.fmtDate(g.date, 'medium') %> · <%= home ? 'vs' : '@' %> <%= opp.city %> <%= opp.name %><%= g.status === 'final' ? ' (' + g.away_score + '-' + g.home_score + ')' : ' (live)' %></option>
+    <% } %>
+  </select>
+  <small>The incident game never counts toward games served.</small>
+</label>
+<div class="field full"><span>Length</span>
+  <div class="choice">
+    <% for (const [k, label] of [['games', 'Number of games'], ['date', 'Until a date'], ['indefinite', 'Indefinite (until reinstated)']]) { %>
+      <label><input type="radio" name="kind" value="<%= k %>" <%= (f.kind || 'games') === k ? 'checked' : '' %>><span><%= label %></span></label>
+    <% } %>
+  </div>
+</div>
+<label class="field" data-show-if="kind=games"><span>Games</span><input type="number" name="games" min="1" max="99" required value="<%= f.games || 1 %>"><small>Counted from the team's schedule. Postponed, cancelled and exhibition games don't count.</small></label>
+<label class="field" data-show-if="kind=date"><span>Last day of the suspension</span><input type="date" name="end_date" required value="<%= f.end_date || '' %>"><small>Eligible again the day after.</small></label>
+<label class="field"><span>Starts</span><input type="date" name="start_date" value="<%= f.start_date || '' %>"><small>Leave blank to start on the incident date (or today).</small></label>
+<label class="field" data-show-if="kind=games"><span>Games already served</span><input type="number" name="served_adjust" min="0" max="99" value="<%= f.served_adjust || 0 %>"><small>Served before this was entered, or outside the league schedule.</small></label>
+<label class="field full"><span>Notes <span class="muted" style="font-weight:500">(league and team only, never published)</span></span><textarea name="notes" maxlength="2000" style="min-height:70px"><%= f.notes || '' %></textarea></label>
+<label class="check full"><input type="hidden" name="public" value="0"><input type="checkbox" name="public" value="1" <%= f.public ? 'checked' : '' %>> Publish on the website (player profile, game sheets, rosters and the Suspensions page)</label>
+<div class="full form-actions" style="margin-top:4px"><button class="btn btn-primary"><%= submit %></button></div>
