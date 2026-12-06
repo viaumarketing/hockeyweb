@@ -94,7 +94,7 @@ Open **Dashboard → Score live**, or open any game and choose *Score this game 
 
 **Before the game**, a short checklist:
 
-1. **Lineups**: each team's active roster is dressed for you. Suspended players are left out and listed. Tap *Edit lineup* to scratch or add players.
+1. **Lineups**: each team's active roster is dressed for you. Suspended players are left out and listed. Tap *Edit lineup* to scratch or dress players, change jersey numbers, or add a player who isn't on the roster (see [Adding players and jersey numbers](#adding-players-and-jersey-numbers)).
 2. **Starting goalies**: the goalie with the most starts is picked. Tap *Change* to pick another.
 3. **Officials**: the crew the league gave the game (see [Officials and game sheets](#officials-and-game-sheets)). Without one, type the officials' names (optional).
 4. **Time keeping**: *Run the clock here* (start and stop the game clock on the console; times fill in by themselves and the website shows the clock) or *Use the arena clock* (type the time from the scoreboard for each goal and penalty; the website shows the period only).
@@ -116,6 +116,20 @@ Then tap **Start game** at the opening face-off.
 On a keyboard: **Space** starts and stops the clock, **V** / **H** add a visitor or home shot, **Shift+V** / **Shift+H** open a goal, number keys type a jersey number or time, **Enter** saves, **Esc** closes, **Ctrl+Z** undoes, and **?** shows help.
 
 **End game** shows a summary (goals by period, shots, penalties) to check, then makes the game final in regulation, overtime or a shootout, and asks for the three stars. Standings, stats, leaders and goalie records update right away. Then a coach of each team and the referee **sign the game sheet** on the console, which makes the result official (see [Officials and game sheets](#officials-and-game-sheets)). For games without a scoresheet, use **Quick final score** on the game's page.
+
+### Adding players and jersey numbers
+
+The scoresheet can fix the roster on the spot, before or during the game:
+
+- **Change a jersey number**: in *Edit lineup*, tap the player's number, type the new one, and tap *Save lineup*. The number changes on the team's roster, so the game sheet, stats, rosters and the website show it right away, and so do the team's next games. If two dressed players end up with the same number, the console says so before you save.
+- **Add a player**: tap *＋ Add a player* in *Edit lineup*, or *Not on the roster? Add a player* while picking the scorer, an assist or the penalized player (they're picked for you once added).
+  - **From the system**: type two letters or more of the name. Each match shows the position, year of birth, hometown and last team. Choose one, give a jersey number, and add them as an *Active player* (dressed in the team's next games too) or an *Affiliate (AP)* call-up (dressed for this game only; it counts toward the AP game limit).
+  - **Someone new to the league**: first and last name, position and number. If the system already has someone with that name, the console says so, so the same person isn't added twice.
+  - The player joins the team's roster for the season (it shows in the team's roster moves and on the transactions page) and is dressed for this game.
+- **Who can**: the league office and scorekeepers, for both teams; a team manager, for their own team only. Nobody can add a player who is on the other team in this game. A player on a third team's roster this season can be added by the league office only. The usual scoresheet locks apply: a team manager can't change a final game, and only the league office changes an official one.
+- Works offline like the rest of the console: a player added with no connection is kept on the device and added once the connection is back (the lineup shows them as *Added when the connection is back*).
+
+Every change is recorded in [Change history](#change-history).
 
 ### Plus/minus, shots and time on ice
 

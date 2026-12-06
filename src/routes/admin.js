@@ -8,7 +8,7 @@ const multer = require('multer');
 
 const { all, get, run, tx, insert, update, startsLike, inSeason, UPLOAD_DIR } = require('../db');
 const { getSettings, setSettings, DEFAULTS } = require('../lib/settings');
-const { requireLogin, requireRole, isStaff, canManageTeam, canScore, canChangeResult, resultLock, hashPassword, checkPassword, endSessions } = require('../lib/auth');
+const { requireLogin, requireRole, isStaff, canManageTeam, canScore, mayEditGameRoster, canChangeResult, resultLock, hashPassword, checkPassword, endSessions } = require('../lib/auth');
 const st = require('../lib/stats');
 const fmt = require('../lib/format');
 const games = require('../lib/games');
@@ -976,6 +976,8 @@ function consoleState(gameId, user) {
         .map(p => ({ id: p.id, number: p.number || '', first: p.first_name, last: p.last_name, pos: p.position, status: p.status, letter: p.letter || null, apGames: p.status === 'AP' ? (apGames.get(`${tid}:${p.id}`) || 0) : null, susp: suspOf(p.id) })),
       staffSusp: suspended.filter(x => !x.s.player_id && x.team_id === tid).map(x => ({ who: x.s.who, note: suspLib.gameNote(x), why: x.s.infraction })),
       lineup: lineup.filter(l => l.team_id === tid).map(l => l.player_id),
+      // this user may add players to the team and change their jersey numbers (mayEditGameRoster)
+      canRoster: !!user && mayEditGameRoster(user, g, tid),
       staff: all('SELECT id, name, role FROM staff WHERE team_id = ? ORDER BY sort_order, id', tid),
       // before puck drop: the goalie who'll start unless the scorekeeper picks another
       expectedStarter: g.status === 'scheduled' || g.status === 'postponed' ? games.defaultStarter(g, tid) : null,
@@ -1053,7 +1055,9 @@ const ok = (req, res) => res.json({ state: consoleState(req.game.id, req.user) }
 // season's standings and stats too until the game is final (see inSeason).
 let requestsSaved = 0;
 const notFinal = id => () => (get('SELECT status FROM games WHERE id = ?', id) || {}).status !== 'final';
-const wrap = fn => (req, res, next) => {
+// o.roster: the change is to a team's roster (a player added, a jersey number), which the season's
+// stats tables show at once, so it counts as a change to the season's results even mid-game.
+const wrap = (fn, o = {}) => (req, res, next) => {
   try {
     const wasFinal = req.game.status === 'final';
     inSeason(req.game.season_id, () => {
@@ -1071,7 +1075,7 @@ const wrap = fn => (req, res, next) => {
       });
       if (rid && ++requestsSaved % 500 === 0) run('DELETE FROM console_requests WHERE created_at < ?', Date.now() - 14 * 86400e3);
       reply(typeof id === 'number' ? id : null);
-    }, () => !wasFinal && notFinal(req.game.id)());
+    }, o.roster ? null : () => !wasFinal && notFinal(req.game.id)());
   } catch (e) { next(e); }
 };
 
@@ -1088,8 +1092,53 @@ api.post('/shots', wrap(req => {
 }));
 api.post('/pstats', wrap(req => { games.setPlayerStats(req.game.id, req.body.player_id, req.body); }));
 api.post('/starter', wrap(req => { games.setStarter(req.game.id, req.body.team_id, req.body.player_id); }));
-api.post('/lineup', wrap(req => { games.setLineup(req.game.id, req.body.team_id, Array.isArray(req.body.player_ids) ? req.body.player_ids : []); }));
+api.post('/lineup', wrap(req => { games.setLineup(req.game.id, req.body.team_id, Array.isArray(req.body.player_ids) ? req.body.player_ids : [], req.body.added); }));
 api.post('/lineup/add', wrap(req => { games.addToLineup(req.game.id, req.body.team_id, req.body.player_id); }));
+// The scoresheet's own roster changes: a player added to a team (from the system, or new to the
+// league) and dressed, and jersey numbers. The new player's id comes back.
+const rosterGuard = req => {
+  if (!mayEditGameRoster(req.user, req.game, req.body.team_id)) throw Object.assign(new Error("Only the league office, a scorekeeper or the team's own manager can change that team's players"), { status: 403 });
+};
+api.post('/players/add', wrap(req => {
+  rosterGuard(req);
+  return games.addPlayer(req.game.id, req.body.team_id, req.body, { office: req.user.role === 'admin', userId: req.user.id });
+}, { roster: true }));
+api.post('/numbers', wrap(req => { rosterGuard(req); games.setNumbers(req.game.id, req.body.team_id, req.body.numbers); }, { roster: true }));
+// Find a player already in the system to add to a team (the scoresheet's "Add a player")
+api.get('/players', (req, res) => {
+  const g = req.game, tid = Number(req.query.team);
+  if (tid !== g.home_team_id && tid !== g.away_team_id) return res.status(400).json({ error: 'Team is not in this game' });
+  if (!mayEditGameRoster(req.user, g, tid)) return res.status(403).json({ error: "Only the league office, a scorekeeper or the team's own manager can add players to that team" });
+  const likes = startsLike(req.query.q);
+  if (likes.reduce((n, l) => n + l.length - 3, 0) < 2) return res.json({ players: [] });   // at least two letters typed
+  const tm = st.teamsMap().map;
+  const office = req.user.role === 'admin';
+  const suspended = require('../lib/suspensions').suspendedPlayerIds(g.id);
+  // the other team's players (its roster, or dressed for it in this game): never on both sides
+  const opp = tid === g.home_team_id ? g.away_team_id : g.home_team_id;
+  const otherSide = new Set(all(`SELECT player_id FROM game_lineups WHERE game_id = ? AND team_id = ?
+    UNION SELECT player_id FROM roster WHERE season_id = ? AND team_id = ? AND status NOT IN ('released', 'traded')`, g.id, opp, g.season_id, opp).map(r => r.player_id));
+  const rows = all(`SELECT p.id, p.first_name, p.last_name, p.position, p.birthdate, p.hometown FROM players p
+    WHERE ${likes.map(() => "words(p.first_name || ' ' || p.last_name) LIKE ?").join(' AND ')}
+    ORDER BY p.last_name COLLATE NOCASE, p.first_name COLLATE NOCASE LIMIT 15`, ...likes);
+  res.json({ players: rows.map(x => {
+    const mine = get('SELECT number, status FROM roster WHERE season_id = ? AND team_id = ? AND player_id = ?', g.season_id, tid, x.id);
+    const here = !!mine && !['released', 'traded'].includes(mine.status);
+    const now = here ? null : get(`SELECT team_id, status FROM roster WHERE player_id = ? AND season_id = ? AND team_id != ? AND status NOT IN ('released', 'traded') ORDER BY id DESC LIMIT 1`, x.id, g.season_id, tid);
+    const last = here || now ? null : get('SELECT r.team_id, s.name FROM roster r JOIN seasons s ON s.id = r.season_id WHERE r.player_id = ? ORDER BY s.start_date DESC, r.id DESC LIMIT 1', x.id);
+    const nowTeam = now ? tm.get(now.team_id) : null;
+    return {
+      id: x.id, first: x.first_name, last: x.last_name, pos: x.position, born: x.birthdate ? x.birthdate.slice(0, 4) : null, hometown: x.hometown || null,
+      here, status: here ? mine.status : null, number: mine && mine.number ? mine.number : '',
+      team: nowTeam ? nowTeam.abbr + (now.status === 'AP' ? ' (AP)' : '') : null,
+      lastWith: last && tm.get(last.team_id) ? `${tm.get(last.team_id).abbr}, ${last.name}` : null,
+      susp: suspended.has(x.id),
+      // why this user can't add them here (null: they can)
+      blocked: otherSide.has(x.id) ? `Plays for ${tm.get(opp).abbr}, the other team in this game`
+        : nowTeam && !office ? `On the ${nowTeam.city} ${nowTeam.name} roster this season. Ask the league office to add them.` : null,
+    };
+  }) });
+});
 api.post('/final', wrap(req => { games.finalize(req.game.id, req.body.final_type, req.body.so_winner_team_id); }));
 api.post('/reopen', wrap(req => { games.reopen(req.game.id); }));
 api.post('/meta', wrap(req => { games.setMeta(req.game.id, req.body); }));

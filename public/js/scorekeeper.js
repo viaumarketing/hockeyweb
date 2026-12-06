@@ -351,6 +351,7 @@
           sentIds[item.id] = res.j.id;
           if (undoAfterSend[item.id]) queue.unshift({ id: newId(), path: '/events/' + res.j.id + '/delete', body: {}, opt: {} });
         }
+        if (res.j.id && item.path === '/players/add') sentIds[item.id] = res.j.id;   // the player's id
         delete undoAfterSend[item.id];
         saveQueue();
         if (res.j.state) setBase(res.j.state); else rebuild();
@@ -361,6 +362,7 @@
         toast((res.j && res.j.error) || 'That change was not saved', 'err');
         refresh();
       }
+      if (item.path === '/players/add') playerAdded(item);
       flushing = false;
       flush();
     }).catch(function (e) {
@@ -510,7 +512,33 @@
         return '';
       case '/lineup':
         t = teamById(b.team_id);
-        if (t) t.lineup = (b.player_ids || []).map(Number);
+        if (t) {
+          t.lineup = (b.player_ids || []).map(Number);
+          // players new to the system added before the lineup was saved, once the server has their ids
+          (b.added || []).forEach(function (r) { var nid = sentIds[r]; if (nid && t.lineup.indexOf(nid) < 0) t.lineup.push(nid); });
+        }
+        return '';
+      case '/players/add': {
+        // someone already in the system shows at once; someone new once the server has given them an id
+        var apid = Number(b.player_id) || 0, rp;
+        t = teamById(b.team_id);
+        if (!t || !apid) return '';
+        rp = first(t.roster, function (p) { return p.id === apid; });
+        if (!rp && o.player) {
+          rp = assign({ letter: null, susp: null }, o.player, { id: apid, status: b.status === 'AP' ? 'AP' : 'active', apGames: b.status === 'AP' ? 0 : null });
+          t.roster.push(rp);
+        }
+        if (rp && b.number) rp.number = String(b.number);
+        if (!t.lineup.length) t.lineup = defaultLineup(t);
+        if (t.lineup.indexOf(apid) < 0) t.lineup.push(apid);
+        return '';
+      }
+      case '/numbers':
+        t = teamById(b.team_id);
+        if (t) Object.keys(b.numbers || {}).forEach(function (k) {
+          var np = first(t.roster, function (p) { return p.id === Number(k); });
+          if (np) np.number = b.numbers[k] == null ? '' : String(b.numbers[k]);
+        });
         return '';
       case '/lineup/add':
         t = teamById(b.team_id);
@@ -578,6 +606,17 @@
     closeSheet();
     send('/events/' + e.id + '/delete', {});
     undoToast(cap(what) + ' deleted', function () { send('/events', payload); toast(cap(what) + ' put back', 'ok'); });
+  }
+  // A player added on the scoresheet reached the server (or was turned down: a message says why).
+  // The sheet waiting for someone new to the system gets them now that they have an id.
+  function playerAdded(item) {
+    var sh = cur, pid = sentIds[item.id];
+    if (!sh || !sheetEl.open) return;
+    if (sh.awaitRef === item.id) {
+      sh.awaitRef = null;
+      if (pid && sh.pick && teamOf(pid) && teamOf(pid).id === sh.tid) { try { sh.pick(pid); } catch (e) { /* can't be picked here */ } }
+    }
+    if (!busy(sheetB)) renderSheet();   // not while someone is typing in it
   }
   // dress players picked in a sheet who were not in the lineup yet
   function dress(t, ids) {
@@ -1032,7 +1071,11 @@
     sheetB.scrollTop = top;
     sheetF.innerHTML = (sh.err ? '<div class="sk-err" role="alert">' + esc(sh.err) + '</div>' : '') + (sh.foot ? sh.foot() : '');
     if (sh.after) sh.after();   // e.g. draw a signature back onto its new pad
-    if (sh.focus) { var f = sheetB.querySelector(sh.focus); sh.focus = null; if (f) f.focus(); }
+    if (sh.focus) {
+      var f = sheetB.querySelector(sh.focus);
+      sh.focus = null;
+      if (f) { f.focus(); if (f.select && f.value) { try { f.select(); } catch (e) { /* not selectable */ } } }
+    }
   }
   function footBtns(sh, saveLabel, extra) {
     return (sh.ev ? '<button type="button" class="sk-btn sm ghost danger" data-s="del">Delete</button>' : '') + '<span class="sp"></span>' +
@@ -1069,6 +1112,7 @@
         '<b>' + esc(p.number || '–') + '</b><span>' + esc(p.last) + '</span>' + (mark ? '<i>' + esc(mark) + '</i>' : '') + '</button>';
     }).join('') + '</div>' : '<p class="sk-hint">' + esc(o.empty || 'Nobody to pick here.') + '</p>';
     if (hidden > 0) h += '<button type="button" class="sk-more" data-s="all">Not in the list? Show the rest of the roster <span>(' + hidden + ' more)</span></button>';
+    if (o.add && t.canRoster) h += '<button type="button" class="sk-more" data-s="addp">Not on the roster? Add a player <span>(from the system, or new)</span></button>';
     return h;
   }
   // typing a jersey number on a keyboard: pick as soon as it can only be one player
@@ -1172,6 +1216,7 @@
     };
     sh.clearActive = function () { if (order.indexOf(sh.active) >= 0) sh.slots[sh.active] = null; };
     sh.body = function () {
+      t = teamById(tid);   // as it is now: a player added from here is on it
       var s = sh.slots, h = '<div class="sk-slots" style="--n:3">' + slotHtml(sh, 'g', 'Goal', s.g, 'To come') + slotHtml(sh, 'a1', 'Assist', s.a1, 'None') + slotHtml(sh, 'a2', '2nd assist', s.a2, 'None') + '</div>';
       if (order.indexOf(sh.active) >= 0) {
         var marks = {};
@@ -1179,7 +1224,7 @@
         if (s.a1) marks[s.a1] = 'A1';
         if (s.a2) marks[s.a2] = 'A2';
         h += '<div class="sk-grid-h">' + (sh.active === 'g' ? 'Who scored?' : sh.active === 'a1' ? 'First assist' : 'Second assist') + typedHtml(sh) + '</div>' +
-          gridHtml(t, { showAll: sh.showAll, marks: marks, keep: [s.g, s.a1, s.a2], label: 'Players' }) +
+          gridHtml(t, { showAll: sh.showAll, marks: marks, keep: [s.g, s.a1, s.a2], label: 'Players', add: true }) +
           '<div class="sk-grid-x"><button type="button" class="sk-btn sm ghost" data-s="none">' + (sh.active === 'g' ? 'Scorer not reported yet' : sh.active === 'a1' ? 'Unassisted' : 'No 2nd assist') + '</button></div>';
       }
       var a = auto(), names = { EV: 'Even', PP: 'Power play', SH: 'Shorthanded', EN: 'Empty net', PS: 'Penalty shot' };
@@ -1205,6 +1250,7 @@
       }
       else if (a === 'str') { sh.strength = b.getAttribute('data-v'); sh.strengthAuto = false; }
       else if (a === 'str-auto') { sh.strengthAuto = true; sh.onTime(); }
+      else if (a === 'addp') addFrom(sh);
       else if (a === 'addshot') sh.addShot = !sh.addShot;
       else if (a === 'oi') { sh.oiOpen = !sh.oiOpen; setPref('oi', sh.oiOpen ? '1' : '0'); }
       else if (a === 'oi-p') toggleOnIce(sh, Number(b.getAttribute('data-p')), b.getAttribute('data-side'));
@@ -1306,7 +1352,7 @@
         if (s.p) marks[s.p] = 'P';
         if (s.sb) marks[s.sb] = 'S';
         h += '<div class="sk-grid-h">' + (sh.active === 'p' ? 'Who got the penalty?' : 'Who serves it in the box?') + typedHtml(sh) + '</div>' +
-          gridHtml(t, { showAll: sh.showAll, marks: marks, keep: [s.p, s.sb], filter: sh.active === 'sb' ? function (p) { return !isG(p) && p.id !== s.p; } : null }) +
+          gridHtml(t, { showAll: sh.showAll, marks: marks, keep: [s.p, s.sb], add: true, filter: sh.active === 'sb' ? function (p) { return !isG(p) && p.id !== s.p; } : null }) +
           '<div class="sk-grid-x">' + (sh.active === 'p' ? '<button type="button" class="sk-btn sm ghost" data-s="bench">Bench / team penalty</button>' : '<button type="button" class="sk-btn sm ghost" data-s="nosb">Skip for now</button>') + '</div>';
       }
       return h + infHtml(sh) + lenHtml(sh) + timeHtml(sh);
@@ -1317,6 +1363,7 @@
       if (a === 'slot') { var k = b.getAttribute('data-k'); sh.active = sh.active === k ? null : k; sh.typed = ''; }
       else if (a === 'pick') sh.pick(Number(b.getAttribute('data-p')));
       else if (a === 'bench') { sh.slots.p = 0; sh.active = sh.slots.sb ? null : 'sb'; }
+      else if (a === 'addp') addFrom(sh);
       else if (a === 'nosb') { sh.slots.sb = null; sh.active = null; }
       else if (a === 'team') { if (Number(v) !== sh.tid) { sh.tid = Number(v); sh.slots = { p: null, sb: null }; sh.active = 'p'; sh.showAll = false; } }
       else if (a === 'inf') {
@@ -1857,29 +1904,85 @@
     openSheet(sh);
   }
 
-  // ---- lineup
+  // ---- lineup: who dresses, their jersey numbers, and players added to the team
   function openLineup(tid) {
-    var t = teamById(tid), sh = { kind: 'lineup', tid: tid, sel: dressedIds(t).slice() };
+    var t = teamById(tid);
+    // nums: jersey numbers changed here (player id -> number), saved with the lineup.
+    // refs: players new to the system added from here, by the request that adds them (until they have an id).
+    var sh = { kind: 'lineup', tid: tid, sel: dressedIds(t).slice(), nums: {}, numEdit: null, draft: '', refs: [] };
+    function numOf(p) { return Object.prototype.hasOwnProperty.call(sh.nums, p.id) ? sh.nums[p.id] : String(p.number || ''); }
+    function settle() {
+      sh.refs = sh.refs.filter(function (r) {
+        var pid = sentIds[r];
+        if (pid) { if (sh.sel.indexOf(pid) < 0) sh.sel.push(pid); return false; }
+        return queue.some(function (q) { return q.id === r; });   // gone with no id: it wasn't saved (a message said why)
+      });
+    }
+    // the number being typed: kept when anything else in the sheet is tapped, or Enter
+    function commitNum() {
+      if (sh.numEdit == null) return;
+      var pid = sh.numEdit, v = String(sh.draft || '').trim().replace(/^#\s*/, ''), p = player(pid);
+      if (!/^\d{0,3}$/.test(v)) throw new Error('A jersey number is one to three digits.');
+      sh.numEdit = null;
+      if (!p) return;
+      if (v === String(p.number || '')) delete sh.nums[pid]; else sh.nums[pid] = v;
+    }
     sh.title = function () { return 'Lineup · ' + t.abbr; };
     sh.body = function () {
+      t = teamById(tid);   // as it is now: a player added since the sheet opened is on it
+      settle();
       var ps = t.roster.slice().sort(function (a, b) { return (isG(b) ? 1 : 0) - (isG(a) ? 1 : 0) || byNumber(a, b); }), nG = 0, nS = 0;
+      var pend = queue.filter(function (q) { return q.path === '/players/add' && !q.body.player_id && Number(q.body.team_id) === t.id; });
       sh.sel.forEach(function (id) { var p = player(id); if (p) { if (isG(p)) nG++; else nS++; } });
-      return '<p class="sk-hint">Tap players to dress or scratch them. Dressed: ' + plural(nS, 'skater') + ', ' + plural(nG, 'goalie') + '.</p>' + suspHtml(t) +
-        '<div class="sk-lus">' + ps.map(function (p) {
-          var on = sh.sel.indexOf(p.id) >= 0, sub = [p.pos];
-          if (p.status === 'AP') sub.push('Affiliate' + (state.apLimit ? ': ' + (p.apGames || 0) + ' of ' + state.apLimit + ' games' : ''));
-          else if (p.status && p.status !== 'active') sub.push(p.status);
-          if (p.susp) sub.push('Suspended');
-          return '<button type="button" class="sk-lu-p' + (on ? ' on' : '') + (p.susp ? ' susp' : '') + '" data-s="tog" data-p="' + p.id + '" aria-pressed="' + on + '">' +
-            '<b>' + esc(p.number || '–') + '</b><span>' + esc(p.first + ' ' + p.last) + desig(p) + '</span><small>' + esc(sub.join(' · ')) + '</small></button>';
-        }).join('') + '</div>';
+      pend.forEach(function (q) { if (q.body.position === 'G') nG++; else nS++; });
+      // two dressed players with one number
+      var byNum = {}, clash = [];
+      sh.sel.forEach(function (id) { var p = player(id), n = p ? numOf(p) : ''; if (n) (byNum[n] = byNum[n] || []).push(p.first + ' ' + p.last); });
+      Object.keys(byNum).forEach(function (n) { if (byNum[n].length > 1) clash.push('#' + n + ' (' + byNum[n].join(', ') + ')'); });
+      var h = '<div class="sk-lu-tools"><p class="sk-hint">Tap players to dress or scratch them.' + (t.canRoster ? ' Tap a number to change it.' : '') +
+        ' Dressed: ' + plural(nS, 'skater') + ', ' + plural(nG, 'goalie') + '.</p>' +
+        (t.canRoster ? '<button type="button" class="sk-btn xs ghost" data-s="add">＋ Add a player</button>' : '') + '</div>' +
+        (clash.length ? '<p class="sk-warn" role="status">Dressed with the same number: ' + esc(clash.join('; ')) + '.</p>' : '') + suspHtml(t);
+      return h + '<div class="sk-lus">' + ps.map(function (p) {
+        var on = sh.sel.indexOf(p.id) >= 0, sub = [p.pos], n = numOf(p), ch = n !== String(p.number || ''), who = p.first + ' ' + p.last;
+        if (ch) sub.push(p.number ? 'was #' + p.number : 'had no number');
+        if (p.status === 'AP') sub.push('Affiliate' + (state.apLimit ? ': ' + (p.apGames || 0) + ' of ' + state.apLimit + ' games' : ''));
+        else if (p.status && p.status !== 'active') sub.push(p.status);
+        if (p.susp) sub.push('Suspended');
+        var card = '<button type="button" class="sk-lu-p' + (on ? ' on' : '') + (p.susp ? ' susp' : '') + '" data-s="tog" data-p="' + p.id + '" aria-pressed="' + on + '">' +
+          '<b' + (ch ? ' class="ch"' : '') + '>' + esc(n || '–') + '</b><span>' + esc(who) + desig(p) + '</span><small>' + esc(sub.join(' · ')) + '</small></button>';
+        if (!t.canRoster) return card;
+        return '<div class="sk-lu-c">' + card + (sh.numEdit === p.id
+          ? '<input class="sk-lu-ni" data-n="' + p.id + '" value="' + esc(sh.draft) + '" inputmode="numeric" pattern="[0-9]*" maxlength="3" enterkeyhint="done" autocomplete="off" aria-label="Jersey number for ' + esc(who) + '">'
+          : '<button type="button" class="sk-lu-n" data-s="num" data-p="' + p.id + '" aria-label="' + esc('Change the jersey number of ' + who + (n ? ' (#' + n + ')' : '')) + '"></button>') + '</div>';
+      }).join('') + pend.map(function (q) {
+        var b = q.body;
+        return '<div class="sk-lu-p on pend"><b>' + esc(b.number || '–') + '</b><span>' + esc(b.first_name + ' ' + b.last_name) + '</span>' +
+          '<small>' + esc((b.position || 'F') + ' · ' + (online ? 'Adding…' : 'Added when the connection is back')) + '</small></div>';
+      }).join('') + '</div>';
     };
     sh.foot = function () {
       return '<button type="button" class="sk-btn sm ghost" data-s="reset">Active roster</button><span class="sp"></span><button type="button" class="sk-btn sm ghost" data-s="cancel">Cancel</button>' +
         '<button type="button" class="sk-btn sm blue" data-s="save">Save lineup</button>';
     };
     sh.click = function (a, b) {
+      t = teamById(tid);
+      if (a === 'num') {
+        var np = Number(b.getAttribute('data-p')), pp = player(np);
+        commitNum();
+        sh.numEdit = np; sh.draft = pp ? numOf(pp) : ''; sh.focus = '.sk-lu-ni';
+        return;
+      }
+      commitNum();
       if (a === 'reset') { sh.sel = defaultLineup(t); return; }
+      if (a === 'add') {
+        returnTo = sh;
+        openAddPlayer(tid, {
+          done: function (pid) { if (sh.sel.indexOf(pid) < 0) sh.sel.push(pid); },
+          pending: function (qid) { sh.refs.push(qid); },
+        });
+        return;
+      }
       if (a !== 'tog') return;
       var pid = Number(b.getAttribute('data-p')), i = sh.sel.indexOf(pid), p = player(pid);
       if (i >= 0) { sh.sel.splice(i, 1); return; }
@@ -1888,12 +1991,193 @@
         !window.confirm(p.first + ' ' + p.last + ' has played ' + p.apGames + ' of ' + state.apLimit + ' affiliate games allowed. Dress them anyway?')) return;
       sh.sel.push(pid);
     };
+    sh.input = function (e) {
+      if (!e.target.hasAttribute || !e.target.hasAttribute('data-n')) return;
+      var v = e.target.value.replace(/[^0-9]/g, '').slice(0, 3);
+      if (v !== e.target.value) e.target.value = v;
+      sh.draft = v;
+    };
+    sh.enter = function () { commitNum(); };
+    sh.escape = function () { if (sh.numEdit == null) return false; sh.numEdit = null; return true; };   // Esc: put the number back
     sh.save = function () {
+      t = teamById(tid);
+      commitNum();
+      settle();
+      var nums = {}, anyNum = false;
+      Object.keys(sh.nums).forEach(function (k) { var p = player(k); if (p && String(p.number || '') !== sh.nums[k]) { nums[k] = sh.nums[k]; anyNum = true; } });
+      var body = { team_id: tid, player_ids: sh.sel.slice() };
+      if (sh.refs.length) body.added = sh.refs.slice();
       closeSheet();
-      send('/lineup', { team_id: tid, player_ids: sh.sel.slice() });
-      toast(t.abbr + ' lineup saved', 'ok');
+      if (anyNum) send('/numbers', { team_id: tid, numbers: nums });
+      send('/lineup', body);
+      toast(t.abbr + ' lineup' + (anyNum ? ' and numbers' : '') + ' saved', 'ok');
     };
     openSheet(sh);
+  }
+
+  // ---- add a player to a team: someone already in the system, or someone new to the league
+  function foldName(s) {
+    s = String(s || '').toLowerCase();
+    return (s.normalize ? s.normalize('NFD').replace(/[̀-ͯ]/g, '') : s).replace(/[^a-z0-9]+/g, ' ').trim();
+  }
+  function cleanName(s) { return String(s || '').replace(/\s+/g, ' ').trim(); }
+  // Opened from a sheet: o.done(id) when someone is chosen (already in the system: the opener can
+  // use them at once); o.pending(request id) for someone new, who has an id once the server has them.
+  function openAddPlayer(tid, o) {
+    o = o || {};
+    var t = teamById(tid);
+    var sh = { kind: 'addp', tid: tid, q: '', found: null, looking: false, failed: '', seq: 0, timer: null, chosen: null, isNew: false,
+      first: '', last: '', pos: 'F', num: '', status: 'active', same: [], other: false, focus: 'input[data-f="q"]' };
+    var STATUS = { AP: 'affiliate (AP)', injured: 'injured', suspended: 'suspended' };
+    function facts(x) { return [x.pos, x.born ? 'born ' + x.born : '', x.hometown || ''].filter(Boolean).join(' · '); }
+    function where(x) {
+      if (x.blocked) return x.blocked;
+      if (x.here) return 'On the ' + t.abbr + ' roster' + (x.number ? ' as #' + x.number : '') + (STATUS[x.status] ? ', ' + STATUS[x.status] : '');
+      if (x.team) return 'With ' + x.team + ' this season';
+      if (x.lastWith) return 'Last with ' + x.lastWith;
+      return 'Not on a roster yet';
+    }
+    function rowHtml(x, i, act) {
+      var off = !!x.blocked;
+      return '<button type="button" class="sk-ap-r' + (off ? ' off' : '') + '" data-s="' + act + '" data-i="' + i + '"' + (off ? ' disabled' : '') + '>' +
+        '<b>' + esc(x.first + ' ' + x.last) + (x.susp ? ' <span class="sk-desig susp">SUSP</span>' : '') + '</b><small>' + esc(facts(x)) + '</small>' +
+        '<small class="w">' + esc(where(x)) + '</small>' + (off ? '' : '<i>' + (x.here ? 'Dress' : 'Choose') + '</i>') + '</button>';
+    }
+    function listHtml() {
+      var q = cleanName(sh.q), h = '';
+      if (q.length < 2) h += '<p class="sk-hint">Type two letters or more of their first or last name.</p>';
+      else if (sh.failed) h += '<p class="sk-hint">' + esc(sh.failed) + '</p>';
+      else if (!sh.found) h += '<p class="sk-hint">Looking…</p>';
+      else if (!sh.found.length) h += '<p class="sk-hint">Nobody by that name in the system.</p>';
+      if (q.length >= 2 && sh.found && sh.found.length) h += '<div class="sk-ap-list">' + sh.found.map(function (x, i) { return rowHtml(x, i, 'res'); }).join('') + '</div>';
+      return h + '<button type="button" class="sk-ap-new" data-s="new">＋ ' + (q.length >= 2 ? 'Someone new to the league: add “' + esc(q) + '”' : 'Someone new to the league') + '</button>';
+    }
+    function paint() { var l = document.getElementById('sk-ap-list'); if (l && cur === sh) l.innerHTML = listHtml(); }
+    function search() {
+      clearTimeout(sh.timer);
+      var q = cleanName(sh.q), my = ++sh.seq;
+      sh.found = null; sh.failed = '';
+      paint();
+      if (q.length < 2) return;
+      sh.timer = setTimeout(function () {
+        fetch(API + '/players?team=' + tid + '&q=' + encodeURIComponent(q), { credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' } })
+          .then(parse).then(function (res) {
+            if (my !== sh.seq) return;
+            if (res.ok) sh.found = res.j.players || []; else sh.failed = (res.j && res.j.error) || 'The search didn\'t work. Try again.';
+            paint();
+          }).catch(function (e) {
+            if (my !== sh.seq) return;
+            sh.failed = e && e.auth ? 'You are signed out: sign in again to search the league\'s players.' : 'No connection: the league\'s players can\'t be searched right now. You can still add someone new.';
+            paint();
+          });
+      }, 250);
+    }
+    function sameAs(first, last) {
+      var f = foldName(first), l = foldName(last);
+      return (sh.found || []).filter(function (x) { return foldName(x.first) === f && foldName(x.last) === l; });
+    }
+    function chip(k, v, label, on) { return '<button type="button" class="sk-chip' + (on ? ' on' : '') + '" data-s="' + k + '" data-v="' + v + '" aria-pressed="' + on + '">' + label + '</button>'; }
+    function numStatusHtml() {
+      return '<div class="sk-form"><label>Jersey number<input data-f="num" value="' + esc(sh.num) + '" inputmode="numeric" pattern="[0-9]*" maxlength="3" autocomplete="off" enterkeyhint="done" placeholder="None yet"></label></div>' +
+        '<div><div class="sk-lbl">On the ' + esc(t.abbr) + ' roster as</div><div class="sk-chips" role="group" aria-label="On the roster as">' +
+        chip('st', 'active', 'Active player', sh.status === 'active') + chip('st', 'AP', 'Affiliate (AP)', sh.status === 'AP') + '</div>' +
+        '<p class="sk-hint sk-ap-why">' + (sh.status === 'AP'
+          ? 'Called up for a game at a time: not dressed by default in the next games' + (state.apLimit ? ', and each game counts toward the ' + state.apLimit + ' allowed' : '') + '.'
+          : 'They join the team: dressed by default in the next games, like the rest of the roster.') + '</p></div>';
+    }
+    sh.title = function () { return 'Add a player · ' + t.abbr; };
+    sh.body = function () {
+      if (sh.chosen) {
+        var x = sh.chosen;
+        return '<div class="sk-ap-who"><div><b>' + esc(x.first + ' ' + x.last) + '</b><small>' + esc(facts(x)) + '</small><small>' + esc(where(x)) + '</small></div>' +
+          '<button type="button" class="sk-btn xs ghost" data-s="back">Change</button></div>' + numStatusHtml();
+      }
+      if (sh.isNew) {
+        return (sh.same.length ? '<div class="sk-warn"><p>Already in the system with that name. Is it them?</p><div class="sk-ap-list">' +
+            sh.same.map(function (x, i) { return rowHtml(x, i, 'same'); }).join('') + '</div>' +
+            '<button type="button" class="sk-check' + (sh.other ? ' on' : '') + '" data-s="other" role="switch" aria-checked="' + sh.other + '"><span class="box"></span>No: someone else with the same name</button></div>' : '') +
+          '<div class="sk-form sk-ap-names"><label>First name<input data-f="first" value="' + esc(sh.first) + '" maxlength="60" autocomplete="off" autocapitalize="words" spellcheck="false"></label>' +
+          '<label>Last name<input data-f="last" value="' + esc(sh.last) + '" maxlength="60" autocomplete="off" autocapitalize="words" spellcheck="false"></label></div>' +
+          '<div><div class="sk-lbl">Position</div><div class="sk-chips" role="group" aria-label="Position">' +
+          [['F', 'Forward'], ['C', 'C'], ['LW', 'LW'], ['RW', 'RW'], ['D', 'Defence'], ['G', 'Goalie']].map(function (k) { return chip('pos', k[0], k[1], sh.pos === k[0]); }).join('') + '</div></div>' +
+          numStatusHtml();
+      }
+      return '<div class="sk-form"><label>Already in the system?<input type="search" data-f="q" value="' + esc(sh.q) + '" placeholder="Type their name" autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="search"></label></div>' +
+        '<div id="sk-ap-list" aria-live="polite">' + listHtml() + '</div>';
+    };
+    sh.foot = function () {
+      var detail = sh.chosen || sh.isNew;
+      return (detail ? '<button type="button" class="sk-btn sm ghost" data-s="back">Back</button>' : '') + '<span class="sp"></span>' +
+        '<button type="button" class="sk-btn sm ghost" data-s="cancel">Cancel</button>' +
+        (detail ? '<button type="button" class="sk-btn sm go" data-s="save">Add and dress</button>' : '');
+    };
+    function choose(x) {
+      if (!x || x.blocked) return;
+      if (x.here) {   // already on the roster: just dressed
+        if (o.done) o.done(x.id);
+        closeSheet();
+        return;
+      }
+      if (x.susp && !window.confirm(x.first + ' ' + x.last + ' is suspended for this game. Add them anyway?')) return;
+      sh.chosen = x; sh.isNew = false; sh.num = x.number || ''; sh.status = 'active'; sh.focus = 'input[data-f="num"]';
+    }
+    sh.click = function (a, b) {
+      var i = Number(b.getAttribute('data-i'));
+      if (a === 'res') choose((sh.found || [])[i]);
+      else if (a === 'same') choose(sh.same[i]);
+      else if (a === 'new') {
+        // "Jordan Smith" fills both names; one word is taken as the last name
+        var w = cleanName(sh.q).split(' ');
+        sh.isNew = true; sh.chosen = null; sh.same = []; sh.other = false;
+        sh.first = w.length > 1 ? w[0] : ''; sh.last = w.length > 1 ? w.slice(1).join(' ') : w[0] || '';
+        sh.focus = sh.first ? 'input[data-f="num"]' : 'input[data-f="first"]';
+      }
+      else if (a === 'back') { sh.chosen = null; sh.isNew = false; sh.same = []; sh.focus = 'input[data-f="q"]'; }
+      else if (a === 'st' || a === 'pos') sh[a === 'st' ? 'status' : 'pos'] = b.getAttribute('data-v');
+      else if (a === 'other') sh.other = !sh.other;
+    };
+    sh.input = function (e) {
+      var f = e.target.getAttribute && e.target.getAttribute('data-f');
+      if (!f) return;
+      if (f === 'num') { var v = e.target.value.replace(/[^0-9]/g, '').slice(0, 3); if (v !== e.target.value) e.target.value = v; }
+      sh[f] = e.target.value;
+      if (f === 'q') search();
+    };
+    sh.enter = function (el) {
+      if (el.getAttribute('data-f') === 'q') { sh.focus = null; try { el.blur(); } catch (e) { /* fine */ } return; }
+      sh.save();
+    };
+    sh.save = function () {
+      var num = String(sh.num || '').trim().replace(/^#\s*/, ''), qid;
+      if (!/^\d{0,3}$/.test(num)) throw new Error('A jersey number is one to three digits.');
+      if (sh.chosen) {
+        var x = sh.chosen;
+        send('/players/add', { team_id: tid, player_id: x.id, number: num, status: sh.status },
+          { player: { first: x.first, last: x.last, pos: x.pos, number: num || x.number || '' } });
+        if (o.done) o.done(x.id);
+        closeSheet();
+        toast(x.first + ' ' + x.last + ' added to ' + t.abbr + ' and dressed', 'ok');
+        return;
+      }
+      if (!sh.isNew) return;
+      var fn = cleanName(sh.first), ln = cleanName(sh.last);
+      if (!fn || !ln) throw new Error('Type their first and last name.');
+      var same = sameAs(fn, ln);
+      if (same.length && !sh.other) { sh.same = same; throw new Error(fn + ' ' + ln + ' is already in the system: tap them to add them, or choose "someone else".'); }
+      qid = send('/players/add', { team_id: tid, first_name: fn, last_name: ln, position: sh.pos, number: num, status: sh.status, new_person: sh.other ? 1 : 0 });
+      if (o.pending) o.pending(qid);
+      closeSheet();
+      toast(fn + ' ' + ln + ' added to ' + t.abbr + (online ? ' and dressed' : '. They show once the connection is back'), 'ok');
+    };
+    openSheet(sh);
+  }
+  // "Add a player" from a sheet that picks players (a goal, a penalty): the one added is picked
+  function addFrom(sh) {
+    returnTo = sh;
+    openAddPlayer(sh.tid, {
+      done: function (pid) { try { sh.pick(pid); } catch (e) { sh.err = e.message || String(e); } },
+      pending: function (qid) { sh.awaitRef = qid; },
+    });
   }
 
   // ---- end of the game: check the game sheet, then make it final
@@ -1977,6 +2261,7 @@
     sh.body = function () {
       return '<ol class="sk-help">' +
         '<li><b>Before the game:</b> check both lineups and the starting goalies, choose who keeps time, then tap <b>Start game</b> at the opening face-off.</li>' +
+        '<li><b>Lineups:</b> tap <b>Edit lineup</b> to dress or scratch players, or tap a jersey number to change it. Someone missing? <b>＋ Add a player</b> finds them in the system, or adds someone new to the league. They join the team\'s roster.</li>' +
         '<li><b>Clock:</b> start and stop it with the big button (or the space bar). Tap the clock to correct it. At 0:00 the period ends by itself. Using the arena clock instead? Type each time from the scoreboard.</li>' +
         '<li><b>Goals and penalties:</b> tap the team\'s button, then the jersey numbers. The clock stops and the time fills in for you. Unsure who scored? Tap <b>Scorer not reported yet</b> and fill it in later.</li>' +
         '<li><b>Shots:</b> tap <b>＋ Shot</b> for the team. A second scorekeeper can count shots on another device with <b>Shots only</b>.</li>' +
@@ -2257,7 +2542,11 @@
     if (cur === sh) renderSheet();
   });
   sheetEl.addEventListener('input', function (e) { if (cur && cur.input) cur.input(e); });
-  sheetEl.addEventListener('cancel', function (e) { e.preventDefault(); closeSheet(); });   // Esc
+  sheetEl.addEventListener('cancel', function (e) {   // Esc
+    e.preventDefault();
+    if (cur && cur.escape && cur.escape()) { renderSheet(); return; }   // e.g. a jersey number being typed: put it back
+    closeSheet();
+  });
   document.addEventListener('keydown', function (e) {
     if (cur && sheetEl.open) sheetKey(e); else mainKey(e);
   });

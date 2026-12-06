@@ -100,6 +100,11 @@ const homeFor = u => (isStaff(u) ? '/admin' : '/account');
 const canManageTeam = (u, teamId) => !!u && (u.role === 'admin' || (u.role === 'team' && !!u.team_id && u.team_id === Number(teamId)));
 const canScore = (u, game) => !!u && (u.role === 'admin' || u.role === 'scorekeeper'
   || (u.role === 'team' && !!u.team_id && game && (u.team_id === game.home_team_id || u.team_id === game.away_team_id)));
+// Who may add a player to a team and change its jersey numbers from a game's scoresheet: the
+// league office and scorekeepers, for both teams; a team manager for their own team only (it is
+// the team's roster, and they keep it). Whether the game is still open to changes is resultLock's.
+const mayEditGameRoster = (u, game, teamId) => canScore(u, game)
+  && (u.role === 'admin' || u.role === 'scorekeeper' || (u.role === 'team' && u.team_id === Number(teamId)));
 // Why a user who can see a game's scoresheet may not change it (null when they may): a team
 // manager can score their own team's games until they are final, and only the league office
 // changes a past season's games, or a game whose sheet the referee signed.
@@ -176,5 +181,5 @@ function clearFailedLogins(req) { fails.delete('email:' + loginEmail(req)); }
 
 module.exports = {
   hashPassword, verifyPassword, checkPassword, parseCookies, tokenHash, createSession, destroySession, endSessions, loadUser,
-  STAFF_ROLES, isStaff, homeFor, isAdmin, canManageTeam, canScore, canChangeResult, resultLock, requireLogin, requireRole, sameOrigin, loginThrottle, recordFailedLogin, clearFailedLogins,
+  STAFF_ROLES, isStaff, homeFor, isAdmin, canManageTeam, canScore, mayEditGameRoster, canChangeResult, resultLock, requireLogin, requireRole, sameOrigin, loginThrottle, recordFailedLogin, clearFailedLogins,
 };

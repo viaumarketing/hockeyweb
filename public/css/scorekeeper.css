@@ -322,6 +322,40 @@ dialog.sk-sheet::backdrop { background: rgba(2, 6, 23, .72); }
 .sk-lu-p.on { border-color: var(--sk-green); background: #0c2a1a; color: #fff; }
 .sk-lu-p.on b { color: #fff; }
 .sk-lu-p.susp small { color: #fca5a5; font-weight: 700; }
+/* the lineup sheet's tools, jersey numbers changed in it, and players being added */
+.sk-lu-tools { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; }
+.sk-lu-tools .sk-hint { flex: 1 1 260px; }
+.sk-warn { background: #422006; color: #fde68a; border-radius: 10px; padding: 9px 12px; font-weight: 700; font-size: 14px; margin: 0; display: flex; flex-direction: column; gap: 8px; }
+.sk-warn p { margin: 0; }
+.sk-lu-c { position: relative; display: grid; }
+.sk-lu-n { position: absolute; left: 0; top: 0; bottom: 0; width: 58px; padding: 0; background: none; border: 0; border-radius: 12px 0 0 12px; cursor: text; touch-action: manipulation; }
+.sk-lu-n::after { content: ''; position: absolute; left: 17px; right: 13px; bottom: 8px; border-bottom: 2px dotted rgba(148, 163, 184, .6); }
+.sk-lu-n:hover::after { border-bottom-color: #fff; }
+.sk-lu-n:focus-visible { outline: 3px solid #93c5fd; outline-offset: -3px; }
+.sk-lu-p b.ch { color: var(--sk-amber); }
+.sk-lu-ni { position: absolute; left: 6px; top: 50%; transform: translateY(-50%); width: 50px; height: 42px; padding: 0; text-align: center; font-family: var(--display); font-size: 22px; font-weight: 700; border-radius: 9px; border: 2px solid var(--sk-amber); background: var(--sk-bg); color: #fff; }
+.sk-lu-p.pend { border-style: dashed; cursor: default; opacity: .8; }
+/* add a player: the search, its results and the new player's details */
+.sk-ap-list { display: flex; flex-direction: column; gap: 6px; }
+.sk-ap-r { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1px 10px; align-items: center; width: 100%; text-align: left; background: var(--sk-panel-2); border: 0; border-radius: 12px; padding: 9px 12px; color: #fff; cursor: pointer; min-height: 56px; touch-action: manipulation; }
+.sk-ap-r:hover { background: var(--sk-panel-3); }
+.sk-ap-r:focus-visible { outline: 3px solid #93c5fd; outline-offset: 2px; }
+.sk-ap-r b { font-size: 15.5px; }
+.sk-ap-r small { grid-column: 1; color: var(--sk-muted); font-size: 12.5px; }
+.sk-ap-r small.w { color: #cbd5e1; }
+.sk-ap-r i { grid-column: 2; grid-row: 1 / 4; font-style: normal; font-weight: 800; font-size: 14px; color: #93c5fd; }
+.sk-ap-r.off { cursor: not-allowed; opacity: .7; }
+.sk-ap-r.off small.w { color: #fca5a5; }
+.sk-ap-new { width: 100%; margin-top: 6px; min-height: 52px; padding: 12px 14px; text-align: left; background: none; border: 2px dashed #3b4f6e; border-radius: 12px; color: #dbe4f0; font-weight: 800; font-size: 15px; cursor: pointer; touch-action: manipulation; }
+.sk-ap-new:hover { border-color: #93c5fd; color: #fff; }
+.sk-ap-who { display: flex; align-items: center; gap: 12px; background: var(--sk-panel-2); border-radius: 12px; padding: 10px 12px; }
+.sk-ap-who > div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.sk-ap-who b { font-size: 16px; }
+.sk-ap-who small { color: var(--sk-muted); font-size: 12.5px; }
+.sk-form.sk-ap-names { flex-direction: row; }
+.sk-ap-names label { flex: 1; min-width: 0; }
+.sk-ap-why { margin-top: 6px; }
+.sk-warn .sk-check { color: #fde68a; }
 
 /* toasts */
 .sk-toasts { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 200; display: flex; flex-direction: column; gap: 8px; align-items: center; width: max-content; max-width: 94vw; pointer-events: none; }
@@ -390,6 +424,7 @@ dialog.sk-sheet .sk-toast { box-shadow: none; justify-content: space-between; }
 }
 @media (max-width: 700px) {
   .sk { padding: 8px 8px 90px; }
+  .sk-form.sk-ap-names { flex-direction: column; }
   .sk-top { gap: 8px; }
   .sk-title b { font-size: 17px; }
   .sk-tools button, .sk-tools a { padding: 8px 10px; font-size: 12.5px; }

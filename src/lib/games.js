@@ -233,11 +233,18 @@ function addToLineup(gameId, teamId, playerId) {
   live.publish(g.id);
 }
 
-function setLineup(gameId, teamId, playerIds) {
+// added: players new to the system that the console added before saving the lineup, when it
+// didn't know their ids yet: the id of each request that added one. The console sends its changes
+// in order, so that request was saved first, with the new player's id (console_requests).
+function setLineup(gameId, teamId, playerIds, added = []) {
   const g = getGame(gameId);
   teamId = Number(teamId);
   if (teamId !== g.home_team_id && teamId !== g.away_team_id) throw badReq('Team is not in this game');
   const ids = [...new Set(playerIds.map(Number).filter(n => Number.isInteger(n) && n > 0))];
+  for (const ref of (Array.isArray(added) ? added : []).slice(0, 40)) {
+    const r = get('SELECT event_id FROM console_requests WHERE game_id = ? AND request_id = ?', g.id, String(ref).slice(0, 64));
+    if (r && r.event_id && !ids.includes(r.event_id)) ids.push(r.event_id);
+  }
   for (const pid of ids) if (!playerOnTeam(g, teamId, pid)) throw badReq('A player in the lineup is not on that team');
   // only who was taken out or added changes, so the change history shows just that
   tx(() => {
@@ -251,6 +258,103 @@ function setLineup(gameId, teamId, playerIds) {
     touch(g.id);
   });
   live.publish(g.id);
+}
+
+// ---------------------------------------------------------------------------
+// Players added and jersey numbers changed on the scoresheet. Both are the team's roster for the
+// season (the number is the one on the roster), so the rosters, stats and game pages all show them.
+// Who may do it is the route's to say (auth.mayEditGameRoster).
+// ---------------------------------------------------------------------------
+const POSITIONS = ['C', 'LW', 'RW', 'F', 'D', 'G'];
+const OFF_TEAM = ['released', 'traded'];   // roster statuses that mean "not on the team"
+
+// A jersey number as typed: "#9" and " 9 " are 9; up to three digits ("00" is a number); empty: none
+function cleanNumber(v) {
+  const s = String(v == null ? '' : v).trim().replace(/^#\s*/, '');
+  if (!s) return null;
+  if (!/^\d{1,3}$/.test(s)) throw badReq('A jersey number is one to three digits');
+  return s;
+}
+const cleanName = v => String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, 60);
+
+// Add a player to a team for this game: someone already in the system (d.player_id) or someone new
+// (d.first_name, d.last_name, d.position). They go on the team's roster for the season, as an
+// active player or an affiliate player called up (AP, d.status), and are dressed for the game.
+// A player on another team's roster this season is the league office's to add (o.office): it's
+// a move between teams. A new player named like someone already in the system is added only when
+// d.new_person says it's someone else, so nobody gets a second profile by mistake.
+// Returns the player's id.
+function addPlayer(gameId, teamId, d, o = {}) {
+  const g = getGame(gameId);
+  teamId = Number(teamId);
+  if (teamId !== g.home_team_id && teamId !== g.away_team_id) throw badReq('Team is not in this game');
+  const status = d.status === 'AP' ? 'AP' : 'active';
+  const number = cleanNumber(d.number);
+  const moves = require('./moves');
+  const pid = tx(() => {
+    let id = Number(d.player_id) || 0;
+    if (id) {
+      const p = get('SELECT first_name, last_name FROM players WHERE id = ?', id);
+      if (!p) throw badReq('That player was not found');
+      // not even the league office puts a player in both teams' lineups for one game
+      const opp = teamId === g.home_team_id ? g.away_team_id : g.home_team_id;
+      if (get("SELECT 1 FROM roster WHERE season_id = ? AND team_id = ? AND player_id = ? AND status NOT IN ('released', 'traded')", g.season_id, opp, id)
+        || get('SELECT 1 FROM game_lineups WHERE game_id = ? AND team_id = ? AND player_id = ?', g.id, opp, id)) {
+        throw badReq(`${p.first_name} ${p.last_name} plays for the other team in this game`);
+      }
+      const elsewhere = get(`SELECT t.city, t.name FROM roster r JOIN teams t ON t.id = r.team_id
+        WHERE r.season_id = ? AND r.player_id = ? AND r.team_id != ? AND r.status NOT IN ('released', 'traded')`, g.season_id, id, teamId);
+      if (elsewhere && !o.office) throw badReq(`${p.first_name} ${p.last_name} is on the ${elsewhere.city} ${elsewhere.name} roster this season. Ask the league office to add them.`);
+    } else {
+      const first = cleanName(d.first_name), last = cleanName(d.last_name);
+      if (!first || !last) throw badReq('A new player needs a first and a last name');
+      const same = all(`SELECT p.birthdate, (SELECT t.abbr FROM roster r JOIN teams t ON t.id = r.team_id WHERE r.player_id = p.id ORDER BY r.season_id DESC, r.id DESC LIMIT 1) AS team
+        FROM players p WHERE fold(trim(p.first_name)) = fold(?) AND fold(trim(p.last_name)) = fold(?)`, first, last);
+      if (same.length && !d.new_person) {
+        const desc = same.map(p => [p.birthdate ? 'born ' + p.birthdate.slice(0, 4) : null, p.team ? 'last with ' + p.team : null].filter(Boolean).join(', ') || 'no details').join('; ');
+        throw badReq(`${first} ${last} is already in the system (${desc}). Find them by name to add them, or add a new player only if this is someone else.`);
+      }
+      id = insert('players', { first_name: first, last_name: last, position: POSITIONS.includes(d.position) ? d.position : 'F' });
+    }
+    const was = get('SELECT * FROM roster WHERE season_id = ? AND team_id = ? AND player_id = ?', g.season_id, teamId, id);
+    if (!was) {
+      insert('roster', { season_id: g.season_id, team_id: teamId, player_id: id, number, status });
+      moves.joined({ seasonId: g.season_id, teamId, playerId: id, status, userId: o.userId || null });
+    } else if (OFF_TEAM.includes(was.status)) {
+      // back on the team: released earlier, or traded away and back
+      update('roster', was.id, { status, number: number ?? was.number });
+      moves.joined({ seasonId: g.season_id, teamId, playerId: id, status, userId: o.userId || null });
+    } else if (number != null && number !== was.number) {
+      update('roster', was.id, { number });   // already on the team: dressed, with the number given
+    }
+    ensureLineups(g.id);   // a team with no lineup yet gets its usual one first, not just this player
+    run('INSERT OR IGNORE INTO game_lineups (game_id, team_id, player_id) VALUES (?, ?, ?)', g.id, teamId, id);
+    touch(g.id);
+    return id;
+  });
+  live.publish(g.id);
+  return pid;
+}
+
+// Jersey numbers changed on the scoresheet ({ player id: number }): the team's roster numbers
+function setNumbers(gameId, teamId, numbers) {
+  const g = getGame(gameId);
+  teamId = Number(teamId);
+  if (teamId !== g.home_team_id && teamId !== g.away_team_id) throw badReq('Team is not in this game');
+  const list = numbers && typeof numbers === 'object' && !Array.isArray(numbers) ? Object.entries(numbers) : [];
+  if (list.length > 100) throw badReq('Too many numbers at once');
+  let changed = 0;
+  tx(() => {
+    for (const [k, v] of list) {
+      const pid = Number(k);
+      const r = Number.isInteger(pid) && pid > 0 ? get('SELECT id, number FROM roster WHERE season_id = ? AND team_id = ? AND player_id = ?', g.season_id, teamId, pid) : null;
+      if (!r) throw badReq("A player whose number changed is not on that team's roster");
+      const n = cleanNumber(v);
+      if (n !== r.number) { update('roster', r.id, { number: n }); changed++; }
+    }
+    if (changed) touch(g.id);
+  });
+  if (changed) live.publish(g.id);
 }
 
 function defaultStarter(g, teamId) {
@@ -449,6 +553,6 @@ function setMeta(gameId, d) {
 
 module.exports = {
   getGame, recomputeScore, addEvent, updateEvent, deleteEvent, setShots, adjustShots, setPlayerStats, ensureLineups, setLineup, addToLineup,
-  setStarter, startGame, clock, finalize, suggestFinalType, reopen, setStatus, quickResult, setMeta, defaultStarter,
+  addPlayer, setNumbers, cleanNumber, setStarter, startGame, clock, finalize, suggestFinalType, reopen, setStatus, quickResult, setMeta, defaultStarter,
   STRENGTHS, CLOCK_MODES,
 };
