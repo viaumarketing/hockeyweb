@@ -42,13 +42,16 @@ function linkOrigin(req) {
 }
 
 // One simple layout for every message: a heading, a few lines, an optional button, a footnote.
-// Values are escaped here; callers pass plain text. unsubscribe: the address of the page that
-// stops this kind of email (alerts the reader asked for), linked at the bottom.
-function compose({ heading, lines = [], button, after = [], unsubscribe }) {
+// Values are escaped here; callers pass plain text. sections: [{ title, items }], short lists under
+// their own headings (the daily report). unsubscribe: the address of the page that stops this kind
+// of email (alerts the reader asked for), linked at the bottom.
+function compose({ heading, lines = [], sections = [], button, after = [], unsubscribe }) {
   const s = getSettings();
   const brand = /^#[0-9a-f]{3,8}$/i.test(s.primary_color || '') ? s.primary_color : '#0b1f3a';
   const accent = /^#[0-9a-f]{3,8}$/i.test(s.accent_color || '') ? s.accent_color : '#c8102e';
   const p = t => `<p style="margin:0 0 14px;font-size:15px;line-height:1.55;color:#1e293b">${esc(t)}</p>`;
+  const sec = x => `<h2 style="margin:22px 0 8px;font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:${brand}">${esc(x.title)}</h2>
+<ul style="margin:0 0 6px;padding:0 0 0 20px">${x.items.map(i => `<li style="margin:0 0 8px;font-size:15px;line-height:1.5;color:#1e293b">${esc(i)}</li>`).join('')}</ul>`;
   const html = `<!doctype html><html><body style="margin:0;background:#f1f5f9;font-family:Arial,Helvetica,sans-serif">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f1f5f9;padding:24px 12px"><tr><td align="center">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;background:#ffffff;border-radius:12px;overflow:hidden">
@@ -56,13 +59,14 @@ function compose({ heading, lines = [], button, after = [], unsubscribe }) {
 <tr><td style="padding:26px 24px 10px">
 <h1 style="margin:0 0 16px;font-size:22px;color:#0f172a">${esc(heading)}</h1>
 ${lines.map(p).join('\n')}
+${sections.map(sec).join('\n')}
 ${button ? `<p style="margin:22px 0"><a href="${esc(button.url)}" style="display:inline-block;background:${accent};color:#ffffff;text-decoration:none;font-weight:bold;padding:12px 22px;border-radius:8px">${esc(button.label)}</a></p>
 <p style="margin:0 0 14px;font-size:12px;line-height:1.5;color:#64748b">If the button doesn't work, copy this address into your browser:<br><span style="word-break:break-all">${esc(button.url)}</span></p>` : ''}
 ${after.map(p).join('\n')}
 </td></tr>
 <tr><td style="padding:14px 24px 22px;font-size:12px;color:#94a3b8">${esc(s.league_name)}${s.contact_email ? ' · ' + esc(s.contact_email) : ''}${unsubscribe ? `<br>You get these emails because you turned them on in your account. <a href="${esc(unsubscribe)}" style="color:#64748b">Stop these emails</a>` : ''}</td></tr>
 </table></td></tr></table></body></html>`;
-  const text = [heading, '', ...lines.flatMap(l => [l, '']), ...(button ? [`${button.label}: ${button.url}`, ''] : []), ...after.flatMap(l => [l, '']), '— ' + s.league_name,
+  const text = [heading, '', ...lines.flatMap(l => [l, '']), ...sections.flatMap(x => [x.title.toUpperCase(), ...x.items.map(i => `- ${i}`), '']), ...(button ? [`${button.label}: ${button.url}`, ''] : []), ...after.flatMap(l => [l, '']), '— ' + s.league_name,
     ...(unsubscribe ? ['', `You get these emails because you turned them on in your account. Stop them: ${unsubscribe}`] : [])].join('\n');
   return { html, text };
 }
@@ -81,10 +85,10 @@ function inLine(fn) {
 
 // Send one message (or keep it in the outbox). Returns the log row's id at once; the send itself
 // finishes in the background and its result is written to the log. paced: one of many sent at once.
-function send({ to, subject, heading, lines, button, after, kind = null, userId = null, unsubscribe = null, paced = false }) {
+function send({ to, subject, heading, lines, sections, button, after, kind = null, userId = null, unsubscribe = null, paced = false }) {
   const addr = String(to || '').trim();
   if (!EMAIL.test(addr)) return null;
-  const { html, text } = compose({ heading: heading || subject, lines, button, after, unsubscribe });
+  const { html, text } = compose({ heading: heading || subject, lines, sections, button, after, unsubscribe });
   const now = Date.now();
   run('DELETE FROM email_log WHERE created_at < ?', now - KEEP_DAYS * 86400000);
   if (!configured()) {

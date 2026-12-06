@@ -13,12 +13,12 @@
   <div class="grid g-2" style="align-items:start">
     <% for (const g of groups) { %>
     <div class="card">
-      <div class="card-h" style="border-top:5px solid <%= fmt.safeColor(g.team.primary_color) %>"><h2 class="team-cell" style="font-size:19px"><img src="<%= teamLogo(g.team) %>" alt=""><a href="/teams/<%= g.team.slug %>"><%= g.team.city %> <%= g.team.name %></a></h2><span class="small muted"><%= g.entries.length %><%= l.max_size ? ' / ' + l.max_size : '' %></span></div>
+      <div class="card-h" style="border-top:5px solid <%= fmt.safeColor(g.team.primary_color) %>"><h2 class="team-cell" style="font-size:19px"><img src="<%= teamLogo(g.team) %>" alt=""><a href="/teams/<%= g.team.slug %>"><%= g.team.city %> <%= g.team.name %></a></h2><span class="small muted"><%= g.entries.filter(e => !e.waiver).length %><%= l.max_size ? ' / ' + l.max_size : '' %></span></div>
       <div class="tbl-wrap"><table class="tbl" data-sortable>
         <thead><tr><th class="l" data-sort="s">Player</th><th data-sort="s">Pos</th><th data-sort="s">Born</th><th class="l" data-sort="s">Hometown / team</th></tr></thead>
         <tbody>
         <% for (const e of g.entries) { %>
-          <tr><td class="l"><% if (e.external) { %><b><%= e.last %>, <%= e.first %></b><% } else { %><a class="b" href="/players/<%= e.player_id %>"><%= e.last %>, <%= e.first %></a><% } %></td>
+          <tr><td class="l"><% if (e.external) { %><b><%= e.last %>, <%= e.first %></b><% } else { %><a class="b" href="/players/<%= e.player_id %>"><%= e.last %>, <%= e.first %></a><% } %><% if (e.waiver) { %> <a class="badge badge-ppd" href="/transactions#waivers" title="Released, on waivers: other teams can claim this player">On waivers</a><% } %></td>
             <td><%= e.pos || '' %></td><td class="nowrap"><%= e.dob ? e.dob.slice(0, 4) : '' %></td>
             <td class="l small"><%= [e.home, e.current_team].filter(Boolean).join(' · ') %></td></tr>
         <% } %>

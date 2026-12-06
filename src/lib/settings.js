@@ -44,6 +44,20 @@ const DEFAULTS = {
   history_complete: '0',                    // 1: the site has every game the league has played, so career totals are whole careers (records.js, milestones.js)
   awards_ready: '0',                        // 1: the starter awards were added once (awards.js); a league that deletes them doesn't get them back
   totp_required: '',                        // two-step sign-in: '' each person chooses | admin (league admins must) | all (every office account), see twostep.js
+  // waivers (waivers.js): releases from protected lists of players who fit the rule
+  waivers_on: '0',
+  waiver_places: '',                        // where players come from, by hometown: provinces, states, countries or towns (comma or line apart); empty: anywhere
+  waiver_age_min: '',                       // ages the rule covers; empty: no limit
+  waiver_age_max: '',
+  waiver_age_on: 'season',                  // season: the age a player turns in the year the season starts (on December 31) | today: his age today
+  waiver_days: '2',                         // business days on waivers
+  waiver_hour: '17',                        // claims close at this hour (league time) on the last business day
+  waiver_order: 'standings',                // which claim comes first: standings (the lowest team in the standings) | first (the first claim made)
+  waiver_holidays: '',                      // days that aren't business days: one 'YYYY-MM-DD Name' a line
+  // the daily report to team managers (digest.js): trades, waivers and suspensions
+  digest_on: '1',
+  digest_hour: '7',                         // the hour, league time, it goes out
+  digest_admins: '0',                       // 1: league admins get it too
 };
 
 const NUMERIC = ['period_minutes', 'ot_minutes', 'playoff_ot_minutes'];

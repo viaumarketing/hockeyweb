@@ -3,7 +3,9 @@
   const _on = s.alerts_on !== '0';
   const _hour = Number.parseInt(s.alerts_gameday_hour, 10) || 9;
   const _when = ms => { const p = fmt.localParts(ms, s.timezone); return `${fmt.fmtDate(p.date)}, ${fmt.fmtTime(p.time)}`; };
-  const _kinds = { start: 'Game starting', goal: 'Goal', final: 'Final score', change: 'Postponed or cancelled', gameday: 'Game-day emails', trade: 'Trade', suspension: 'Suspension', review: 'Penalty to review', report: 'Incident report' };
+  const _kinds = { start: 'Game starting', goal: 'Goal', final: 'Final score', change: 'Postponed or cancelled', gameday: 'Game-day emails', trade: 'Trade', suspension: 'Suspension', review: 'Penalty to review', report: 'Incident report', waiver: 'Waivers', digest: 'Daily report' };
+  const _dOn = s.digest_on !== '0';
+  const _dHour = Number.parseInt(s.digest_hour, 10) || 7;
 %>
 <div class="stat-tiles">
   <div class="tile"><b><%= o.devices.n %></b><span>Phones and computers with alerts on<%= o.devices.people ? ` · ${o.devices.people} ${o.devices.people === 1 ? 'person' : 'people'}` : '' %></span></div>
@@ -27,6 +29,20 @@
       </form>
     </div></div>
 
+    <div class="card" id="daily-report"><div class="card-h"><h2>Daily report to team managers</h2><% if (_dOn) { %><span class="badge badge-final">✓ On</span><% } else { %><span class="badge badge-ppd">Off</span><% } %></div>
+    <div class="card-b">
+      <p style="margin-top:0">One email each morning to every team manager with the day's trades, waivers and suspensions: the trades the league approved, the players put on waivers (and when claims close), who was claimed or released, the players still on waivers, and new suspensions. A day with nothing to report sends nothing. Teams see the league's public suspensions and their own; managers can turn the report off from their account or from the email.</p>
+      <p class="small muted"><%= digest.managers %> team manager account<%= digest.managers === 1 ? '' : 's' %><%= digest.getting !== digest.managers ? ` · ${digest.getting} with an address that gets email` : '' %><%= digest.off ? ` · ${digest.off} turned it off` : '' %><%= digest.last ? ` · last sent ${fmt.fmtStamp(digest.last.created_at, s.timezone)} (${digest.last.emails} email${digest.last.emails === 1 ? '' : 's'})` : '' %>.</p>
+      <form method="post" action="/admin/alerts/daily-report" class="stack-form" style="margin-top:12px">
+        <label class="check"><input type="checkbox" name="digest_on" value="1"<%= _dOn ? ' checked' : '' %>> Send the daily report</label>
+        <label class="field" style="max-width:280px"><span>It goes out at</span>
+          <select name="digest_hour"><% for (let h = 5; h <= 12; h++) { %><option value="<%= h %>"<%= h === _dHour ? ' selected' : '' %>><%= fmt.fmtTime(`${String(h).padStart(2, '0')}:00`) %></option><% } %></select>
+          <small>League time (<%= s.timezone %>), about the 24 hours before</small></label>
+        <label class="check"><input type="checkbox" name="digest_admins" value="1"<%= s.digest_admins === '1' ? ' checked' : '' %>> League admins get it too</label>
+        <div class="form-actions" style="margin:0"><button class="btn btn-primary">Save</button> <a class="btn" href="/admin/alerts/daily-report">Preview today's report</a></div>
+      </form>
+    </div></div>
+
     <div class="card"><div class="card-h"><h2>Recent alerts</h2><span class="small muted">The last 60 that reached someone. Kept for 90 days.</span></div>
     <div class="tbl-wrap"><table class="tbl admin-tbl">
       <thead><tr><th>When</th><th>Alert</th><th class="num">Devices</th><th class="num">Emails</th></tr></thead>
@@ -45,7 +61,7 @@
   </div>
   <aside class="stack">
     <div class="card"><div class="card-h"><h3>Your alerts</h3></div><div class="card-b">
-      <p class="small" style="margin-top:0">League staff get alerts about the office's work: admins when a trade is waiting for approval, when a penalty needs review and when an official sends an incident report; team managers when a trade is proposed to their team, when the league decides on it, and when one of their players is suspended.</p>
+      <p class="small" style="margin-top:0">League staff get alerts about the office's work: admins when a trade is waiting for approval, when waiver claims close, when a penalty needs review and when an official sends an incident report; team managers when a trade is proposed to their team, when the league decides on it, when a player goes on waivers, when the league decides their waiver claims, and when one of their players is suspended.</p>
       <% if (mine.length) { %>
       <p class="small">Alerts are on for <b><%= mine.length %></b> of your devices.</p>
       <form method="post" action="/admin/alerts/test"><button class="btn btn-block">Send a test alert to my devices</button></form>

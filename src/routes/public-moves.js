@@ -39,7 +39,11 @@ router.get('/transactions', (req, res) => {
   const rows = trades.listTrades({ teamId: team ? team.id : null, status: ['approved'], limit: 150 });
   const season = res.locals.season;
   const roster = require('../lib/moves').list({ seasonId: season ? season.id : null, teamId: team ? team.id : null, limit: 300 });
-  res.render('public/transactions', { title: 'Transactions', description: `Roster moves and trades${team ? ' for the ' + team.city + ' ' + team.name : ''}${season ? ', ' + season.name : ''}.`, rows, roster, team });
+  // waivers from the lists shown on the website (cancelled ones were mistakes put right)
+  const W = require('../lib/waivers');
+  W.process();
+  const waiverRows = W.list({ statuses: ['on', 'decide', 'claimed', 'cleared'], seasonId: season ? season.id : null, teamId: team ? team.id : null, publicOnly: true, limit: 150 });
+  res.render('public/transactions', { title: 'Transactions', description: `Roster moves, waivers and trades${team ? ' for the ' + team.city + ' ' + team.name : ''}${season ? ', ' + season.name : ''}.`, rows, roster, team, waiverRows });
 });
 
 // ---------- player lists ----------
@@ -82,6 +86,7 @@ function teamMoves(teamId) {
   return {
     teamTrades: trades.listTrades({ teamId, status: ['approved'], limit: 40 }),
     teamMovesList: require('../lib/moves').list({ seasonId: (require('../lib/settings').currentSeason() || {}).id, teamId, limit: 60 }),
+    teamWaivers: require('../lib/waivers').list({ statuses: ['on', 'decide', 'claimed', 'cleared'], teamId, seasonId: (require('../lib/settings').currentSeason() || {}).id, publicOnly: true, limit: 40 }),
     teamPicks: draft.teamPicks(teamId),
     teamLists: lists.allLists().filter(l => l.public).map(l => ({ list: l, entries: lists.entries(l.id, teamId) })).filter(x => x.entries.length),
     liveDrafts: all("SELECT * FROM drafts WHERE public = 1 AND status IN ('live', 'paused')"),

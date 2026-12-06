@@ -89,7 +89,52 @@ router.post('/email/clear', (req, res) => {
 
 // ---------- alerts ----------
 router.get('/alerts', (req, res) => {
-  res.render('admin/alerts', { title: 'Alerts', o: notify.overview(), mine: notify.devices(req.user.id) });
+  const readers = notify.digestReaders();
+  res.render('admin/alerts', {
+    title: 'Alerts', o: notify.overview(), mine: notify.devices(req.user.id),
+    digest: {
+      managers: readers.filter(u => u.role === 'team').length,
+      getting: readers.filter(u => notify.prefs(u.alerts).email.digest && notify.deliverable(u.email)).length,
+      off: readers.filter(u => !notify.prefs(u.alerts).email.digest).length,
+      last: get("SELECT * FROM alerts_sent WHERE kind = 'digest' ORDER BY created_at DESC LIMIT 1") || null,
+    },
+  });
+});
+
+// ---------- the daily report to team managers ----------
+const digest = require('../lib/digest');
+const st = require('../lib/stats');
+const fmt = require('../lib/format');
+router.post('/alerts/daily-report', (req, res) => {
+  const h = Number.parseInt(req.body.digest_hour, 10);
+  setSettings({ digest_on: req.body.digest_on === '1' ? '1' : '0', digest_hour: Number.isInteger(h) && h >= 5 && h <= 12 ? String(h) : '7', digest_admins: req.body.digest_admins === '1' ? '1' : '0' });
+  back(res, '/admin/alerts#daily-report', req.body.digest_on === '1' ? 'Saved. Team managers get the daily report on days with something in it.' : 'Saved. The daily report is off.');
+});
+// The report as one team's managers (or the league) get it: ?team=ID, or the league's own
+function reportFor(req) {
+  const s = getSettings();
+  const t = st.teamsMap().map.get(Number(req.query.team || (req.body && req.body.team))) || null;
+  const viewer = t ? { role: 'team', team_id: t.id } : { role: 'admin', id: req.user.id };
+  const date = fmt.todayISO(s.timezone);
+  return { t, date, r: digest.build(viewer, date), s };
+}
+router.get('/alerts/daily-report', (req, res) => {
+  const { t, r } = reportFor(req);
+  res.render('admin/daily-report', { title: 'Daily report', team: t, r, teams: st.teamsMap().rows.filter(x => x.active) });
+});
+// the email itself, shown in the preview page's frame: nothing in it runs
+router.get('/alerts/daily-report/email', (req, res) => {
+  const { r } = reportFor(req);
+  const { html } = mail.compose({ heading: r.heading, lines: r.lines, sections: r.sections, button: { label: 'Open the league office', url: `${mail.linkOrigin(req)}/admin` } });
+  res.set('Content-Security-Policy', "default-src 'none'; img-src 'self' data: https:; style-src 'unsafe-inline'; frame-ancestors 'self'; sandbox");
+  res.type('html').send(html);
+});
+router.post('/alerts/daily-report/copy', (req, res) => {
+  const { t, r } = reportFor(req);
+  const back2 = `/admin/alerts/daily-report${t ? `?team=${t.id}` : ''}`;
+  if (r.empty) return back(res, back2, 'There is nothing in today\'s report, so there is nothing to send.', true);
+  mail.send({ ...notify.digestEmail(req.user, r), to: req.user.email, subject: `${r.subject}${t ? ` (as the ${t.name} get it)` : ''}` });
+  back(res, back2, mail.configured() ? `Sending a copy to ${req.user.email}.` : 'No mail service is set up, so the copy is in the outbox (Email).');
 });
 router.post('/alerts', (req, res) => {
   const h = Number.parseInt(req.body.alerts_gameday_hour, 10);

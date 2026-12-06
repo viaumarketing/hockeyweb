@@ -6,6 +6,7 @@ const { all, get, run, tx } = require('../db');
 const { requireRole, canManageTeam } = require('../lib/auth');
 const { currentSeason } = require('../lib/settings');
 const lists = require('../lib/lists');
+const waivers = require('../lib/waivers');
 const st = require('../lib/stats');
 const csv = require('../lib/csv');
 const { forbid, back, str, csvUpload, attempt } = require('./admin-util');
@@ -57,12 +58,20 @@ router.get('/lists/:id', notScorekeeper, (req, res) => {
   const season = currentSeason();
   const found = searchPlayers(req.query.q, season && season.id);
   // where each found player already appears on this list
-  const onList = new Map();
+  const onList = new Map(), waived = new Map();
   for (const e of all('SELECT player_id, team_id FROM list_entries WHERE list_id = ? AND player_id IS NOT NULL', list.id)) onList.set(e.player_id, e.team_id);
+  for (const e of all(`SELECT e.player_id, w.id FROM list_entries e JOIN waivers w ON w.entry_id = e.id AND w.status IN ('on', 'decide')
+    WHERE e.list_id = ? AND e.player_id IS NOT NULL`, list.id)) waived.set(e.player_id, e.id);
   const c = lists.counts(list.id);
   const teams = st.teamsMap().rows.filter(t => t.active);
+  // releasing a player from a protected list: who goes on waivers, and until when
+  waivers.process();
+  const rule = list.kind === 'protected' ? waivers.rule() : null;
+  const closes = rule && rule.on ? waivers.when(waivers.closesAt().ms) : null;
   res.render('admin/list', {
-    title: list.name, list, entries, found, onList, teamId, teams, counts: c, KINDS: lists.KINDS, q: str(req.query.q),
+    title: list.name, list, entries, found, onList, waived, teamId, teams, counts: c, KINDS: lists.KINDS, q: str(req.query.q),
+    waiverRule: rule && rule.on ? waivers.describe(rule) : null, closes, needsWaivers: e => (closes ? waivers.needs(e, list) : { applies: false }),
+    waiverWhen: ms => waivers.when(ms),
     canEdit: lists.canEdit(req.user, list, teamId || req.user.team_id),
     canCallUp: e => season && canManageTeam(req.user, e.team_id),
     team: teamId ? st.teamsMap().map.get(teamId) : null,
@@ -126,8 +135,14 @@ router.post('/list-entries/:id', notScorekeeper, (req, res) => {
   const action = req.body.action;
   attempt(res, url, () => {
     if (action === 'delete') {
-      lists.removeEntry(e.id, req.user);
-      return back(res, url, `${e.name} removed from the list`);
+      // from a protected list, a player who fits the waiver rule goes on waivers (the league may
+      // release them at once anyway)
+      const r = waivers.release(e.id, req.user, { skip: req.user.role === 'admin' && req.body.skip === '1' });
+      if (r.waiverId) {
+        const w = waivers.getWaiver(r.waiverId);
+        return back(res, url, `${e.name} is on waivers. Other teams can claim the player until ${w.closes}; with no claim approved, ${e.name} is released then.`);
+      }
+      return back(res, url, list.kind === 'protected' ? `${e.name} is released from the list` : `${e.name} removed from the list`);
     }
     if (action === 'link') {
       if (req.user.role !== 'admin' && !lists.canEdit(req.user, list, e.team_id)) throw forbid();
@@ -143,6 +158,7 @@ router.post('/list-entries/:id', notScorekeeper, (req, res) => {
     }
     if (action === 'move') {
       if (req.user.role !== 'admin') throw forbid();
+      if (e.waiver) throw Object.assign(new Error(`${e.name} is on waivers: decide the claims, or cancel the waivers first`), { status: 409 });
       const to = Number(req.body.to_team);
       if (!get('SELECT id FROM teams WHERE id = ?', to)) throw Object.assign(new Error('Choose a team'), { status: 400 });
       tx(() => {

@@ -52,11 +52,17 @@ function updateList(id, b) {
   update('player_lists', l.id, f);
 }
 
+// A player on waivers (waivers.js) stays on the list until claimed or released: the open
+// waiver the player is on, if any, comes with each entry
+const WAIVER = `LEFT JOIN waivers w ON w.entry_id = e.id AND w.status IN ('on', 'decide')`;
+const WAIVER_COLS = 'w.id AS w_id, w.status AS w_status, w.clears_at AS w_clears';
+const WAIVED = `EXISTS (SELECT 1 FROM waivers w WHERE w.entry_id = e.id AND w.status IN ('on', 'decide'))`;
+
 // Entries with display info; players in the system show their live details.
 function entries(listId, teamId) {
   const rows = all(`SELECT e.*, p.first_name AS p_first, p.last_name AS p_last, p.position AS p_pos, p.birthdate AS p_dob, p.hometown AS p_home,
-      t.city AS team_city, t.name AS team_name, t.abbr AS team_abbr, t.slug AS team_slug, u.name AS added_by_name
-    FROM list_entries e JOIN teams t ON t.id = e.team_id LEFT JOIN players p ON p.id = e.player_id LEFT JOIN users u ON u.id = e.added_by
+      t.city AS team_city, t.name AS team_name, t.abbr AS team_abbr, t.slug AS team_slug, u.name AS added_by_name, ${WAIVER_COLS}
+    FROM list_entries e JOIN teams t ON t.id = e.team_id LEFT JOIN players p ON p.id = e.player_id LEFT JOIN users u ON u.id = e.added_by ${WAIVER}
     WHERE e.list_id = ? ${teamId ? 'AND e.team_id = ?' : ''} ORDER BY t.city, t.name, COALESCE(p.last_name, e.last_name), COALESCE(p.first_name, e.first_name)`,
   ...(teamId ? [listId, teamId] : [listId]));
   return rows.map(decorate);
@@ -65,6 +71,7 @@ function decorate(e) {
   const sys = !!e.player_id && e.p_last != null;
   return {
     ...e,
+    waiver: e.w_id ? { id: e.w_id, status: e.w_status, clears_at: e.w_clears } : null,
     external: !sys,
     first: sys ? e.p_first : e.first_name,
     last: sys ? e.p_last : e.last_name,
@@ -75,16 +82,21 @@ function decorate(e) {
   };
 }
 function getEntry(id) {
-  const e = get(`SELECT e.*, p.first_name AS p_first, p.last_name AS p_last, p.position AS p_pos, p.birthdate AS p_dob, p.hometown AS p_home
-    FROM list_entries e LEFT JOIN players p ON p.id = e.player_id WHERE e.id = ?`, Number(id));
+  const e = get(`SELECT e.*, p.first_name AS p_first, p.last_name AS p_last, p.position AS p_pos, p.birthdate AS p_dob, p.hometown AS p_home, ${WAIVER_COLS}
+    FROM list_entries e LEFT JOIN players p ON p.id = e.player_id ${WAIVER} WHERE e.id = ?`, Number(id));
   if (!e) throw badReq('Entry not found', 404);
   return decorate(e);
 }
+// Players on each team's part of the list (players on waivers don't count against its size limit)
 function counts(listId) {
   const m = new Map();
-  for (const r of all('SELECT team_id, COUNT(*) AS n FROM list_entries WHERE list_id = ? GROUP BY team_id', listId)) m.set(r.team_id, r.n);
+  for (const r of all(`SELECT e.team_id, COUNT(*) AS n FROM list_entries e WHERE e.list_id = ? AND NOT ${WAIVED} GROUP BY e.team_id`, listId)) m.set(r.team_id, r.n);
   return m;
 }
+function size(listId, teamId) {
+  return get(`SELECT COUNT(*) AS n FROM list_entries e WHERE e.list_id = ? AND e.team_id = ? AND NOT ${WAIVED}`, Number(listId), Number(teamId)).n;
+}
+const onWaivers = entryId => get(`SELECT id, clears_at FROM waivers WHERE entry_id = ? AND status IN ('on', 'decide')`, Number(entryId)) || null;
 
 // Who else holds this player on an exclusive list?
 function conflict(list, teamId, { player_id, first_name, last_name, birthdate }, exceptId) {
@@ -140,8 +152,10 @@ function addEntry(listId, teamId, data, user, { force = false } = {}) {
   if (pid && mine.some(e => e.player_id === pid)) throw badReq('That player is already on this list');
   if (!pid && mine.some(e => !e.player_id && clean(e.first_name).toLowerCase() === row.first_name.toLowerCase() && clean(e.last_name).toLowerCase() === row.last_name.toLowerCase()
     && (!e.birthdate || !row.birthdate || e.birthdate === row.birthdate))) throw badReq('That player is already on this list');
-  if (list.max_size && mine.length >= list.max_size && !force) throw badReq(`This list is full (${list.max_size} players per team)`);
+  if (list.max_size && size(list.id, teamId) >= list.max_size && !force) throw badReq(`This list is full (${list.max_size} players per team)`);
   const c = conflict(list, teamId, row);
+  // a player on waivers is claimed, not added (not even by the league: it decides the claims)
+  if (c && onWaivers(c.id)) throw badReq('That player is on waivers: make a claim on the Waivers page instead', 409);
   if (c && !force) {
     const t = get('SELECT city, name FROM teams WHERE id = ?', c.team_id);
     throw badReq(user && user.role === 'admin' || list.public ? `Already on the ${t.city} ${t.name} ${list.name}` : `That player is already on another team's ${list.name}`, 409);
@@ -153,13 +167,18 @@ function updateEntry(entryId, data, user) {
   const e = getEntry(entryId);
   const list = getList(e.list_id);
   if (!canEdit(user, list, e.team_id)) throw badReq('You cannot change this list', 403);
+  // the waiver has the player as they were released; the entry waits for the league's decision
+  if (e.waiver) throw badReq(`${e.name} is on waivers: the entry can't change until the claims are decided`, 409);
   const f = { notes: nul(data.notes), current_team: nul(data.current_team) };
   if (e.external) {
+    // where a player is from and when they were born decide waivers: on a protected list, only the
+    // league changes them (so a team can't change them before a release)
+    const fixed = list.kind === 'protected' && !(user && user.role === 'admin');
     if ('first_name' in data && clean(data.first_name)) f.first_name = clean(data.first_name);
     if ('last_name' in data && clean(data.last_name)) f.last_name = clean(data.last_name);
     if ('position' in data) f.position = ['C', 'LW', 'RW', 'F', 'D', 'G'].includes(clean(data.position).toUpperCase()) ? clean(data.position).toUpperCase() : null;
-    if ('birthdate' in data) f.birthdate = /^\d{4}-\d{2}-\d{2}$/.test(clean(data.birthdate)) ? clean(data.birthdate) : null;
-    if ('hometown' in data) f.hometown = nul(data.hometown);
+    if ('birthdate' in data && !fixed) f.birthdate = /^\d{4}-\d{2}-\d{2}$/.test(clean(data.birthdate)) ? clean(data.birthdate) : null;
+    if ('hometown' in data && !fixed) f.hometown = nul(data.hometown);
   }
   update('list_entries', e.id, f);
 }
@@ -168,6 +187,8 @@ function removeEntry(entryId, user) {
   const e = getEntry(entryId);
   const list = getList(e.list_id);
   if (!canEdit(user, list, e.team_id)) throw badReq(list.locked ? 'This list is locked by the league' : 'You cannot change this list', 403);
+  // on waivers: claimed or released when the waivers end (or the league cancels them)
+  if (e.waiver) throw badReq(`${e.name} is on waivers`, 409);
   run('DELETE FROM list_entries WHERE id = ?', e.id);
   return e;
 }
@@ -207,6 +228,6 @@ function listsForPlayer(playerId) {
 }
 
 module.exports = {
-  KINDS, getList, getListBySlug, allLists, createList, updateList, entries, getEntry, counts, addEntry, updateEntry, removeEntry,
+  KINDS, getList, getListBySlug, allLists, createList, updateList, entries, getEntry, counts, size, onWaivers, addEntry, updateEntry, removeEntry,
   linkEntry, callUp, moveEntry, listsForPlayer, canEdit, conflict,
 };

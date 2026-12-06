@@ -205,6 +205,11 @@ details.box > .card-b { border-top: 1px solid var(--line-2); }
 .move-pop { display: inline-block; position: relative; }
 .move-pop form { position: absolute; right: 0; z-index: 5; background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 10px; box-shadow: var(--shadow-lg); display: flex; gap: 6px; }
 .row-actions { text-align: right; }
+/* a wide table keeps its buttons in view, and the columns before them scroll; an open "More" menu sits over the rows below */
+.admin-tbl.sticky-actions .row-actions { position: sticky; right: 0; z-index: 1; background: #fff; }
+.admin-tbl.sticky-actions th.row-actions { z-index: 2; background: #fafbfd; }
+.admin-tbl.sticky-actions tbody tr:hover .row-actions { background: #f8fafc; }
+.admin-tbl .row-actions:has(details[open]) { z-index: 3; }
 .pager { display: flex; align-items: center; justify-content: center; gap: 12px; margin: 16px 0; }
 tr.row-today td { background: #fffbeb; }
 .admin-tbl tr:target td { background: #fef9c3; }

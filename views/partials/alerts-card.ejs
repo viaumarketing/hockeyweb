@@ -6,7 +6,8 @@
   ['goal', 'Every goal, with the score'],
   ['final', 'The final score and who scored'],
   ['change', 'A game today or tomorrow is postponed or cancelled'],
-].concat(al.staff ? [['office', 'Trades and suspensions for you, penalties to review']] : []); %>
+].concat(al.staff ? [['office', 'Trades, waivers and suspensions for you, penalties to review']] : [])
+  .concat(al.digest ? [['digest', "Each morning: the league's trades, waivers and suspensions"]] : []); %>
 <div class="card" id="alerts">
   <div class="card-h"><h2>Alerts</h2><span class="small muted">About the teams you follow</span></div>
   <div class="card-b">
@@ -23,6 +24,7 @@
     </div>
     <form method="post" action="/account/alerts">
       <input type="hidden" name="back" value="<%= backTo %>">
+      <input type="hidden" name="shown" value="<%= _rows.map(r => r[0]).join(',') %>">
       <div class="tbl-wrap"><table class="al-grid">
         <caption class="sr-only">Which alerts you get</caption>
         <thead><tr><th scope="col">Alert</th><th scope="col">Phone or computer</th><th scope="col">Email</th></tr></thead>

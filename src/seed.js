@@ -90,7 +90,7 @@ const OFFICIALS = ['M. Leduc', 'J. Brennan', 'S. Ouimet', 'K. Patterson', 'D. La
 // ---------------------------------------------------------------------------
 function wipe() {
   db.exec('PRAGMA foreign_keys = OFF');
-  for (const t of ['changes', 'awards', 'award_types', 'recaps', 'incident_reports', 'game_signoffs', 'game_officials', 'officials', 'roster_moves', 'push_subs', 'alerts_sent', 'passes', 'videos', 'cameras', 'user_tokens', 'user_follows', 'email_log', 'home_dates', 'playoff_series', 'playoff_teams', 'playoffs', 'penalty_reviews', 'suspension_moves', 'suspensions', 'trade_items', 'trade_teams', 'trades', 'draft_picks', 'draft_prospects', 'draft_order', 'drafts', 'list_entries', 'player_lists',
+  for (const t of ['changes', 'awards', 'award_types', 'recaps', 'incident_reports', 'game_signoffs', 'game_officials', 'officials', 'roster_moves', 'push_subs', 'alerts_sent', 'passes', 'videos', 'cameras', 'user_tokens', 'user_follows', 'email_log', 'home_dates', 'playoff_series', 'playoff_teams', 'playoffs', 'penalty_reviews', 'suspension_moves', 'suspensions', 'trade_items', 'trade_teams', 'trades', 'draft_picks', 'draft_prospects', 'draft_order', 'drafts', 'waiver_claims', 'waivers', 'list_entries', 'player_lists',
     'goal_onice', 'console_requests', 'game_player_stats', 'sessions', 'users', 'sponsors', 'news', 'game_lineups', 'game_shots', 'game_events', 'games', 'staff', 'roster', 'players', 'teams', 'divisions', 'seasons', 'settings']) {
     db.exec(`DELETE FROM ${t}`);
   }
@@ -781,6 +781,62 @@ function seedMovement({ prevId, curId, y, teamIds, rosters, today, admin, mgr })
     for (const t of [a, b]) trades.respond(id, t, true, admin);
     dated(id, addDays(today, -1));
   }
+
+  seedWaivers({ curId, teamIds, quiet, y, today, admin, mgr, protectedId });
+}
+
+// ---------------------------------------------------------------------------
+// Waivers: players from Ontario aged 15 to 17 released from the protected list wait 2 business days
+// for claims. One released after nobody claimed, one claimed, one with claims to decide, two still open.
+// ---------------------------------------------------------------------------
+function seedWaivers({ curId, teamIds, quiet, y, today, admin, mgr, protectedId }) {
+  const W = require('./lib/waivers');
+  const lists = require('./lib/lists');
+  setSettings({ waivers_on: '1', waiver_places: 'ON', waiver_age_min: '15', waiver_age_max: '17', waiver_days: '2', waiver_hour: '17', waiver_order: 'standings',
+    waiver_holidays: W.addHolidays(W.addHolidays('', y), y + 1) });
+  const list = lists.getList(protectedId);
+  // a player each team could release onto waivers (not one it has just claimed)
+  const used = new Set();
+  const fits = tid => lists.entries(protectedId, tid).find(e => !e.waiver && !used.has(e.id) && W.needs(e, list).applies);
+  const now = Date.now(), HOUR = 3600000;
+  const at = (date, time) => zonedEpoch(date, time, LEAGUE.timezone);
+  const stb = teamIds[1];
+  const [t1, t2, t3, t4, t5] = [quiet[1], quiet[2], quiet[3], quiet[4], quiet[5] || quiet[0]];
+  const put = (tid, placed) => {
+    const e = fits(tid);
+    if (e) used.add(e.id);
+    return e ? get('SELECT * FROM waivers WHERE id = ?', W.place(e.id, admin, { now: placed })) : null;
+  };
+  const claimBy = (w, tid, at2, note) => W.claim(w.id, tid, tid === stb ? mgr : admin, { note, now: at2 });
+
+  // 1. three weeks ago: nobody claimed the player, so they were released
+  const w1 = put(t2, at(addDays(today, -23), '10:20'));
+  if (w1) W.process(w1.clears_at + 60000);
+  // 2. two weeks ago: two claims, and the league approved the one first in waiver order (the team
+  // lower in the standings: the Stallions, against the top team, unless the Stallions are on top)
+  const w2 = put(t3, at(addDays(today, -16), '14:05'));
+  if (w2) {
+    const rank = new Map(require('./lib/stats').standings(curId).rows.map(r => [r.team.id, r.rank]));
+    const top = teamIds.filter(t => t !== t3 && t !== stb).sort((a, b) => (rank.get(a) ?? 99) - (rank.get(b) ?? 99))[0];
+    claimBy(w2, top, w2.placed_at + 20 * HOUR, 'We have room on our list and saw the player at provincials.');
+    claimBy(w2, stb, w2.placed_at + 26 * HOUR, 'Lives 15 minutes from our rink.');
+    const first = W.ordered(W.getWaiver(w2.id).claims)[0];
+    W.decide(first.id, true, admin, { note: `Approved: the ${first.team.name} are first in waiver order.`, now: w2.clears_at + 17 * HOUR });
+  }
+  // 3. claims closed last week: two claims for the league to decide
+  const w3 = put(t4, at(addDays(today, -9), '11:45'));
+  if (w3) {
+    claimBy(w3, t1, w3.placed_at + 5 * HOUR);
+    claimBy(w3, stb, w3.placed_at + 30 * HOUR, 'Fills our need on defence for next season.');
+    W.process(w3.clears_at + 60000);
+  }
+  // 4. on waivers since yesterday, with one claim in already
+  const w4 = put(t1, Math.min(now - 2 * HOUR, at(addDays(today, -1), '15:30')));
+  if (w4) claimBy(w4, t5, Math.min(now - HOUR, w4.placed_at + 3 * HOUR));
+  // 5. the Stallions released a player this morning
+  const e5 = fits(stb);
+  if (e5) W.release(e5.id, mgr, { now: Math.min(now - 30 * 60000, Math.max(at(today, '09:10'), now - 6 * HOUR)) });
+  W.process(now);
 }
 
 // ---------------------------------------------------------------------------
@@ -864,6 +920,12 @@ function seedDiscipline({ curId, teamIds, today, admin }) {
     const g2 = finals(t2)[0];
     const p2 = (get(`SELECT l.player_id FROM game_lineups l JOIN players p ON p.id = l.player_id WHERE l.game_id = ? AND l.team_id = ? AND p.position != 'G' LIMIT 1 OFFSET 3`, g2.id, t2) || {}).player_id;
     if (p2) penalty(g2, t2, p2, 'Gross misconduct', 10);
+  }
+
+  // when the league entered them: the day after the game, or yesterday afternoon (for the daily report)
+  for (const x of all('SELECT s.id, g.date FROM suspensions s LEFT JOIN games g ON g.id = s.game_id')) {
+    const at = x.date ? zonedEpoch(addDays(x.date, 1), '11:00', LEAGUE.timezone) : zonedEpoch(addDays(today, -1), '15:30', LEAGUE.timezone);
+    run('UPDATE suspensions SET created_at = ? WHERE id = ?', new Date(Math.min(at, Date.now() - 60000)).toISOString().slice(0, 19).replace('T', ' '), x.id);
   }
 }
 

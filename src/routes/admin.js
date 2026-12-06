@@ -104,6 +104,8 @@ router.use((req, res, next) => {
   res.locals.teamChoices = (...keep) => tm.rows.filter(t => t.active || keep.map(Number).includes(t.id));
   res.locals.myTeam = req.user.team_id ? st.teamsMap().map.get(req.user.team_id) : null;
   res.locals.tradeBadge = req.user.role === 'scorekeeper' ? 0 : require('../lib/trades').needsAction(req.user).length;
+  // claims to decide (the league), players on waivers a team could claim (a team manager)
+  res.locals.waiverBadge = require('../lib/waivers').badge(req.user);
   res.locals.liveDraft = get("SELECT id, name FROM drafts WHERE status IN ('live', 'paused') ORDER BY id DESC LIMIT 1") || null;
   res.locals.disc = require('./admin-discipline').counts(req.user);
   if (req.user.role === 'admin') {
@@ -149,6 +151,7 @@ function seasonParam(req) {
 }
 
 router.use(require('./admin-lists'));
+router.use(require('./admin-waivers'));
 router.use(require('./admin-trades'));
 router.use(require('./admin-drafts'));
 router.use(require('./admin-discipline'));

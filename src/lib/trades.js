@@ -34,7 +34,8 @@ function ownedPicks(teamId) {
     WHERE k.team_id = ? AND k.player_name IS NULL AND k.skipped = 0 AND d.status != 'complete' ORDER BY d.id, k.overall`, teamId);
 }
 function ownedEntries(teamId) {
-  return lists.allLists().flatMap(l => lists.entries(l.id, teamId).map(e => ({ ...e, list_name: l.name })));
+  // a player on waivers can't be traded: they're claimed or released when the waivers end
+  return lists.allLists().flatMap(l => lists.entries(l.id, teamId).filter(e => !e.waiver).map(e => ({ ...e, list_name: l.name })));
 }
 function assets(teamId) {
   const season = currentSeason();
@@ -68,6 +69,7 @@ function check(item, seasonId) {
     const e = get('SELECT id, team_id, list_id FROM list_entries WHERE id = ?', Number(item.entry_id));
     if (!e || e.team_id !== from) throw badReq(`${team(from).abbr} no longer holds those list rights`, 409);
     const full = lists.getEntry(e.id);
+    if (full.waiver) throw badReq(`${full.name} is on waivers, so those rights can't be traded`, 409);
     return `Rights to ${full.name} (${lists.getList(e.list_id).name})`;
   }
   if (item.kind === 'other') {
@@ -209,7 +211,9 @@ function execute(i, season) {
       ON CONFLICT(season_id, team_id, player_id) DO UPDATE SET status = excluded.status, number = COALESCE(excluded.number, roster.number)`,
     season.id, i.to_team_id, i.player_id, taken ? null : old.number, old.status === 'AP' ? 'AP' : 'active');
     // the player's list rights held by the old team go with him
-    for (const e of all('SELECT id FROM list_entries WHERE player_id = ? AND team_id = ?', i.player_id, i.from_team_id)) lists.moveEntry(e.id, i.to_team_id);
+    // (not rights on waivers: those are claimed or released when the waivers end)
+    for (const e of all(`SELECT id FROM list_entries e WHERE player_id = ? AND team_id = ?
+      AND NOT EXISTS (SELECT 1 FROM waivers w WHERE w.entry_id = e.id AND w.status IN ('on', 'decide'))`, i.player_id, i.from_team_id)) lists.moveEntry(e.id, i.to_team_id);
     // so does the rest of any suspension he is serving
     require('./suspensions').followTrade(i.player_id, i.to_team_id);
   } else if (i.kind === 'pick') {

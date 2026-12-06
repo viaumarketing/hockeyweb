@@ -1,0 +1,106 @@
+<%- include('_head') %>
+<%
+  const _now = Date.now();
+  const _stamp = ms => fmt.fmtStamp(ms, s.timezone);
+  // "in 2 days", "in 5 h", "in 20 min"
+  const _left = ms => { const d = ms - _now; if (d <= 0) return 'closed'; const h = Math.floor(d / 3600000); return h >= 48 ? `in ${Math.floor(h / 24)} days` : h >= 1 ? `in ${h} h` : `in ${Math.max(1, Math.round(d / 60000))} min`; };
+  const _born = w => [w.position, w.birthdate ? 'born ' + w.birthdate.slice(0, 4) : '', w.hometown].filter(Boolean).join(' · ');
+  const _mine = w => w.myClaims.find(c => c.team_id === u.team_id) || null;
+  const _result = w => w.status === 'claimed' ? `Claimed by the ${w.wonTeam ? w.wonTeam.city + ' ' + w.wonTeam.name : '?'}`
+    : w.status === 'cleared' ? (w.claims.length ? 'Released (no claim approved)' : 'Released: nobody claimed') : 'Waivers cancelled';
+%>
+<div class="card" style="margin-bottom:18px">
+  <div class="card-h"><h2>Waiver rule</h2><% if (r.on) { %><span class="badge badge-final">✓ On</span><% } else { %><span class="badge badge-ppd">Off</span><% } %></div>
+  <div class="card-b">
+    <p style="margin-top:0"><%= waiverRule %></p>
+    <% if (r.on) { %>
+    <p class="small muted" style="margin-bottom:0">Weekends<%= holidayCount ? ' and the league’s holidays' : '' %> aren’t business days<%= upcoming.length ? ` (next: ${upcoming.map(([d, n]) => fmt.fmtDate(d, 'day') + ' ' + n).join(', ')})` : '' %>. A player released today would be on waivers until <b><%= waiverWhen(example.ms) %></b>.
+      Any other team can claim the player until then; the league then decides the claims in waiver order (<%= ORDERS[r.order].toLowerCase() %>) and approves one, which takes the player’s rights onto that team’s list. With no claim approved, the player is released.
+      <%= isAdmin ? '' : 'Your claims are between your team and the league: other teams don’t see them.' %></p>
+    <% } %>
+    <% if (isAdmin) { %><p class="small" style="margin:10px 0 0"><a href="#rule">Change the rule ↓</a></p><% } %>
+  </div>
+</div>
+
+<div class="card" id="open" style="margin-bottom:18px">
+  <div class="card-h"><h2>On waivers</h2><span class="small muted"><%= open.length %> player<%= open.length === 1 ? '' : 's' %></span></div>
+  <div class="tbl-wrap"><table class="tbl admin-tbl">
+    <thead><tr><th>Player</th><th>Released by</th><th>Claims close</th><th><%= isAdmin ? 'Claims' : 'Your claim' %></th><th></th></tr></thead>
+    <tbody>
+    <% for (const w of open) { const mine = _mine(w); const theirs = u.team_id === w.team_id; const canClaim = !isAdmin && !theirs && w.status === 'on' && w.clears_at > _now && (!mine || mine.status === 'withdrawn'); %>
+      <tr>
+        <td><a class="b" href="/admin/waivers/<%= w.id %>"><%= w.last_name %>, <%= w.first_name %></a>
+          <div class="small muted"><%= _born(w) %></div>
+          <div class="small"><%= w.reason %></div></td>
+        <td><span class="team-cell"><img src="<%= teamLogo(w.team) %>" alt=""><%= w.team.abbr %></span><div class="small muted"><%= fmt.fmtDate(w.placedDate, 'day') %></div></td>
+        <td class="nowrap"><% if (w.status === 'on') { %><%= w.closes %><div class="small muted"><%= _left(w.clears_at) %></div><% } else { %><span class="status postponed">Closed</span><div class="small muted">The league is deciding</div><% } %></td>
+        <td class="small"><% if (isAdmin) { %><%= w.pending ? `${w.pending} claim${w.pending === 1 ? '' : 's'}` : 'None yet' %><% } else if (theirs) { %><span class="muted">Your team released this player</span><% } else if (mine && mine.status !== 'withdrawn') { %><b><%= mine.statusText %></b><% } else { %><span class="muted">—</span><% } %></td>
+        <td class="nowrap" style="text-align:right">
+          <% if (canClaim) { %>
+          <form method="post" action="/admin/waivers/<%= w.id %>/claim" class="inline-form" data-once>
+            <button class="btn btn-sm btn-primary" data-confirm="Claim <%= w.name %>? The league decides the claims when they close (<%= w.closes %>), in waiver order.">Claim</button>
+          </form>
+          <% } %>
+          <a class="btn btn-sm" href="/admin/waivers/<%= w.id %>"><%= isAdmin && w.status === 'decide' ? 'Decide' : 'Open' %></a>
+        </td>
+      </tr>
+    <% } %>
+    <% if (!open.length) { %><tr><td colspan="5" class="empty">No players are on waivers right now.</td></tr><% } %>
+    </tbody>
+  </table></div>
+</div>
+
+<div class="card" id="results" style="margin-bottom:18px">
+  <div class="card-h"><h2>Results</h2><span class="small muted">The last 120 days</span></div>
+  <div class="tbl-wrap"><table class="tbl admin-tbl">
+    <thead><tr><th>Ended</th><th>Player</th><th>Released by</th><th>Result</th></tr></thead>
+    <tbody>
+    <% for (const w of done) { %>
+      <tr>
+        <td class="nowrap small"><%= fmt.fmtDate(w.endedDate || w.placedDate, 'medium') %></td>
+        <td><a class="b" href="/admin/waivers/<%= w.id %>"><%= w.last_name %>, <%= w.first_name %></a><div class="small muted"><%= _born(w) %></div></td>
+        <td><span class="team-cell"><img src="<%= teamLogo(w.team) %>" alt=""><%= w.team.abbr %></span></td>
+        <td><span class="status <%= w.status === 'claimed' ? 'scheduled' : w.status === 'cleared' ? 'final' : 'postponed' %>"><%= w.statusText %></span> <span class="small"><%= _result(w) %></span></td>
+      </tr>
+    <% } %>
+    <% if (!done.length) { %><tr><td colspan="4" class="empty">Nothing yet. Players who were claimed or released show here.</td></tr><% } %>
+    </tbody>
+  </table></div>
+</div>
+
+<% if (isAdmin) { %>
+<div class="card" id="rule">
+  <div class="card-h"><h2>Change the waiver rule</h2><% if (cover) { %><span class="small muted">Covers <%= cover.n %> of the <%= cover.total %> players on protected lists now</span><% } %></div>
+  <div class="card-b">
+    <p class="small muted" style="margin-top:0">The rule is for players released from a protected list<%= cover && cover.lists.length ? ` (${cover.lists.map(l => l.name).join(', ')})` : '' %>. A player fits it when they're from one of the places and their age is in the range; a player with no hometown or birth date on file, or whose hometown doesn't say its province or state (just "Ottawa"), goes on waivers too, so nobody slips through. The league can still release a player at once from the list page. Changes don't affect players already on waivers.</p>
+    <form method="post" action="/admin/waivers/rule" class="form-grid">
+      <label class="check full"><input type="checkbox" name="waivers_on" value="1"<%= r.on ? ' checked' : '' %>> Players who fit the rule go on waivers when they're released</label>
+      <label class="field full"><span>Where players are from</span>
+        <textarea name="waiver_places" rows="3" placeholder="ON&#10;Smiths Falls, ON&#10;Kemptville"><%= s.waiver_places %></textarea>
+        <small>Matched against each player's hometown. One place a line: a province or state (ON, Quebec), a country (Canada, USA) or a town (Kemptville; Smiths Falls, ON). Provinces can share a line: ON, QC. Empty: players from anywhere.</small></label>
+      <label class="field"><span>Youngest age</span><input type="number" name="waiver_age_min" min="10" max="30" value="<%= s.waiver_age_min %>" placeholder="No limit"></label>
+      <label class="field"><span>Oldest age</span><input type="number" name="waiver_age_max" min="10" max="30" value="<%= s.waiver_age_max %>" placeholder="No limit"></label>
+      <fieldset class="field full" style="border:0;padding:0;margin:0"><legend class="small" style="font-weight:700;margin-bottom:6px">Age counted</legend>
+        <label class="check"><input type="radio" name="waiver_age_on" value="season"<%= r.ageOn === 'season' ? ' checked' : '' %>> The age the player turns in the year the season starts (on December 31, <%= r.year %>), as hockey counts it</label>
+        <label class="check"><input type="radio" name="waiver_age_on" value="today"<%= r.ageOn === 'today' ? ' checked' : '' %>> The player's age on the day they're released</label>
+      </fieldset>
+      <label class="field"><span>Business days on waivers</span><input type="number" name="waiver_days" min="1" max="15" value="<%= r.days %>" required></label>
+      <label class="field"><span>Claims close at</span><select name="waiver_hour"><% for (const h of HOURS) { %><option value="<%= h %>"<%= h === r.hour ? ' selected' : '' %>><%= fmt.fmtTime(`${String(h).padStart(2, '0')}:00`) %></option><% } %></select>
+        <small>League time (<%= s.timezone %>), on the last business day</small></label>
+      <fieldset class="field full" style="border:0;padding:0;margin:0"><legend class="small" style="font-weight:700;margin-bottom:6px">Waiver order: which claim the league approves first</legend>
+        <% for (const [k, label] of Object.entries(ORDERS)) { %><label class="check"><input type="radio" name="waiver_order" value="<%= k %>"<%= r.order === k ? ' checked' : '' %>> <%= label %><%= k === 'standings' ? ' (the standings when the claims are decided)' : '' %></label><% } %>
+      </fieldset>
+      <label class="field full"><span>Holidays (not business days)</span>
+        <textarea name="waiver_holidays" rows="5" placeholder="2026-12-25 Christmas Day"><%= s.waiver_holidays %></textarea>
+        <small>One a line: the date (YYYY-MM-DD), then its name.</small></label>
+      <div class="full"><button class="btn btn-primary">Save the rule</button></div>
+    </form>
+    <form method="post" action="/admin/waivers/holidays" class="page-tools" style="margin-top:12px;gap:8px">
+      <span class="small muted">Add Canada's holidays (New Year's Day, Family Day, Good Friday, Victoria Day, Canada Day, Civic Holiday, Labour Day, Thanksgiving, Christmas, Boxing Day) for</span>
+      <select class="select" name="year" aria-label="Year"><% for (const y of [nextYear - 1, nextYear, nextYear + 1]) { %><option<%= y === nextYear ? ' selected' : '' %>><%= y %></option><% } %></select>
+      <button class="btn btn-sm">Add holidays</button>
+    </form>
+  </div>
+</div>
+<% } %>
+<%- include('_foot') %>

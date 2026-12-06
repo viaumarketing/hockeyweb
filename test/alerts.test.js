@@ -220,7 +220,7 @@ test('alerts are encrypted as RFC 8291 says, signed as RFC 8292 says, and only g
 });
 
 test('what each person gets: the defaults, the account form, and which addresses get email', async () => {
-  const defaults = { push: { start: true, goal: true, final: true, change: true, office: true }, email: { gameday: false, final: false, change: false, office: false } };
+  const defaults = { push: { start: true, goal: true, final: true, change: true, office: true }, email: { gameday: false, final: false, change: false, office: false, digest: true } };
   assert.deepEqual(notify.prefs(null), defaults);
   assert.deepEqual(notify.prefs('not json'), defaults);
   assert.deepEqual(notify.prefs('{"push":{"goal":false,"start":0},"email":{"final":true}}'),
@@ -228,7 +228,12 @@ test('what each person gets: the defaults, the account form, and which addresses
   const u = await acct.createFan({ email: 'prefs@fans.league-tests.net', password: 'fan-password-1' });
   // a box not ticked isn't sent: it's off
   notify.setPrefs(u.id, { push_start: '1', push_final: ['1'], email_final: 'on', email_bogus: '1' });
-  assert.deepEqual(prefsOf(u.id), { push: { start: true, goal: false, final: true, change: false, office: false }, email: { ...defaults.email, final: true } });
+  assert.deepEqual(prefsOf(u.id), { push: { start: true, goal: false, final: true, change: false, office: false }, email: { ...defaults.email, final: true, digest: false } });
+  // ... unless the form didn't show it (the daily report's box is only for the people who get it)
+  notify.setPrefs(u.id, { shown: 'gameday,start,goal,final,change', push_goal: '1', email_gameday: '1', email_digest: '1', email_office: '1', push_office: '1' });
+  assert.deepEqual(prefsOf(u.id), { push: { start: false, goal: true, final: false, change: false, office: false }, email: { ...defaults.email, gameday: true, digest: false } });
+  notify.setPrefs(u.id, { shown: 'final,digest', email_digest: '1' });
+  assert.deepEqual(prefsOf(u.id).email, { ...defaults.email, gameday: true, digest: true });
   for (const e of ['a@example.com', 'a@mail.example.org', 'a@x.test', 'a@b.invalid', 'a@host.localhost', 'nope']) assert.ok(!notify.deliverable(e), e);
   for (const e of ['fan@fans.league-tests.net', 'a@notexample.com']) assert.ok(notify.deliverable(e), e);
 });
@@ -519,7 +524,7 @@ test('the link in an alert email asks first, then stops that kind of email', asy
   r = await form('/alerts/off', Object.fromEntries(url.searchParams));
   assert.equal(r.status, 200);
   assert.ok(unesc(await r.text()).includes("You won't get any more final score emails."));
-  assert.deepEqual(prefsOf(f.id).email, { gameday: true, final: false, change: true, office: false });
+  assert.deepEqual(prefsOf(f.id).email, { gameday: true, final: false, change: true, office: false, digest: true });
   // a mail program's own unsubscribe button posts from anywhere (RFC 8058)
   const gd = new URL(notify.unsubUrl(f.id, 'gameday'));
   r = await request(gd.pathname + gd.search, { method: 'POST', headers: { Origin: 'https://mail.provider.example', 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'List-Unsubscribe=One-Click' });
@@ -533,7 +538,7 @@ test('the link in an alert email asks first, then stops that kind of email', asy
   const all = new URL(notify.unsubUrl(f.id, 'all'));
   r = await form('/alerts/off', Object.fromEntries(all.searchParams));
   assert.ok(unesc(await r.text()).includes("You won't get any more alert emails."));
-  assert.deepEqual(prefsOf(f.id).email, { gameday: false, final: false, change: false, office: false });
+  assert.deepEqual(prefsOf(f.id).email, { gameday: false, final: false, change: false, office: false, digest: false });
   assert.equal(prefsOf(f.id).push.goal, true, 'alerts on the phone stay as they were');
 });
 
@@ -787,7 +792,7 @@ test('the office: the Alerts page, its settings, and staff alerts on My Account'
 
   // staff choose their alerts on the office's account page
   html = await (await request('/admin/account', { cookie: manager })).text();
-  assert.ok(html.includes('name="push_office"') && html.includes('Trades and suspensions for you') && html.includes('name="back" value="/admin/account"'));
+  assert.ok(html.includes('name="push_office"') && html.includes('Trades, waivers and suspensions for you') && html.includes('name="back" value="/admin/account"'));
   assert.ok(!html.includes('Email alerts start once'), 'a staff address was typed in by the office');
   r = await form('/account/alerts', { back: '/admin/account', push_goal: '1', email_office: '1' }, manager);
   assert.equal(r.headers.get('location'), '/admin/account#alerts');

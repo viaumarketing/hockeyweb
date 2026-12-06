@@ -1,6 +1,7 @@
 <%- include('_head') %>
 <% if (liveDraft) { %><a class="dash-alert live" href="/admin/drafts/<%= liveDraft.id %>/room"><b>● <%= liveDraft.name %> is live.</b> Open the draft room →</a><% } %>
 <% if (tradeBadge) { %><a class="dash-alert" href="/admin/trades"><b><%= tradeBadge %> trade<%= tradeBadge === 1 ? '' : 's' %> waiting for <%= isAdmin ? 'league approval' : 'your answer' %>.</b> Review →</a><% } %>
+<% if (locals.waiverBadge) { %><a class="dash-alert" href="/admin/waivers"><b><%= isAdmin ? `Waiver claims to decide for ${waiverBadge} player${waiverBadge === 1 ? '' : 's'}.` : `${waiverBadge} player${waiverBadge === 1 ? ' is' : 's are'} on waivers: your team can put in a claim.` %></b> <%= isAdmin ? 'Decide →' : 'See who →' %></a><% } %>
 <% if (locals.playoffBadge) { %><a class="dash-alert" href="/admin/playoffs"><b>Every series in the round is decided.</b> Create the <%= playoffBadge %> →</a><% } %>
 <% if (disc.review) { const _parts = [disc.penalties ? `${disc.penalties} serious penalt${disc.penalties === 1 ? 'y' : 'ies'}` : '', disc.reports ? `${disc.reports} incident report${disc.reports === 1 ? '' : 's'} from officials` : ''].filter(Boolean); %><a class="dash-alert" href="/admin/suspensions#<%= disc.reports ? 'reports' : 'review' %>"><b><%= _parts.join(' and ') %> waiting for discipline review.</b> Suspend or clear →</a><% } %>
 <% if (locals.recaps) { %><a class="dash-alert" href="/admin/news?show=recaps"><b><%= recaps %> game recap<%= recaps === 1 ? ' is' : 's are' %> waiting for you to publish.</b> Read and publish →</a><% } %>

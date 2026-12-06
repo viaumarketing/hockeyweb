@@ -38,6 +38,7 @@
         <li><a class="<%= _p.startsWith('/admin/trades') ? 'on' : '' %>" href="/admin/trades"><span class="ic">🔁</span>Trades<% if (tradeBadge) { %><span class="nav-badge"><%= tradeBadge %></span><% } %></a></li>
         <li><a class="<%= _p.startsWith('/admin/drafts') ? 'on' : '' %>" href="/admin/drafts"><span class="ic">🎯</span>Draft<% if (liveDraft) { %><span class="nav-badge live">LIVE</span><% } %></a></li>
         <li><a class="<%= _p.startsWith('/admin/lists') ? 'on' : '' %>" href="/admin/lists"><span class="ic">📋</span>Player Lists</a></li>
+        <li><a class="<%= _p.startsWith('/admin/waivers') ? 'on' : '' %>" href="/admin/waivers"><span class="ic">⏳</span>Waivers<% if (locals.waiverBadge) { %><span class="nav-badge" title="<%= isAdmin ? 'Players whose waiver claims are waiting for the league' : 'Players on waivers your team could claim' %>"><%= waiverBadge %></span><% } %></a></li>
       <% } %>
       <% if (isAdmin) { %>
         <li class="hd">League</li>

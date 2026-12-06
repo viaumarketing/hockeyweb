@@ -6,6 +6,7 @@
   <span class="small muted"><%= list.max_size ? 'Up to ' + list.max_size + ' players per team' : 'No size limit' %> · <%= list.exclusive ? 'a player can be on only one team’s list' : 'players can be on several teams’ lists' %> · <%= list.public ? 'shown on the website' : 'private' %></span>
 </div>
 <% if (list.description) { %><p style="margin-top:-4px"><%= list.description %></p><% } %>
+<% if (waiverRule) { %><div class="notice"><b>Waivers:</b> <%= waiverRule %> A player released now would be on waivers until <%= closes %>. <a href="/admin/waivers">Waivers →</a></div><% } %>
 <% if (list.locked && !isAdmin) { %><div class="notice">The league has locked this list. Contact the league office to make changes.</div>
 <% } else if (!canEdit && !isAdmin) { %><div class="notice">The league manages this list. You can view your players here.</div><% } %>
 
@@ -19,26 +20,28 @@
 <% } %>
 
 <div class="card" style="margin-bottom:18px">
-  <div class="card-h"><h2><%= team ? team.city + ' ' + team.name : 'All teams' %></h2><span class="small muted"><%= entries.length %> player<%= entries.length === 1 ? '' : 's' %><%= team && list.max_size ? ' of ' + list.max_size : '' %></span></div>
-  <div class="tbl-wrap"><table class="tbl admin-tbl" data-sortable>
-    <thead><tr><th data-sort="s">Player</th><th data-sort="s">Pos</th><th data-sort="s">Born</th><th data-sort="s">Hometown</th><th data-sort="s">Current team</th><% if (!team) { %><th data-sort="s">List team</th><% } %><th>Notes</th><th></th></tr></thead>
+  <div class="card-h"><h2><%= team ? team.city + ' ' + team.name : 'All teams' %></h2><% const _onW = entries.filter(e => e.waiver).length, _n = entries.length - _onW; %><span class="small muted"><%= _n %> player<%= _n === 1 ? '' : 's' %><%= team && list.max_size ? ' of ' + list.max_size : '' %><%= _onW ? ` · ${_onW} on waivers` : '' %></span></div>
+  <div class="tbl-wrap"><table class="tbl admin-tbl sticky-actions" data-sortable>
+    <thead><tr><th data-sort="s">Player</th><th data-sort="s">Pos</th><th data-sort="s">Born</th><th data-sort="s">Hometown</th><th data-sort="s">Current team</th><% if (!team) { %><th data-sort="s">List team</th><% } %><th>Notes</th><th class="row-actions"></th></tr></thead>
     <tbody>
-    <% for (const e of entries) { const fid = 'e' + e.id; const editable = isAdmin || canEdit; %>
+    <% for (const e of entries) { const fid = 'e' + e.id; const editable = (isAdmin || canEdit) && !e.waiver; const wv = e.waiver ? null : needsWaivers(e); %>
       <tr>
         <td><% if (e.external) { %><b><%= e.last %>, <%= e.first %></b> <span class="desig ap" title="Not in the system yet">EXT</span><% } else { %><a class="b" href="/players/<%= e.player_id %>" target="_blank"><%= e.last %>, <%= e.first %></a><% } %>
-          <div class="small muted">Added <%= e.added_at ? fmt.fmtDate(e.added_at.slice(0, 10), 'medium') : '' %><%= e.added_by_name ? ' by ' + e.added_by_name : '' %></div></td>
+          <div class="small muted" style="white-space:normal;min-width:170px"><% if (e.waiver) { %><a class="status postponed" href="/admin/waivers/<%= e.waiver.id %>" title="Released: on waivers">On waivers</a> <%= e.waiver.status === 'on' ? 'Claims close ' + waiverWhen(e.waiver.clears_at) : 'Claims closed: the league is deciding' %><% } else { %><% const _at = Date.parse(String(e.added_at || '').replace(' ', 'T') + 'Z'); %>Added <%= Number.isFinite(_at) ? fmt.fmtDate(fmt.localParts(_at, s.timezone).date, 'medium') : '' %><%= e.added_by_name ? ' by ' + e.added_by_name : '' %><% } %></div></td>
         <td><%= e.pos || '' %></td>
         <td class="small nowrap"><%= e.dob || '' %></td>
         <td class="small"><%= e.home || '' %></td>
-        <td class="small"><% if (editable) { %><input class="input" form="<%= fid %>" name="current_team" value="<%= e.current_team || '' %>" style="width:130px" aria-label="Current team"><% } else { %><%= e.current_team || '' %><% } %></td>
+        <td class="small"><% if (editable) { %><input class="input" form="<%= fid %>" name="current_team" value="<%= e.current_team || '' %>" style="width:115px" aria-label="Current team"><% } else { %><%= e.current_team || '' %><% } %></td>
         <% if (!team) { %><td><span class="team-cell"><img src="<%= teamLogo(teamOf(e.team_id)) %>" alt=""><%= e.team_abbr %></span></td><% } %>
-        <td><% if (editable) { %><input class="input" form="<%= fid %>" name="notes" value="<%= e.notes || '' %>" style="width:170px" aria-label="Notes"><% } else { %><span class="small"><%= e.notes || '' %></span><% } %></td>
-        <td class="nowrap" style="text-align:right">
+        <td><% if (editable) { %><input class="input" form="<%= fid %>" name="notes" value="<%= e.notes || '' %>" style="width:140px" aria-label="Notes"><% } else { %><span class="small"><%= e.notes || '' %></span><% } %></td>
+        <td class="nowrap row-actions" style="text-align:right">
           <form id="<%= fid %>" class="inline-form" method="post" action="/admin/list-entries/<%= e.id %>">
             <% if (editable) { %><button class="btn btn-sm">Save</button>
-            <button class="btn btn-sm btn-danger" name="action" value="delete" data-confirm="Remove <%= e.name %> from the list?">✕</button><% } %>
+            <% if (list.kind === 'protected') { %><button class="btn btn-sm btn-danger" name="action" value="delete" title="<%= wv.applies ? 'Release: goes on waivers' : 'Release' %>" data-confirm="<%= wv.applies ? `Release ${e.name}? Waivers apply (${wv.text}): other teams can claim ${e.name} until ${closes}. With no claim approved, ${e.name} is released then.` : `Release ${e.name} from the list?` %>">Release</button>
+            <% } else { %><button class="btn btn-sm btn-danger" name="action" value="delete" data-confirm="Remove <%= e.name %> from the list?">✕</button><% } %><% } %>
           </form>
-          <% if ((e.external && editable) || (list.kind === 'affiliate' && canCallUp(e)) || isAdmin) { %>
+          <% if (e.waiver) { %><a class="btn btn-sm" href="/admin/waivers/<%= e.waiver.id %>">Waiver</a><% } %>
+          <% if (!e.waiver && ((e.external && editable) || (list.kind === 'affiliate' && canCallUp(e)) || isAdmin)) { %>
           <details style="display:inline-block;position:relative"><summary class="btn btn-sm">More</summary>
             <div style="position:absolute;right:0;z-index:5;background:#fff;border:1px solid var(--line);border-radius:10px;padding:10px;box-shadow:var(--shadow-lg);display:grid;gap:8px;min-width:240px;text-align:left">
               <% if (e.external && editable) { %>
@@ -50,6 +53,10 @@
                   <input class="input" name="number" placeholder="#" style="width:56px" aria-label="Number">
                   <button class="btn btn-sm btn-primary" style="flex:1">Call up as AP</button>
                 </form>
+              <% } %>
+              <% if (isAdmin && wv && wv.applies) { %>
+                <form method="post" action="/admin/list-entries/<%= e.id %>"><input type="hidden" name="skip" value="1">
+                  <button class="btn btn-sm btn-danger" name="action" value="delete" style="width:100%" data-confirm="Release <%= e.name %> now, without waivers? Other teams won't get the chance to claim the player.">Release now, without waivers</button></form>
               <% } %>
               <% if (isAdmin) { %>
                 <form method="post" action="/admin/list-entries/<%= e.id %>" style="display:flex;gap:6px">
@@ -88,7 +95,8 @@
           <td><b><%= p.last_name %>, <%= p.first_name %></b><div class="small muted"><%= p.position %><%= p.birthdate ? ' · ' + p.birthdate.slice(0, 4) : '' %><%= p.hometown ? ' · ' + p.hometown : '' %></div></td>
           <td class="small"><% if (p.team) { %><span class="team-cell"><img src="<%= teamLogo(p.team) %>" alt=""><%= p.team.abbr %></span><% } else { %><span class="muted">No team</span><% } %></td>
           <td style="text-align:right">
-            <% if (owner && (isAdmin || owner === u.team_id || list.public)) { %><span class="small muted">On <%= teamOf(owner).abbr %> list</span>
+            <% if (owner && waived.has(p.id)) { %><a class="small" href="/admin/waivers/<%= waived.get(p.id) %>">On waivers: claim instead</a>
+            <% } else if (owner && (isAdmin || owner === u.team_id || list.public)) { %><span class="small muted">On <%= teamOf(owner).abbr %> list</span>
             <% } else { %>
             <form method="post" action="/admin/lists/<%= list.id %>/entries" class="inline-form" style="display:inline-flex;gap:6px">
               <input type="hidden" name="player_id" value="<%= p.id %>"><input type="hidden" name="q" value="<%= q %>">

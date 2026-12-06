@@ -26,7 +26,26 @@
       </table></div>
       <% } else { %><div class="empty">No roster moves<%= team ? ' for the ' + team.city + ' ' + team.name : '' %> this season yet.</div><% } %>
     </section>
-    <div class="section-title"><h2>Trades</h2></div>
+    <% if (waiverRows.length) { %>
+    <section class="card" id="waivers">
+      <div class="card-h"><h2>Waivers</h2><span class="small muted">Players released from a protected list who other teams could claim</span></div>
+      <div class="tbl-wrap"><table class="tbl moves-tbl">
+        <thead><tr><th class="l">Date</th><th class="l">Team</th><th class="l">Player</th><th class="l">Waivers</th></tr></thead>
+        <tbody>
+        <% for (const w of waiverRows) { const by = w.wonTeam; %><tr>
+          <td class="l nowrap"><%= fmt.fmtDate(w.endedDate || w.placedDate, 'medium') %></td>
+          <td class="l"><a class="pl-cell" href="/teams/<%= (by || w.team).slug %>"><img src="<%= teamLogo(by || w.team) %>" alt=""><span class="hide-sm"><%= (by || w.team).city %> <%= (by || w.team).name %></span><span class="show-sm"><%= (by || w.team).abbr %></span></a></td>
+          <td class="l"><% if (w.pid) { %><a href="/players/<%= w.pid %>"><b><%= w.name %></b></a><% } else { %><b><%= w.name %></b><% } %> <span class="muted small"><%= w.position || '' %></span></td>
+          <td class="l wrap"><% if (w.status === 'on') { %><span class="badge badge-ppd">On waivers</span> Released by the <%= w.team.city %> <%= w.team.name %>. Claims close <%= w.closes %>.
+            <% } else if (w.status === 'decide') { %><span class="badge badge-ppd">On waivers</span> Released by the <%= w.team.city %> <%= w.team.name %>. Claims closed: the league is deciding.
+            <% } else if (w.status === 'claimed' && by) { %>Claimed off waivers from the <%= w.team.city %> <%= w.team.name %>
+            <% } else { %>Cleared waivers: released by the <%= w.team.city %> <%= w.team.name %><% } %></td>
+        </tr><% } %>
+        </tbody>
+      </table></div>
+    </section>
+    <% } %>
+    <div class="section-title" style="margin-top:30px"><h2>Trades</h2></div>
     <% for (const t of rows) { %><div class="card"><%- include('../partials/trade-card', { trade: t, showStatus: false }) %></div><% } %>
     <% if (!rows.length) { %><div class="card"><div class="empty">No trades<%= team ? ' involving the ' + team.city + ' ' + team.name : '' %> yet.</div></div><% } %>
   </div>

@@ -1,0 +1,22 @@
+<%- include('_head', { topActions: '<a class="btn" href="/admin/alerts#daily-report">Daily report settings</a>' }) %>
+<div class="page-tools" style="margin-bottom:14px;gap:10px;flex-wrap:wrap">
+  <form method="get" class="page-tools" style="gap:8px">
+    <label class="small muted">As it reaches <select class="select" name="team" data-autosubmit>
+      <option value="">the league office (everything)</option>
+      <% for (const t of teams) { %><option value="<%= t.id %>"<%= team && team.id === t.id ? ' selected' : '' %>>the <%= t.city %> <%= t.name %> managers</option><% } %>
+    </select></label>
+    <noscript><button class="btn btn-sm">Show</button></noscript>
+  </form>
+  <% if (!r.empty) { %>
+  <form method="post" action="/admin/alerts/daily-report/copy" data-once><% if (team) { %><input type="hidden" name="team" value="<%= team.id %>"><% } %><button class="btn btn-sm">Send me a copy</button></form>
+  <% } %>
+</div>
+<% if (r.empty) { %>
+<div class="card"><div class="empty">Nothing to report for <%= fmt.fmtDate(r.date, 'long') %> (since <%= fmt.fmtStamp(r.period.from, s.timezone) %>)<%= team ? ' for the ' + team.name : '' %>, so no report goes out today. A report goes out on days with an approved trade, a suspension, or a player on waivers.</div></div>
+<% } else { %>
+<div class="card">
+  <div class="card-h"><h3><%= r.subject %></h3><span class="small muted">Covers <%= fmt.fmtStamp(r.period.from, s.timezone) %> to <%= fmt.fmtStamp(r.period.to, s.timezone) %></span></div>
+  <iframe title="The daily report email" src="/admin/alerts/daily-report/email<%= team ? '?team=' + team.id : '' %>" style="display:block;width:100%;height:720px;border:0;background:#f1f5f9"></iframe>
+</div>
+<% } %>
+<%- include('_foot') %>

@@ -28,19 +28,20 @@ const live = require('./live');
 // ---------------------------------------------------------------------------
 // On phones and computers (push), and by email. 'office' is for league staff.
 const PUSH_KINDS = ['start', 'goal', 'final', 'change', 'office'];
-const EMAIL_KINDS = ['gameday', 'final', 'change', 'office'];
+// 'digest' is the daily report to team managers (digest.js): on unless they turn it off
+const EMAIL_KINDS = ['gameday', 'final', 'change', 'office', 'digest'];
 const DEFAULTS = {
   push: { start: true, goal: true, final: true, change: true, office: true },
-  email: { gameday: false, final: false, change: false, office: false },
+  email: { gameday: false, final: false, change: false, office: false, digest: true },
 };
 const LABELS = {
   gameday: 'Game day', start: 'Game starting', goal: 'Goals', final: 'Final score',
-  change: 'Postponed or cancelled', office: 'League office',
+  change: 'Postponed or cancelled', office: 'League office', digest: 'Daily report',
 };
 // what an email alert is called, for the page that turns it off
 const EMAIL_NAMES = {
   gameday: 'game-day emails', final: 'final score emails', change: 'emails about postponed and cancelled games',
-  office: 'league office emails', all: 'alert emails',
+  office: 'league office emails', digest: 'daily report emails', all: 'alert emails',
 };
 
 // users.alerts (JSON, empty for the defaults) → { push: { start: true, ... }, email: { ... } }
@@ -55,13 +56,15 @@ function prefs(raw) {
 }
 const save = (userId, p) => run('UPDATE users SET alerts = ? WHERE id = ?', JSON.stringify(p), userId);
 
-// The account page's form: push_start=1, email_final=1, ... (a box not ticked isn't sent)
+// The account page's form: push_start=1, email_final=1, ... (a box not ticked isn't sent).
+// shown: the kinds the form had boxes for; the others keep their value (the daily report's box is
+// only there for the people who get it, and saving the form mustn't turn it off for the rest).
 function setPrefs(userId, body) {
   const on = v => [].concat(v).some(x => x === '1' || x === 'on' || x === true);
-  const p = {
-    push: Object.fromEntries(PUSH_KINDS.map(k => [k, on(body[`push_${k}`])])),
-    email: Object.fromEntries(EMAIL_KINDS.map(k => [k, on(body[`email_${k}`])])),
-  };
+  const shown = body.shown == null ? null : new Set(String([].concat(body.shown)[0]).split(','));
+  const u = get('SELECT alerts FROM users WHERE id = ?', userId), was = prefs(u && u.alerts);
+  const pick = (kinds, part) => Object.fromEntries(kinds.map(k => [k, !shown || shown.has(k) ? on(body[`${part}_${k}`]) : was[part][k]]));
+  const p = { push: pick(PUSH_KINDS, 'push'), email: pick(EMAIL_KINDS, 'email') };
   save(userId, p);
   return p;
 }
@@ -401,6 +404,36 @@ async function gameDay(now = Date.now()) {
   return send({ key, kind: 'gameday', title: `Game-day emails, ${fmt.fmtDate(date)}`, emails, always: true });
 }
 
+// The daily report (digest.js) to team managers, and to the league's admins when it wants: once a
+// day, from the league's hour (7 in the morning unless changed) until 10 at night. Nobody gets one
+// on a day with nothing to report. Teams see the same report (but their own private suspensions and
+// claims), so it's put together once per team.
+function digestReaders(s = getSettings()) {
+  return all(`SELECT id, email, name, role, team_id, alerts FROM users WHERE (role = 'team' AND team_id IS NOT NULL)${s.digest_admins === '1' ? " OR role = 'admin'" : ''} ORDER BY id`);
+}
+function digestEmail(u, r) {
+  return alertEmail(u, 'digest', { subject: r.subject, heading: r.heading, lines: r.lines, sections: r.sections, button: { label: 'Open the league office', url: `${mail.linkOrigin()}/admin` } });
+}
+async function daily(now = Date.now()) {
+  const s = getSettings();
+  if (s.digest_on === '0') return null;
+  const digest = require('./digest');
+  const { date, time } = fmt.localParts(now, s.timezone);
+  const hour = Number(time.slice(0, 2));
+  if (hour < digest.hourOf(s) || hour >= 22) return null;
+  const key = `digest:${date}`;
+  if (sentBefore(key)) return null;
+  const made = new Map(), emails = [];
+  for (const u of digestReaders(s)) {
+    if (!prefs(u.alerts).email.digest || !deliverable(u.email)) continue;
+    const k = `${u.role}:${u.team_id || ''}`;
+    if (!made.has(k)) made.set(k, digest.build(u, date, { now, s }));
+    const r = made.get(k);
+    if (!r.empty) emails.push(digestEmail(u, r));
+  }
+  return send({ key, kind: 'digest', title: `Daily report, ${fmt.fmtDate(date)}`, emails, always: true });
+}
+
 // ---------------------------------------------------------------------------
 // League office alerts
 // ---------------------------------------------------------------------------
@@ -450,6 +483,60 @@ async function tradeAlert(event, tradeId, actorId) {
     const ok = t.status === 'approved';
     return toStaff(not(managers(t.teams.map(x => x.team_id))), { ...base, key: `trade:${t.id}:${t.status}`, title: ok ? 'Trade approved' : 'Trade not approved',
       body: `The league ${ok ? 'approved' : "didn't approve"} the trade between ${names}.${t.league_note ? ` ${t.league_note}` : ''}` });
+  }
+  return null;
+}
+
+// Waivers: 'placed' (the other teams' managers: a player they may claim), 'decide' (the league's
+// admins: claims to decide), 'claimed' (the team whose claim won, the team that released the player
+// and the other teams that claimed), 'rejected' (the team whose claim the league turned down),
+// 'cleared' and 'cancelled' (the team that released the player, and any team whose claim closed).
+// Whoever did it isn't told.
+async function waiverAlert(event, id, actorId, claimId) {
+  if (!get('SELECT id FROM waivers WHERE id = ?', Number(id))) return null;
+  const w = require('./waivers').getWaiver(id);
+  const not = ids => ids.filter(x => x !== actorId);
+  const t = w.team, list = w.list_name || 'list';
+  const base = { kind: 'waiver', url: `/admin/waivers/${w.id}`, tag: `waiver-${w.id}` };
+  if (event === 'placed' && w.status === 'on') {
+    const others = all('SELECT id FROM teams WHERE active = 1 AND id != ?', w.team_id).map(r => r.id);
+    const bits = [w.position, w.birthdate ? `born ${w.birthdate.slice(0, 4)}` : '', w.hometown].filter(Boolean).join(', ');
+    return toStaff(not(managers(others)), { ...base, key: `waiver:${w.id}:placed`, title: `On waivers: ${w.name}`,
+      body: `The ${t.city} ${t.name} put ${w.name}${bits ? ` (${bits})` : ''} on waivers. Claims close ${w.closes}.` });
+  }
+  if (event === 'decide' && w.status === 'decide') {
+    return toStaff(admins(), { ...base, key: `waiver:${w.id}:decide`, title: 'Waiver claims to decide',
+      body: `Claims for ${w.name}, released by the ${t.city} ${t.name}, closed with ${w.pending} claim${w.pending === 1 ? '' : 's'}. Approve one in the league office.` });
+  }
+  if (event === 'claimed' && w.status === 'claimed' && w.won) {
+    const by = w.wonTeam, closed = w.claims.filter(c => c.status === 'closed').map(c => c.team_id);
+    return Promise.all([
+      toStaff(not(managers([by.id])), { ...base, key: `waiver:${w.id}:won`, title: `Claim approved: ${w.name}`,
+        body: `The league approved your claim: ${w.name}'s rights are on your ${list}.` }),
+      toStaff(not(managers([w.team_id])), { ...base, key: `waiver:${w.id}:claimed`, title: `Claimed off waivers: ${w.name}`,
+        body: `The ${by.city} ${by.name} claimed ${w.name} off waivers.` }),
+      closed.length ? toStaff(not(managers(closed)), { ...base, key: `waiver:${w.id}:closed`, title: `Claim not awarded: ${w.name}`,
+        body: `The league approved the ${by.city} ${by.name}' claim for ${w.name}, so yours is closed.` }) : null,
+    ]);
+  }
+  if (event === 'rejected') {
+    const c = w.claims.find(x => x.id === Number(claimId));
+    if (!c || c.status !== 'rejected') return null;
+    return toStaff(not(managers([c.team_id])), { ...base, key: `waiver:${w.id}:rejected:${c.id}`, title: `Claim turned down: ${w.name}`,
+      body: `The league turned down your claim for ${w.name}.${c.league_note ? ` ${c.league_note}` : ''}` });
+  }
+  if (event === 'cleared' && w.status === 'cleared') {
+    return toStaff(not(managers([w.team_id])), { ...base, key: `waiver:${w.id}:cleared`, title: `Released: ${w.name}`,
+      body: `${w.name} cleared waivers and is released from your ${list}.` });
+  }
+  if (event === 'cancelled' && w.status === 'cancelled') {
+    const closed = w.claims.filter(c => c.status === 'closed').map(c => c.team_id);
+    return Promise.all([
+      toStaff(not(managers([w.team_id])), { ...base, key: `waiver:${w.id}:cancelled`, title: `Off waivers: ${w.name}`,
+        body: `The league took ${w.name} off waivers, back onto your ${list}.${w.note ? ` ${w.note}` : ''}` }),
+      closed.length ? toStaff(not(managers(closed)), { ...base, key: `waiver:${w.id}:cancelled:claims`, title: `Waivers cancelled: ${w.name}`,
+        body: `The league cancelled the waivers for ${w.name}, so your claim is closed.` }) : null,
+    ]);
   }
   return null;
 }
@@ -519,6 +606,7 @@ function onGame(gameId, ev) {
 live.onPublish(onGame);
 
 const trade = (event, tradeId, actor) => track(() => tradeAlert(event, tradeId, actor ? actor.id : null));
+const waiver = (event, id, actor, claimId) => track(() => waiverAlert(event, id, actor ? actor.id : null, claimId));
 const suspension = (id, actor) => track(() => suspensionAlert(id, actor ? actor.id : null));
 const report = (id, actor) => track(() => reportAlert(id, actor ? actor.id : null));
 
@@ -535,6 +623,8 @@ function forAccount(userId) {
   return {
     prefs: prefs(u && u.alerts), devices: devices(userId), key: push.publicKey(), labels: LABELS,
     staff: !!u && u.role !== 'fan', verified: !!u && (!!u.email_verified || u.role !== 'fan'),
+    // the daily report goes to team managers (and admins, when the league wants)
+    digest: !!u && (u.role === 'team' || (u.role === 'admin' && getSettings().digest_admins === '1')),
     follows: (get('SELECT COUNT(*) AS n FROM user_follows WHERE user_id = ?', userId) || {}).n || 0,
   };
 }
@@ -570,6 +660,9 @@ function start() {
   if (ticker) return;
   const tick = () => {
     track(() => gameDay());
+    // waivers whose claims closed are settled first, so the daily report is up to date
+    track(() => require('./waivers').process());
+    track(() => daily());
     run('DELETE FROM alerts_sent WHERE created_at < ?', Date.now() - 90 * 86400000);
   };
   ticker = setInterval(tick, 60000);
@@ -579,5 +672,6 @@ function start() {
 
 module.exports = {
   PUSH_KINDS, EMAIL_KINDS, LABELS, EMAIL_NAMES, prefs, setPrefs, devices, addDevice, removeDevice, renew,
-  deliver, deliverable, unsubToken, unsubUrl, checkUnsub, turnOff, onGame, trade, suspension, report, gameDay, test, forAccount, overview, settled, start,
+  deliver, deliverable, unsubToken, unsubUrl, checkUnsub, turnOff, onGame, trade, waiver, suspension, report, gameDay, daily, digestReaders, digestEmail,
+  test, forAccount, overview, settled, start,
 };

@@ -9,6 +9,7 @@ HockeyWeb is a complete platform for running a hockey league:
 - **Live draft**: teams sign in to a draft room and make their pick when they're on the clock. Fans follow the board live on the website.
 - **Trades**: teams propose trades; every team involved accepts, then the league approves. Players, draft picks and list rights move automatically.
 - **Player lists**: protected lists, affiliate lists and any other list the league creates, with players from the system or external players.
+- **Waivers**: a player released from a protected list who fits the league's rule (where they're from, how old they are) goes on waivers for a number of business days. Other teams put in claims, and the league approves one in waiver order. With no claim approved, the player is released.
 - **League rules**: edit penalty types and lengths, the points system and standings tiebreakers, and the playoff format: who qualifies, how they're seeded, byes, re-seeding, rounds and series lengths. The playoffs are built and scheduled from the standings, and the standings mark who has clinched a spot or first place and who is out.
 - **Suspensions**: suspend players, coaches and team staff for a number of games, until a date or indefinitely. A suspended person is marked on their profile, the roster and every game sheet they miss.
 - **Officials and game sheets**: the league's referees and linesmen, with a crew for every game. At the end of a game, a coach of each team and the referee sign the game sheet on the scorekeeper's tablet, and the referee's signature makes the result official. Referees' incident reports go straight to the league's discipline review.
@@ -18,7 +19,8 @@ HockeyWeb is a complete platform for running a hockey league:
 - **Schedule generator**: enter each team's home dates (the ice it has booked), set how many times teams meet (for example 2 home and 2 away against each division rival, 1 and 1 against the other division), and the generator picks an opponent for every home date. It can also build a schedule on league game nights.
 - **Admin panel**: manage seasons, divisions, teams, rosters (edit the whole roster at once, or import a spreadsheet with a preview), players, the schedule (with the generator and CSV import), results, news (drafts, scheduled stories and previews), sponsors, users and branding. Nightly backups can be downloaded.
 - **Fan accounts**: fans create a free account, follow their teams and see each one's latest result and next game. Fans and league staff sign in on the same page, and forgotten passwords are reset by email.
-- **Alerts**: fans get alerts on their phone or computer, through the website, when their team's game starts, after each goal and at the final score, and by email if they want. League staff get alerts too: a trade to answer or approve, a suspension, a penalty to review.
+- **Alerts**: fans get alerts on their phone or computer, through the website, when their team's game starts, after each goal and at the final score, and by email if they want. League staff get alerts too: a trade to answer or approve, a player on waivers to claim, a suspension, a penalty to review.
+- **Daily report**: every morning, each team manager gets one email with the day's trades, waivers and suspensions.
 - **Game video**: a camera at each rink streams its games live on the game page, and every game is kept as a replay. The Watch page lists what's on now, what's coming and every replay. Watching is free for everyone, free with an account, or paid with a video pass.
 - **Video passes**: fans buy a pass for one game, a monthly pass for every game (it renews until they cancel), or a season pass, on Stripe's checkout page. The office sets the prices, sees the sales, refunds, cancels and gives passes.
 - **Sharing**: embeddable widgets, a public JSON API and calendar (ICS) feeds.
@@ -39,7 +41,7 @@ npm install
 npm start
 ```
 
-Open http://localhost:3000. On first start, the app creates a **demo league**: 12 fictional teams, full rosters, a previous season with playoffs, a current season with results up to today, and live games in progress. It also has protected and affiliate lists, last summer's completed draft, next summer's draft ready to start, and trades (some approved, one waiting for the Stallions to answer and one waiting for league approval). Every game has a crew of referees and linesmen, finished games have signed game sheets (the ones from the last game night still wait for the referee), and there are referees' incident reports, two of them waiting for the league's decision.
+Open http://localhost:3000. On first start, the app creates a **demo league**: 12 fictional teams, full rosters, a previous season with playoffs, a current season with results up to today, and live games in progress. It also has protected and affiliate lists, last summer's completed draft, next summer's draft ready to start, trades (some approved, one waiting for the Stallions to answer and one waiting for league approval), and waivers (two players on waivers now, claims waiting for the league's decision, one player claimed and one released). Every game has a crew of referees and linesmen, finished games have signed game sheets (the ones from the last game night still wait for the referee), and there are referees' incident reports, two of them waiting for the league's decision.
 
 | Login (at `/login`) | Password | Can do |
 | --- | --- | --- |
@@ -169,11 +171,22 @@ Fans get alerts about the teams they follow on their phone or computer. Alerts c
 - **Turning them on.** On **My account → Alerts**, a fan presses **Turn on alerts on this device** and allows notifications when the browser asks. A test alert arrives right away. Alerts are turned on separately on each phone or computer. The card lists the devices with alerts on, and each has a button to turn it off. On an iPhone or iPad, the fan first adds the league to the Home Screen (in Safari: **Share → Add to Home Screen**) and opens it from there. The card explains this on those devices.
 - **What fans get.** On their phone or computer: when a game starts, each goal with the score and the scorer, the final score, and a game today or tomorrow that is postponed or cancelled. By email, if they ask for it: one email on the morning of game day with the day's games, the final score, and postponed or cancelled games. Each fan picks which alerts they want on the same card. Email alerts go only to confirmed email addresses.
 - **When they go out.** A goal goes out 30 seconds after it's entered. If the scorekeeper takes it back in that time, nothing goes out, and if they fix it, the fixed goal goes out. The final score replaces goals still waiting. Game alerts go out only on the day of the game (and the night after, for a game that ends after midnight), so a score fixed in the office a week later sends nothing. Each alert goes out once, even if a game is reopened and finished again.
-- **League staff** get alerts about the office's work. Team managers hear when a trade is proposed to their team, when it's approved or rejected, and when one of their players is suspended. Admins hear when a trade is waiting for the league's approval and when a penalty needs review, such as a game misconduct. Staff turn alerts on under **My account** in the league office. Office emails are off unless they turn them on. Whoever did something isn't alerted about it.
+- **League staff** get alerts about the office's work. Team managers hear when a trade is proposed to their team, when it's approved or rejected, when one of their players is suspended, when another team puts a player on waivers, and how their claims and their own released players end. Admins hear when a trade is waiting for the league's approval, when waiver claims close and need a decision, and when a penalty needs review, such as a game misconduct. Staff turn alerts on under **My account** in the league office. Office emails are off unless they turn them on. Whoever did something isn't alerted about it.
 - **Stopping emails.** Every alert email has a **Stop these emails** link, and mail apps can show their own unsubscribe button. Either one stops that kind of email without signing in.
 - **League office → Alerts** shows how many devices have alerts on, how many fans get each kind of email, and the recent alerts with how many devices got each one. There the office can turn game alerts off for the whole league (staff alerts keep working), choose the hour game-day emails go out, and send a test alert to their own devices.
 
 Alerts reach phones and computers through the push service of each browser's maker (Google, Mozilla, Apple or Microsoft). Email alerts need the mail service set up (see [Email](#email)). Emails sent together go out about half a second apart, within the mail service's limit.
+
+### Daily report to team managers
+
+Every morning, each team manager gets one email with what happened in the league since the same time the day before:
+
+- **Trades** the league approved, with what each team gets.
+- **Waivers**: players put on waivers (marked *New*), every player still on waivers with the time claims close, players waiting for the league's decision, and how waivers ended (claimed, and by which team, or released).
+- **Suspensions**: new ones, and ones lifted or rescinded. A team sees the league's public suspensions and its own. The league office sees all of them.
+- **Waiting for you**: trades the team has to answer (for the league: trades to approve and waiver claims to decide).
+
+A day with nothing to report sends nothing. The report goes out at 7:00 AM league time unless the league picks another hour, once a day (a server that restarts doesn't send it twice). Settings are under **League office → Alerts → Daily report to team managers**: turn it off for the league, pick the hour (5 AM to noon), and send it to the league's admins too. **Preview today's report** shows it as the league or any team gets it, and **Send me a copy** emails it to you. Each manager can turn it off under **My account**, or with the **Stop these emails** link in the email. The report goes only to addresses that can get mail, and only once the mail service is set up (see [Email](#email)). Until then each report waits in the outbox on **League office → Email**.
 
 ## Game video
 
@@ -333,6 +346,25 @@ Fans follow the board live at `/draft` (by round or by team), with the team on t
 3. On approval, players move to their new rosters (their list rights go with them), picks change owners and list rights move. If anything in the trade is no longer valid, nothing moves.
 
 Trades waiting for someone show on the dashboard and as a badge in the menu. Approved trades are published at `/transactions`, on each team website's Transactions page and on player profiles, with the season's other roster moves (see [The league website](#the-league-website)).
+
+### Waivers
+
+Some players released from a protected list don't go free right away. They go on waivers first, so other teams get a chance to claim them. Waivers are off until the league turns them on in **League office → Waivers → Change the waiver rule**:
+
+- **Where players are from**: one place a line, matched against each player's hometown. A place is a province or state (`ON`, `Quebec`), a country (`Canada`, `USA`) or a town (`Smiths Falls, ON`). Provinces can share a line: `ON, QC`. Leave it empty for players from anywhere.
+- **Ages**: the youngest and oldest age, or just one of them. The age counted is the one the player turns in the year the season starts (hockey's way: on December 31), or the player's age on the day they're released.
+- **Business days on waivers** (1 to 15) and **the hour claims close** on the last one (5:00 PM unless changed). Weekends and the league's holidays don't count. **Add holidays** fills in Canada's holidays for a year (New Year's Day, Family Day, Good Friday, Victoria Day, Canada Day, the Civic Holiday, Labour Day, Thanksgiving, Christmas and Boxing Day, moved to the Monday when they fall on a weekend). Remove any day the office works, and add the league's own days.
+- **Waiver order**: which claim the league approves first. Either the team lowest in the standings when claims are decided, or the first claim made.
+
+The page shows the rule in a sentence and how many players on protected lists it covers now, so the league can check a rule before it starts using it. A player with no hometown or birth date on file goes on waivers too, and so does a player whose hometown doesn't say its province or state (just *Ottawa*), so nobody slips through. On a protected list, only the league changes an external player's hometown or birth date.
+
+How it works:
+
+1. A team releases a player from its protected list (**Release** on the list page). If the player fits the rule, the player goes on waivers instead, and the button's message says until when. The player stays on the list, marked *On waivers*, but no longer counts against the team's limit. A player on waivers can't be traded, moved or changed.
+2. Every other team's managers hear about it, and each can put in a claim (with a note to the league) on **League office → Waivers** until claims close. A team can withdraw its claim, and claim again, until the league decides. Teams don't see each other's claims. The league can enter a claim for a team, and needs room on that team's list.
+3. When claims close, the league sees the claims in waiver order and approves one. The player's rights move to that team's list and the other claims close. The league can also turn a claim down at any time. With no claims, or none approved, the player is released from the list when claims close.
+
+The league office can close claims early, or cancel the waivers to put a player released by mistake back on the team's list. The league can also release a player at once, without waivers (**More → Release now, without waivers**). Each team hears how its claims and its released players end. Players on waivers, claimed and released are published at `/transactions` and on each team website's Transactions page (for lists shown on the website). They're also in the [daily report](#daily-report-to-team-managers). Changes to the rule apply to players released after the change: a player already on waivers keeps the deadline it was given.
 
 ## League rules
 
@@ -602,7 +634,7 @@ npm run dev
 npm test
 ```
 
-`npm run dev` restarts the server when its code changes, and reads page templates fresh on every request (`npm start` keeps them in memory). `npm test` runs the stats engine, clinched and eliminated, schedule generator, lists, trades, draft, routes, permissions, security, speed, fan account, video, video pass, alert, officials, recap, score image, records, milestone, award, change history and two-step sign-in tests. The two-step tests read the setup's QR code with a reader written from the QR code standard, so the code a phone scans is checked against the standard rather than the site's own drawing. The video tests talk to a stand-in for Cloudflare Stream on the same machine (`CLOUDFLARE_API_BASE` points the site at it), the pass tests to a stand-in for Stripe (`STRIPE_API_BASE`), and the alert tests to a stand-in push service (`PUSH_TEST_ENDPOINT`) that decrypts each alert the way a browser does, and a stand-in for Resend (`RESEND_API_URL`). The Claude tests talk to a stand-in for the Anthropic API (`ANTHROPIC_BASE_URL`).
+`npm run dev` restarts the server when its code changes, and reads page templates fresh on every request (`npm start` keeps them in memory). `npm test` runs the stats engine, clinched and eliminated, schedule generator, lists, trades, draft, waivers, daily report, routes, permissions, security, speed, fan account, video, video pass, alert, officials, recap, score image, records, milestone, award, change history and two-step sign-in tests. The two-step tests read the setup's QR code with a reader written from the QR code standard, so the code a phone scans is checked against the standard rather than the site's own drawing. The video tests talk to a stand-in for Cloudflare Stream on the same machine (`CLOUDFLARE_API_BASE` points the site at it), the pass tests to a stand-in for Stripe (`STRIPE_API_BASE`), and the alert tests to a stand-in push service (`PUSH_TEST_ENDPOINT`) that decrypts each alert the way a browser does, and a stand-in for Resend (`RESEND_API_URL`). The Claude tests talk to a stand-in for the Anthropic API (`ANTHROPIC_BASE_URL`).
 
 ```
 server.js              app setup, team-domain routing, error pages
@@ -616,6 +648,8 @@ src/lib/homedates.js   teams' home dates and the matchups setting
 src/lib/lists.js       player lists (protected, affiliate, custom)
 src/lib/trades.js      trade proposals, approvals and execution
 src/lib/draft.js       draft order, picks, clock and board
+src/lib/waivers.js     waivers: the rule (places, ages), business days and holidays, claims, the league's decisions
+src/lib/digest.js      the daily report to team managers: trades, waivers and suspensions
 src/lib/accounts.js    fan accounts: sign-up, emailed links, followed teams
 src/lib/mail.js        email through Resend, or the office's outbox
 src/lib/notify.js      alerts: who gets which, when they go out, staff alerts, the link that stops emails

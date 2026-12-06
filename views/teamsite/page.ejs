@@ -48,6 +48,15 @@
             <% for (const m of teamMovesList) { %><li><span><span class="muted"><%= fmt.fmtDate(m.date, 'day') %></span> <a href="<%= L %>/players/<%= m.player_id %>"><b><%= m.name %></b></a></span><span class="muted"><%= m.team && m.team.id !== T.id ? 'To the ' + m.team.city + ' ' + m.team.name : m.text %></span></li><% } %>
           </ul><% } else { %><div class="empty">No roster moves this season yet.</div><% } %>
         </section>
+        <% if (locals.teamWaivers && teamWaivers.length) { %>
+        <section class="card">
+          <div class="card-h"><h2>Waivers</h2><a class="more" href="<%= LG %>/transactions?team=<%= T.slug %>#waivers">League transactions →</a></div>
+          <ul class="mini-list">
+            <% for (const w of teamWaivers) { const mine = w.team_id === T.id; %><li><span><span class="muted"><%= fmt.fmtDate(w.endedDate || w.placedDate, 'day') %></span> <% if (w.pid) { %><a href="<%= L %>/players/<%= w.pid %>"><b><%= w.name %></b></a><% } else { %><b><%= w.name %></b><% } %></span>
+              <span class="muted"><%= w.open ? 'On waivers' : w.status === 'claimed' ? (mine ? `Claimed by the ${w.wonTeam.city} ${w.wonTeam.name}` : `Claimed from the ${w.team.city} ${w.team.name}`) : 'Cleared waivers: released' %></span></li><% } %>
+          </ul>
+        </section>
+        <% } %>
         <div class="section-title"><h2>Trades</h2></div>
         <% for (const t of teamTrades) { %><div class="card"><%- include('../partials/trade-card', { trade: t, showStatus: false }) %></div><% } %>
         <% if (!teamTrades.length) { %><div class="card"><div class="empty">No trades yet.</div></div><% } %>

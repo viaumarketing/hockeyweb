@@ -1,0 +1,135 @@
+<%- include('_head', { topActions: '<a class="btn" href="/admin/waivers">All waivers</a>' }) %>
+<%
+  const _stamp = ms => fmt.fmtStamp(ms, s.timezone);
+  const _closed = w.clears_at <= now;
+  const _theirs = u.team_id === w.team_id;
+  const _mine = w.myClaims.find(c => c.team_id === u.team_id) || null;
+  const _canClaim = !isAdmin && !_theirs && w.status === 'on' && !_closed && (!_mine || _mine.status === 'withdrawn');
+  const _cls = { on: 'scheduled', decide: 'postponed', claimed: 'scheduled', cleared: 'final', cancelled: 'postponed' };
+  const _when = c => `${_stamp(c.created_at)}${c.created_by_name ? ' by ' + c.created_by_name : ''}`;
+%>
+<div class="grid" style="grid-template-columns:minmax(0,1.6fr) minmax(280px,1fr);gap:18px;align-items:start">
+  <div class="stack">
+    <div class="card">
+      <div class="card-h"><h2><%= w.name %></h2><span class="status <%= _cls[w.status] %>"><%= w.statusText %></span></div>
+      <div class="card-b">
+        <dl class="bio-grid" style="margin:0">
+          <div><dt>Position</dt><dd><%= w.position ? fmt.posName(w.position) : '—' %></dd></div>
+          <div><dt>Born</dt><dd><%= w.birthdate ? fmt.fmtDate(w.birthdate, 'medium').replace(/^\w+, /, '') : 'Not on file' %></dd></div>
+          <div><dt>Hometown</dt><dd><%= w.hometown || 'Not on file' %></dd></div>
+          <div><dt>Released by</dt><dd><span class="team-cell" style="display:inline-flex"><img src="<%= teamLogo(w.team) %>" alt=""><%= w.team.city %> <%= w.team.name %></span></dd></div>
+          <div><dt>From</dt><dd><% if (w.list_id && w.list_name) { %><a href="/admin/lists/<%= w.list_id %>"><%= w.list_name %></a><% } else { %>—<% } %></dd></div>
+          <div><dt>Waivers apply</dt><dd><%= w.reason || '—' %></dd></div>
+          <div><dt>On waivers</dt><dd><%= _stamp(w.placed_at) %><%= w.placed_by_name ? ' by ' + w.placed_by_name : '' %></dd></div>
+          <div><dt>Claims close</dt><dd><%= w.closes %><%= w.open && _closed ? ' (closed)' : '' %></dd></div>
+          <% if (w.pid) { %><div><dt>Profile</dt><dd><a href="/players/<%= w.pid %>" target="_blank">Player page ↗</a></dd></div><% } %>
+        </dl>
+        <% if (!w.open) { %>
+        <div class="notice" style="margin:16px 0 0">
+          <% if (w.status === 'claimed') { %><b>Claimed by the <%= w.wonTeam ? w.wonTeam.city + ' ' + w.wonTeam.name : '?' %></b> on <%= _stamp(w.ended_at) %><%= w.ended_by_name ? ', approved by ' + w.ended_by_name : '' %>. The player's rights are on their <%= w.list_name || 'list' %>.
+          <% } else if (w.status === 'cleared') { %><b>Released</b> on <%= _stamp(w.ended_at) %>: <%= w.claims.length ? 'no claim was approved' : 'no team claimed the player' %>, so the player left the <%= w.list_name || 'list' %> and is free to sign anywhere.
+          <% } else { %><b>Waivers cancelled</b> on <%= _stamp(w.ended_at) %><%= w.ended_by_name ? ' by ' + w.ended_by_name : '' %>: the player is back on the <%= w.team.city %> <%= w.team.name %> <%= w.list_name || 'list' %>.<% } %>
+          <% if (w.note) { %><div class="small" style="margin-top:6px"><%= w.note %></div><% } %>
+        </div>
+        <% } %>
+      </div>
+    </div>
+
+    <% if (isAdmin) { %>
+    <div class="card" id="claims">
+      <div class="card-h"><h3><%= w.open ? 'Claims, in waiver order' : 'Claims' %></h3><span class="small muted"><%= w.open ? (_closed ? 'Claims are closed: approve one, or turn them down' : 'Claims close ' + w.closes + '. Approve one then.') : '' %></span></div>
+      <% if (w.open && w.ordered.length) { %>
+      <ul class="approvals">
+        <% for (const c of w.ordered) { %>
+        <li>
+          <img src="<%= teamLogo(c.team) %>" alt="">
+          <div style="flex:1">
+            <b><%= c.place %>. <%= c.team.city %> <%= c.team.name %></b>
+            <div class="small muted"><%= c.rank != null ? `${fmt.ordinal(c.rank)} in the standings · ` : '' %>Claimed <%= _when(c) %></div>
+            <% if (c.note) { %><div class="small" style="margin-top:4px">“<%= c.note %>”</div><% } %>
+            <form method="post" action="/admin/waiver-claims/<%= c.id %>/decide" class="stack" style="margin-top:8px;gap:8px" data-once>
+              <input class="input" name="note" placeholder="Note to the team (optional)" aria-label="Note to the team">
+              <div class="form-actions" style="margin:0">
+                <% if (_closed) { %><button class="btn btn-sm btn-ok" name="decision" value="approve" data-confirm="<%= c.place > 1 ? `The ${w.ordered[0].team.name} are ahead of the ${c.team.name} in waiver order. Approve this claim anyway?` : `Approve the ${c.team.name}' claim? ${w.name}'s rights move to their ${w.list_name || 'list'} now, and the other claims close.` %>">Approve claim</button><% } %>
+                <button class="btn btn-sm btn-danger" name="decision" value="reject" data-confirm="Turn down the <%= c.team.name %>' claim?">Turn down</button>
+              </div>
+            </form>
+          </div>
+        </li>
+        <% } %>
+      </ul>
+      <% } else if (w.open) { %>
+      <div class="card-b small muted">No claims yet.<%= _closed ? '' : ' Teams can claim until ' + w.closes + '.' %></div>
+      <% } %>
+      <% if (w.others.length) { %>
+      <div class="tbl-wrap"><table class="tbl admin-tbl">
+        <thead><tr><th>Team</th><th>Claimed</th><th>Result</th></tr></thead>
+        <tbody>
+        <% for (const c of w.others) { %>
+          <tr>
+            <td><span class="team-cell"><img src="<%= teamLogo(c.team) %>" alt=""><%= c.team.abbr %></span></td>
+            <td class="small"><%= _when(c) %><% if (c.note) { %><div class="muted">“<%= c.note %>”</div><% } %></td>
+            <td class="small"><b><%= c.statusText %></b><%= c.decided_at && c.status !== 'closed' ? ' · ' + _stamp(c.decided_at) : '' %><%= c.decided_by_name && ['approved', 'rejected'].includes(c.status) ? ' by ' + c.decided_by_name : '' %><% if (c.league_note) { %><div class="muted"><%= c.league_note %></div><% } %></td>
+          </tr>
+        <% } %>
+        </tbody>
+      </table></div>
+      <% } %>
+      <% if (w.status === 'on' && !_closed) { %>
+      <div class="card-b" style="border-top:1px solid var(--line-2)">
+        <form method="post" action="/admin/waivers/<%= w.id %>/claim" class="page-tools" style="gap:8px;flex-wrap:wrap" data-once>
+          <span class="small muted">Enter a claim for a team:</span>
+          <select class="select" name="team_id" required aria-label="Team"><option value="">Team…</option><% for (const t of teams) { if (!w.claims.some(c => c.team_id === t.id && ['pending', 'rejected'].includes(c.status))) { %><option value="<%= t.id %>"><%= t.city %> <%= t.name %></option><% } } %></select>
+          <input class="input" name="note" placeholder="Note (optional)" style="flex:1;min-width:160px" aria-label="Note">
+          <button class="btn btn-sm">Add claim</button>
+        </form>
+      </div>
+      <% } %>
+    </div>
+    <% } %>
+  </div>
+
+  <div class="stack">
+    <% if (!isAdmin && !_theirs) { %>
+    <div class="card"><div class="card-h"><h3>Your claim</h3></div><div class="card-b">
+      <% if (_canClaim) { %>
+        <p class="small" style="margin-top:0">Claims close <b><%= w.closes %></b>. The league then decides the claims in waiver order, and the claim it approves takes <%= w.name %>'s rights onto your <%= w.list_name || 'list' %>. Other teams don't see your claim.</p>
+        <form method="post" action="/admin/waivers/<%= w.id %>/claim" class="stack" style="gap:8px" data-once>
+          <textarea class="input" name="note" rows="2" placeholder="Note to the league (optional)" aria-label="Note to the league"></textarea>
+          <button class="btn btn-primary" data-confirm="Claim <%= w.name %>?">Claim <%= w.name %></button>
+        </form>
+      <% } else if (_mine && _mine.status === 'pending') { %>
+        <p style="margin-top:0"><b>Your claim is in.</b> <span class="small muted">Made <%= _when(_mine) %>.</span></p>
+        <p class="small"><%= w.status === 'on' ? `Claims close ${w.closes}; the league decides them then.` : 'Claims are closed: the league is deciding them.' %></p>
+        <form method="post" action="/admin/waiver-claims/<%= _mine.id %>/withdraw" data-once><button class="btn btn-sm btn-danger" data-confirm="Withdraw your claim for <%= w.name %>?">Withdraw the claim</button></form>
+      <% } else if (_mine && _mine.status !== 'withdrawn') { %>
+        <p style="margin-top:0"><b><%= _mine.status === 'approved' ? 'Approved: the player is on your list.' : _mine.status === 'rejected' ? 'The league turned down your claim.' : 'Your claim was not awarded.' %></b></p>
+        <% if (_mine.league_note) { %><p class="small"><%= _mine.league_note %></p><% } %>
+      <% } else { %>
+        <p class="small muted" style="margin:0"><%= w.open ? 'Claims are closed.' : 'This player is no longer on waivers.' %></p>
+      <% } %>
+    </div></div>
+    <% } else if (_theirs && !isAdmin) { %>
+    <div class="card"><div class="card-b small">
+      <p style="margin:0">Your team released <%= w.name %>. Other teams' claims go to the league, and you'll be told how it ends. Only the league can take a player off waivers.</p>
+    </div></div>
+    <% } %>
+
+    <% if (isAdmin && w.open) { %>
+    <div class="card"><div class="card-h"><h3>League office</h3></div><div class="card-b stack" style="gap:14px">
+      <% if (w.status === 'on' && !_closed) { %>
+      <form method="post" action="/admin/waivers/<%= w.id %>/end" data-once>
+        <p class="small" style="margin-top:0">Close the claims now, before <%= w.closes %>: with no claims, the player is released at once.</p>
+        <button class="btn btn-sm" data-confirm="Close the claims for <%= w.name %> now?">Close claims now</button>
+      </form>
+      <% } %>
+      <form method="post" action="/admin/waivers/<%= w.id %>/cancel" class="stack" style="gap:8px" data-once>
+        <p class="small" style="margin:0">Take the player off waivers, back onto the <%= w.team.city %> <%= w.team.name %> <%= w.list_name || 'list' %> (a release made by mistake). Any claims close.</p>
+        <input class="input" name="note" placeholder="Why (optional, the team sees it)" aria-label="Why">
+        <div><button class="btn btn-sm btn-danger" data-confirm="Take <%= w.name %> off waivers, back onto the <%= w.team.name %> list?">Cancel the waivers</button></div>
+      </form>
+    </div></div>
+    <% } %>
+  </div>
+</div>
+<%- include('_foot') %>

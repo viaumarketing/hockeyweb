@@ -648,6 +648,51 @@ CREATE TABLE IF NOT EXISTS roster_moves (
 CREATE INDEX IF NOT EXISTS roster_moves_season ON roster_moves(season_id, date);
 CREATE INDEX IF NOT EXISTS roster_moves_player ON roster_moves(player_id);
 
+-- Waivers (waivers.js): a player a team releases from a protected list who fits the league's waiver
+-- rule (where they're from, how old they are) stays on the list, on waivers, for a number of business
+-- days. Other teams claim the player in that time; the league approves one claim (the rights go to
+-- that team) or none (the player is released). Who the player is, is kept here too: the list entry is
+-- gone once the player is released.
+CREATE TABLE IF NOT EXISTS waivers (
+  id           INTEGER PRIMARY KEY,
+  entry_id     INTEGER REFERENCES list_entries(id) ON DELETE SET NULL,   -- the player's list entry, while there is one
+  list_id      INTEGER REFERENCES player_lists(id) ON DELETE SET NULL,
+  team_id      INTEGER NOT NULL REFERENCES teams(id) ON DELETE CASCADE,  -- the team that released the player
+  season_id    INTEGER REFERENCES seasons(id) ON DELETE SET NULL,
+  player_id    INTEGER REFERENCES players(id) ON DELETE SET NULL,
+  first_name   TEXT NOT NULL,
+  last_name    TEXT NOT NULL,
+  position     TEXT,
+  birthdate    TEXT,
+  hometown     TEXT,
+  reason       TEXT,                          -- why the rule applies: "From Ontario, age 17"
+  placed_at    INTEGER NOT NULL,              -- ms
+  placed_by    INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  clears_at    INTEGER NOT NULL,              -- ms: claims close (the end of the last business day)
+  status       TEXT NOT NULL DEFAULT 'on',    -- on | decide (claims close, the league decides) | claimed | cleared (released) | cancelled
+  claim_id     INTEGER,                       -- the claim the league approved
+  ended_at     INTEGER,
+  ended_by     INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  note         TEXT                           -- the league's note: why the waivers were cancelled or ended early
+);
+CREATE INDEX IF NOT EXISTS waivers_status ON waivers(status, clears_at);
+CREATE INDEX IF NOT EXISTS waivers_entry ON waivers(entry_id);
+CREATE INDEX IF NOT EXISTS waivers_placed ON waivers(placed_at);
+
+CREATE TABLE IF NOT EXISTS waiver_claims (
+  id           INTEGER PRIMARY KEY,
+  waiver_id    INTEGER NOT NULL REFERENCES waivers(id) ON DELETE CASCADE,
+  team_id      INTEGER NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+  status       TEXT NOT NULL DEFAULT 'pending',   -- pending | approved | rejected | withdrawn | closed (another claim won, or the waivers ended)
+  note         TEXT,                              -- the team's note to the league
+  created_at   INTEGER NOT NULL,
+  created_by   INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  decided_at   INTEGER,
+  decided_by   INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  league_note  TEXT,
+  UNIQUE (waiver_id, team_id)
+);
+
 -- ---------------------------------------------------------------------------
 -- Officials: referees and linesmen, the crew working each game, the signed game sheet,
 -- and the reports officials write about incidents
