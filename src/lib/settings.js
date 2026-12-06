@@ -58,6 +58,8 @@ const DEFAULTS = {
   digest_on: '1',
   digest_hour: '7',                         // the hour, league time, it goes out
   digest_admins: '0',                       // 1: league admins get it too
+  // when the demo league was removed from this site (seed.removeDemo); empty: it wasn't
+  demo_removed_at: '',
 };
 
 const NUMERIC = ['period_minutes', 'ot_minutes', 'playoff_ot_minutes'];
@@ -97,4 +99,8 @@ function allSeasons() {
   return all('SELECT * FROM seasons ORDER BY start_date DESC, id DESC');
 }
 
-module.exports = { DEFAULTS, getSettings, setSettings, currentSeason, allSeasons };
+// DEMO_SIMULATOR=1 on the server runs the demo: its live games, demo cameras and free passes. Not
+// once the demo league was removed from the site, even with the variable still set.
+const demoMode = () => !!process.env.DEMO_SIMULATOR && !getSettings().demo_removed_at;
+
+module.exports = { DEFAULTS, getSettings, setSettings, currentSeason, allSeasons, demoMode };

@@ -75,6 +75,17 @@ With an empty database, this creates a blank league with one admin account. If y
 
 To reset the database, stop the server and run `npm run seed` (demo) or `npm run seed:blank`. **Both erase all data.**
 
+### Started with the demo? Remove it
+
+A site that started with the demo league can drop it and keep its sign-in. On Railway, add the variable `REMOVE_DEMO_DATA=1` and delete `DEMO_SIMULATOR`; the site removes the demo when it starts and says what it removed in the deploy log. On your own computer, run `npm run remove-demo`, then restart the site. It acts once: delete `REMOVE_DEMO_DATA` afterwards (left on, it does nothing more).
+
+- **Saved first**: a copy of the whole database, in `backups/before-removing-demo-<date>-<time>.db` in the data folder. The daily backups don't replace it.
+- **Removed**: everything the demo made: teams, players, games and their stats, seasons, news, sponsors, lists, trades, drafts, waivers, suspensions, officials, cameras and replays, passes, awards, recaps, the change history, the alerts and emails sent, and the league's settings (the demo's name, colours, contact details and rules such as the waiver rule). The demo's scorekeeper and team manager accounts go too, as their passwords are in this README.
+- **Kept**: the league office's accounts, with their passwords and two-step sign-in, so you stay signed in. Accounts people made also stay: fans, and staff you added (a team manager's team is gone, so give them their new one in **Users & Access**). The penalty types stay too.
+- **After**: the league is like a new one: one season, one division and a name to change. Follow the steps above from **Settings & Branding**. The demo's live games, cameras and free passes stop for good, even if `DEMO_SIMULATOR` is still set.
+
+The league office account the demo made signs in as `admin@example.com`. To sign in with your own address instead, add an admin account with your email in **Users & Access**, sign in with it, then delete the `admin@example.com` account there. If a league office account still has the demo password (`admin123`), the deploy log says so: change it in **My account**.
+
 ---
 
 ## Live scoring
@@ -571,7 +582,7 @@ Any host that runs Node 22 works. With **Railway**:
 
 1. Create a service from this repository. The start command is `npm start`.
 2. Add a **volume** mounted at `/data` and set `DATA_DIR=/data`. The database and uploaded logos and photos are stored there.
-3. Set `DEMO_DATA=false`, `ADMIN_EMAIL` and `ADMIN_PASSWORD` before the first start.
+3. Set `DEMO_DATA=false`, `ADMIN_EMAIL` and `ADMIN_PASSWORD` before the first start. A site that started with the demo can remove it later: see [Started with the demo? Remove it](#started-with-the-demo-remove-it).
 4. Add your domains, including team custom domains, under the service's **Domains** settings.
 
 | Variable | Default | Purpose |
@@ -580,7 +591,8 @@ Any host that runs Node 22 works. With **Railway**:
 | `DATA_DIR` | `./data` | Where the SQLite database and uploads live |
 | `DEMO_DATA` | `true` | `false` creates a blank league on first start |
 | `ADMIN_EMAIL` / `ADMIN_PASSWORD` | demo logins | First admin account |
-| `DEMO_SIMULATOR` / `DEMO_SPEED` | off / `1` | Auto-play today's games (demo only) |
+| `DEMO_SIMULATOR` / `DEMO_SPEED` | off / `1` | Auto-play today's games (demo only; never once the demo is removed) |
+| `REMOVE_DEMO_DATA` | off | `1` removes the demo league when the site starts, once, keeping the league office's accounts and a copy from before (see [Started with the demo? Remove it](#started-with-the-demo-remove-it)) |
 | `TRUST_PROXY_HOPS` | `1` | Proxies in front of the app (Railway has one); used to find visitors' addresses for the sign-in limit |
 | `LIVE_MAX_CLIENTS` | `5000` | Most open pages that get live updates at once. Past this, visitors get pages without live updates and their browser tries again every 30 seconds. Signed-in league staff (scorekeepers, the draft room) always get them; fans count like other visitors |
 | `RESEND_API_KEY` | none | Sends email through Resend. Without it, emails wait in the office's outbox (see [Email](#email)) |

@@ -16,7 +16,7 @@
 
 const crypto = require('crypto');
 const { all, get, run, insert, quiet } = require('../db');
-const { getSettings, currentSeason } = require('./settings');
+const { getSettings, currentSeason, demoMode } = require('./settings');
 const { getSecret, setSecret } = require('./secrets');
 const fmt = require('./format');
 
@@ -47,7 +47,7 @@ function keyProblem() {
   return null;
 }
 const apiBase = () => String(process.env.STRIPE_API_BASE || 'https://api.stripe.com').replace(/\/+$/, '');
-const demo = () => !configured() && !!process.env.DEMO_SIMULATOR;
+const demo = () => !configured() && demoMode();
 // passes can be bought: Stripe is set up, or the demo league's demo checkout
 const onSale = () => (configured() && !keyProblem()) || demo();
 

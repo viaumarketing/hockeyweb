@@ -14,6 +14,7 @@
     "demo": "DEMO_SIMULATOR=1 node --disable-warning=ExperimentalWarning server.js",
     "seed": "node --disable-warning=ExperimentalWarning src/seed.js --demo",
     "seed:blank": "node --disable-warning=ExperimentalWarning src/seed.js --blank",
+    "remove-demo": "node --disable-warning=ExperimentalWarning src/seed.js --remove-demo",
     "test": "node --disable-warning=ExperimentalWarning --test test/*.test.js",
     "two-step-off": "node --disable-warning=ExperimentalWarning src/lib/twostep.js"
   },

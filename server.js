@@ -30,6 +30,13 @@ if (seed.isEmpty()) {
     for (const [e, p, role] of r.users) console.log(`  ${role}: ${e} / ${p}`);
   }
 }
+// Going live: REMOVE_DEMO_DATA=1 on the server removes the demo league, once (seed.removeDemo),
+// keeping the league office's accounts. A copy of the database from before is kept in the backups.
+if (/^(1|true|yes)$/i.test(String(process.env.REMOVE_DEMO_DATA || '').trim())) {
+  const r = seed.removeDemo();
+  for (const line of seed.removalLines(r)) console.log(line);
+  if (!r) console.log('REMOVE_DEMO_DATA can come off the server.');
+}
 
 const app = express();
 // one proxy (Railway's) sits in front: the address it saw is the visitor's, and earlier
@@ -186,7 +193,9 @@ app.use((err, req, res, next) => {
   res.status(code).render('public/error', { title: code === 403 ? 'Not allowed' : 'Something went wrong', code, message });
 });
 
-if (process.env.DEMO_SIMULATOR) {
+if (process.env.DEMO_SIMULATOR && !require('./src/lib/settings').demoMode()) {
+  console.log('[simulator] not started: the demo league was removed from this site. DEMO_SIMULATOR can come off the server.');
+} else if (process.env.DEMO_SIMULATOR) {
   video.ensureDemo();   // a demo league from before cameras existed gets its demo cameras
   seed.ensureOfficials();   // and from before officials, its referees, linesmen and signed game sheets
   try { seed.ensureRecaps(); } catch (e) { console.error('[demo] recaps:', e); }   // and its game recaps

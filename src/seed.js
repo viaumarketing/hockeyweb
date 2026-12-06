@@ -1,11 +1,11 @@
 'use strict';
 // Demo data seeder: builds a complete fictional league (two seasons, simulated games with
 // full play-by-play, a live game in progress, news, sponsors and user accounts).
-// Usage: node src/seed.js --demo | --blank
+// Usage: node src/seed.js --demo | --blank | --remove-demo (the demo league off a live site, see removeDemo)
 
 const { db, all, get, run, tx, insert } = require('./db');
 const { setSettings } = require('./lib/settings');
-const { hashPassword } = require('./lib/auth');
+const { hashPassword, verifyPassword } = require('./lib/auth');
 const { addDays, dayOfWeek, todayISO, slugify, periodLengthSec, zonedEpoch } = require('./lib/format');
 const { generate } = require('./lib/schedule');
 
@@ -88,12 +88,14 @@ const INFRACTIONS = [['Tripping', 2], ['Hooking', 2], ['Slashing', 2], ['Holding
 const OFFICIALS = ['M. Leduc', 'J. Brennan', 'S. Ouimet', 'K. Patterson', 'D. Lachance', 'R. Hughes', 'P. Gingras', 'T. Morrow', 'A. Fischer', 'C. Belisle', 'B. Sauvé', 'N. Kirkland'];
 
 // ---------------------------------------------------------------------------
+// every table but the server's keys (secrets) and the penalty rules, in an order that deletes rows
+// before the rows they point to
+const WIPE = ['changes', 'awards', 'award_types', 'recaps', 'incident_reports', 'game_signoffs', 'game_officials', 'officials', 'roster_moves', 'push_subs', 'alerts_sent', 'passes', 'videos', 'cameras', 'user_tokens', 'user_follows', 'email_log', 'home_dates', 'playoff_series', 'playoff_teams', 'playoffs', 'penalty_reviews', 'suspension_moves', 'suspensions', 'trade_items', 'trade_teams', 'trades', 'draft_picks', 'draft_prospects', 'draft_order', 'drafts', 'waiver_claims', 'waivers', 'list_entries', 'player_lists',
+  'goal_onice', 'console_requests', 'game_player_stats', 'sessions', 'users', 'sponsors', 'news', 'game_lineups', 'game_shots', 'game_events', 'games', 'staff', 'roster', 'players', 'teams', 'divisions', 'seasons', 'settings'];
+
 function wipe() {
   db.exec('PRAGMA foreign_keys = OFF');
-  for (const t of ['changes', 'awards', 'award_types', 'recaps', 'incident_reports', 'game_signoffs', 'game_officials', 'officials', 'roster_moves', 'push_subs', 'alerts_sent', 'passes', 'videos', 'cameras', 'user_tokens', 'user_follows', 'email_log', 'home_dates', 'playoff_series', 'playoff_teams', 'playoffs', 'penalty_reviews', 'suspension_moves', 'suspensions', 'trade_items', 'trade_teams', 'trades', 'draft_picks', 'draft_prospects', 'draft_order', 'drafts', 'waiver_claims', 'waivers', 'list_entries', 'player_lists',
-    'goal_onice', 'console_requests', 'game_player_stats', 'sessions', 'users', 'sponsors', 'news', 'game_lineups', 'game_shots', 'game_events', 'games', 'staff', 'roster', 'players', 'teams', 'divisions', 'seasons', 'settings']) {
-    db.exec(`DELETE FROM ${t}`);
-  }
+  for (const t of WIPE) db.exec(`DELETE FROM ${t}`);
   db.exec('PRAGMA foreign_keys = ON');
 }
 
@@ -106,14 +108,82 @@ function seedBlank({ adminEmail, adminPassword } = {}) {
   const password = adminPassword || process.env.ADMIN_PASSWORD || require('crypto').randomBytes(9).toString('base64url');
   tx(() => {
     wipe();
-    setSettings({ league_name: 'My Junior Hockey League', league_short: 'JHL' });
-    const today = todayISO('America/Toronto');
-    const y = Number(today.slice(0, 4)) - (Number(today.slice(5, 7)) < 8 ? 1 : 0);
-    insert('seasons', { name: `${y}-${String(y + 1).slice(2)}`, start_date: `${y}-09-01`, end_date: `${y + 1}-04-30`, is_current: 1 });
-    insert('divisions', { name: 'League', sort_order: 1 });
+    startLeague();
     createUser(email, 'League Admin', password, 'admin');
   });
   return { email, password };
+}
+
+// A new league: a name to change, this season and one division
+function startLeague() {
+  setSettings({ league_name: 'My Junior Hockey League', league_short: 'JHL' });
+  const today = todayISO('America/Toronto');
+  const y = Number(today.slice(0, 4)) - (Number(today.slice(5, 7)) < 8 ? 1 : 0);
+  insert('seasons', { name: `${y}-${String(y + 1).slice(2)}`, start_date: `${y}-09-01`, end_date: `${y + 1}-04-30`, is_current: 1 });
+  insert('divisions', { name: 'League', sort_order: 1 });
+}
+
+// The demo's scorekeeper and team manager: their passwords are in the README
+const DEMO_ACCOUNTS = ['scorekeeper@example.com', 'manager@example.com'];
+// what removing the demo keeps of WIPE: people's accounts, sign-ins, emailed links and phones
+const KEEP_ON_REMOVE = new Set(['users', 'sessions', 'user_tokens', 'push_subs']);
+
+// Going live: the demo league comes off a site that started with it, once. REMOVE_DEMO_DATA=1 on
+// the server does it at start (server.js), and `npm run remove-demo` here. A copy of the database
+// is saved first, in DATA_DIR/backups. Then everything the demo made goes: teams, players, games
+// and their stats, seasons, news, sponsors, lists, trades, drafts, waivers, suspensions, officials,
+// cameras and videos, passes, awards, recaps, the change history, the alerts and emails sent, and
+// the league's settings (the demo's name, colours and contact details). The league starts again
+// with one season and one division, as a new league does, and the demo's live games, cameras and
+// free passes stop for good (settings.demoMode). The league office's accounts stay, with their
+// passwords and two-step sign-in, and so do accounts people made (fans; staff the office added,
+// whose team, if they had one, is gone). The demo's scorekeeper and team manager go, and the
+// penalty rules stay. Returns null when the demo was removed before.
+function removeDemo() {
+  const { getSettings } = require('./lib/settings');
+  if (getSettings().demo_removed_at) return null;
+  const backup = require('./lib/backup');
+  const stamp = new Date().toISOString().slice(0, 16).replace(/[-:]/g, '').replace('T', '-');
+  const file = backup.snapshot(require('path').join(backup.DIR, `before-removing-demo-${stamp}.db`));
+  const count = t => get(`SELECT COUNT(*) AS n FROM ${t}`).n;
+  const removed = { teams: count('teams'), players: count('players'), games: count('games'), news: count('news'), accounts: 0 };
+  let created = null;
+  tx(() => {
+    for (const t of WIPE) if (!KEEP_ON_REMOVE.has(t)) run(`DELETE FROM ${t}`);
+    removed.accounts = Number(run(`DELETE FROM users WHERE role != 'admin' AND email IN (${DEMO_ACCOUNTS.map(() => '?').join(', ')})`, ...DEMO_ACCOUNTS).changes);
+    startLeague();
+    // the demo always has a league office account; should one be missing, the site gets one
+    if (!get("SELECT 1 AS x FROM users WHERE role = 'admin' LIMIT 1")) {
+      const email = process.env.ADMIN_EMAIL || 'admin@example.com';
+      const password = process.env.ADMIN_PASSWORD || require('crypto').randomBytes(9).toString('base64url');
+      const u = get('SELECT id FROM users WHERE email = ?', email);
+      if (u) run("UPDATE users SET role = 'admin', team_id = NULL, password_hash = ? WHERE id = ?", hashPassword(password), u.id);
+      else createUser(email, 'League Admin', password, 'admin');
+      created = { email, password };
+    }
+    setSettings({ demo_removed_at: new Date().toISOString() });
+  });
+  const admins = all("SELECT password_hash FROM users WHERE role = 'admin'");
+  return {
+    backup: file, removed, created,
+    kept: { admins: admins.length, others: get("SELECT COUNT(*) AS n FROM users WHERE role != 'admin'").n },
+    // the README's demo password, still on a league office account
+    demoPassword: admins.some(a => verifyPassword('admin123', a.password_hash)),
+  };
+}
+
+// What removeDemo did, for the server's log: counts, and no one's address or password but a new
+// league office account's
+function removalLines(r) {
+  if (!r) return ['The demo league was removed before: nothing to do.'];
+  const { removed: x, kept: k } = r;
+  const s = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
+  return [
+    `Removed the demo league: ${s(x.teams, 'team')}, ${s(x.players, 'player')}, ${s(x.games, 'game')}, ${s(x.news, 'news story', 'news stories')} and ${s(x.accounts, 'demo account')}, with everything else it had.`,
+    `Kept ${s(k.admins, 'league office account')}${k.others ? ` and ${s(k.others, 'other account')}` : ''}. A copy of the database from before is in ${require('path').relative(require('./db').DATA_DIR, r.backup)}.`,
+    ...(r.created ? [`Admin login: ${r.created.email} / ${r.created.password}`] : []),
+    ...(r.demoPassword ? ['A league office account still has the demo password (admin123): change it in My Account.'] : []),
+  ];
 }
 
 // ---------------------------------------------------------------------------
@@ -1121,12 +1191,16 @@ function seedHomeDates() {
   require('./lib/homedates').saveMatchups({ mode: 'all', all: 4, div: 4, other: 2 });
 }
 
-module.exports = { seedDemo, seedBlank, isEmpty, ensureOfficials, ensureRecaps, ensureAwards, ensureHistory };
+module.exports = { seedDemo, seedBlank, removeDemo, removalLines, isEmpty, ensureOfficials, ensureRecaps, ensureAwards, ensureHistory };
 
 if (require.main === module) {
   const blank = process.argv.includes('--blank');
   const t0 = Date.now();
-  if (blank) {
+  if (process.argv.includes('--remove-demo')) {
+    const r = removeDemo();
+    for (const line of removalLines(r)) console.log(line);
+    if (r) console.log('Restart the site to see it.');
+  } else if (blank) {
     const r = seedBlank();
     console.log(`Blank league created. Admin login: ${r.email} / ${r.password}`);
   } else {
