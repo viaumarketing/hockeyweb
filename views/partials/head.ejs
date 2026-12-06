@@ -27,6 +27,9 @@
 </head>
 <body class="site">
 <a class="skip" href="#main">Skip to content</a>
+<% if (navTeams.length) { %><nav class="teambar" aria-label="Teams"><div class="container">
+  <% for (const t of navTeams) { %><a href="/teams/<%= t.slug %>" title="<%= t.city %> <%= t.name %>"><img src="<%= teamLogo(t) %>" alt="<%= t.city %> <%= t.name %>"></a><% } %>
+</div></nav><% } %>
 <%- include('ticker') %>
 <header class="masthead">
   <div class="container mast-inner">
@@ -70,8 +73,5 @@
     </nav>
   </div>
 </header>
-<div class="teambar"><div class="container">
-  <% for (const t of navTeams) { %><a href="/teams/<%= t.slug %>" title="<%= t.city %> <%= t.name %>"><img src="<%= teamLogo(t) %>" alt="<%= t.city %> <%= t.name %>"></a><% } %>
-</div></div>
 <% } %>
 <% if (msg || err) { %><div class="flash-bar"><div class="container"><div class="alert <%= err ? 'alert-err' : 'alert-ok' %>" role="status"><%= err || msg %></div></div></div><% } %>

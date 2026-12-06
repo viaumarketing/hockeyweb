@@ -257,3 +257,17 @@ test('the placeholder logo for a team still to be decided exists', async () => {
   assert.equal(r.status, 200);
   assert.match(r.headers.get('content-type'), /svg/);
 });
+
+test('league pages start with the row of team logos, above the scoreboard and the league header', async () => {
+  for (const path of ['/', '/standings', '/teams']) {
+    const html = await page(path);
+    const bar = html.indexOf('<nav class="teambar"'), tk = html.indexOf('<div class="ticker"'), mast = html.indexOf('<header class="masthead"');
+    assert.ok(bar > 0 && mast > 0, `${path} has the team logos and the league header`);
+    assert.ok(bar < mast && (tk < 0 || bar < tk), `${path}: the team logos come first`);
+    assert.ok(html.indexOf('class="skip"') < bar, `${path}: "Skip to content" is still the first link`);
+    assert.match(html.slice(bar, mast), /href="\/teams\/[a-z0-9-]+"/);
+  }
+  // a team's own website has its own header, not the league's row of logos
+  const t = db.get('SELECT slug FROM teams LIMIT 1');
+  assert.ok(!(await page(`/sites/${t.slug}/`)).includes('class="teambar"'));
+});
