@@ -15,6 +15,8 @@ const games = require('../lib/games');
 const schedule = require('../lib/schedule');
 const csv = require('../lib/csv');
 const live = require('../lib/live');
+const history = require('../lib/history');
+const twostep = require('../lib/twostep');
 
 const router = express.Router();
 
@@ -47,7 +49,8 @@ function sniffImage(file) {
 // Image uploads: files that aren't what they claim, or that the request didn't keep (refused,
 // failed or replaced), are deleted; a file over the size limit is a message, not an error page.
 const upload = {
-  any: () => (req, res, next) => multerImages.any()(req, res, err => {
+  // bound: what the save does after the upload is still the user's in the change history
+  any: () => (req, res, next) => multerImages.any()(req, res, history.bind(err => {
     const files = req.files || [];
     res.on('finish', () => { for (const f of files) if (!f.used) fs.unlink(f.path, () => {}); });
     if (err) {
@@ -60,7 +63,7 @@ const upload = {
       return false;
     });
     next();
-  }),
+  })),
 };
 // the page a form was sent from (this site only), to go back to it
 function backTo(req) {
@@ -70,7 +73,7 @@ function backTo(req) {
   } catch { /* fall back */ }
   return req.originalUrl;
 }
-const csvUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 2 * 1024 * 1024 } });
+const { csvUpload } = require('./admin-util');
 
 router.use(requireLogin);
 router.use((req, res, next) => {
@@ -80,8 +83,13 @@ router.use((req, res, next) => {
     if (req.path.startsWith('/api/') || (req.headers.accept || '').includes('application/json')) return res.status(403).json({ error: 'League staff only' });
     return back(res, '/account', 'The league office is for league staff. This is your account page.', true);
   }
+  // two-step sign-in the league requires: until it's set up, My Account is the only page that opens
+  if (twostep.required(req.user) && !req.user.totp_on && !/^\/account(\/|$)/.test(req.path)) {
+    if (req.path.startsWith('/api/') || (req.headers.accept || '').includes('application/json')) return res.status(403).json({ error: 'The league requires two-step sign-in for your account. Set it up under My Account to use the league office.' });
+    return back(res, '/admin/account#two-step', 'The league requires two-step sign-in for your account. Set it up here to use the league office.', true);
+  }
   // a team manager's account that isn't linked to a team yet can't change anything
-  if (req.user.role === 'team' && !req.user.team_id && req.path !== '/account') {
+  if (req.user.role === 'team' && !req.user.team_id && !/^\/account(\/|$)/.test(req.path)) {
     const e = new Error('Your account is not linked to a team yet. Ask the league office to link it.');
     e.status = 403;
     throw e;
@@ -152,6 +160,8 @@ router.use(require('./admin-video'));
 router.use(require('./admin-passes'));
 router.use(require('./admin-officials'));
 router.use(require('./admin-awards'));
+router.use(require('./admin-history'));
+router.use(require('./admin-twostep'));
 
 // ---------------------------------------------------------------------------
 // Dashboard
@@ -198,7 +208,7 @@ router.post('/settings', adminOnly, upload.any(), (req, res) => {
   const s = getSettings();
   const b = req.body;
   const out = {};
-  for (const k of Object.keys(DEFAULTS)) if (k in b && k !== 'logo_url') out[k] = str(b[k]);
+  for (const k of Object.keys(DEFAULTS)) if (k in b && k !== 'logo_url' && k !== 'totp_required') out[k] = str(b[k]);
   out.primary_color = color(b.primary_color, s.primary_color);
   out.accent_color = color(b.accent_color, s.accent_color);
   out.logo_url = imageField(req, 'logo_url', s.logo_url) || '';
@@ -632,7 +642,7 @@ router.get('/players/:id', (req, res) => {
   const p = get('SELECT * FROM players WHERE id = ?', Number(req.params.id));
   if (!p) throw notFound();
   if (!canEditPlayer(req.user, p.id)) throw forbid();
-  res.render('admin/player-form', { title: `${p.first_name} ${p.last_name}`, p, history: st.playerSeasons(p.id) });
+  res.render('admin/player-form', { title: `${p.first_name} ${p.last_name}`, p, history: st.playerSeasons(p.id), changeLog: req.user.role === 'admin' ? history.list({ player: p.id }, 5) : null });
 });
 router.post('/players/:id', upload.any(), (req, res) => {
   const p = get('SELECT * FROM players WHERE id = ?', Number(req.params.id));
@@ -876,7 +886,7 @@ router.get('/games/:id', (req, res) => {
     title: `Game #${g.game_number || g.id}`, g, detail, teamsFixed, lock: resultLock(req.user, g), suspended: susp.forGame(g.id), penaltySusp: susp.byEvent(g.id), gameNote: susp.gameNote, cams, homeCam,
     crew, places: off.places(crew), officials, conflicts: crew.length ? off.conflicts(g.id) : [], sheet: off.sheet(g),
     reports: req.user.role === 'admin' ? off.reports({ gameId: g.id }) : [],
-    recap: req.user.role === 'admin' ? require('../lib/recap').info(g.id) : null, cfg: require('../lib/recap').config(), shareUrls: { wide: require('../lib/share').url(g.id, 'wide'), square: require('../lib/share').url(g.id, 'square') },
+    recap: req.user.role === 'admin' ? require('../lib/recap').info(g.id) : null, changeLog: req.user.role === 'admin' ? history.list({ game: g.id }, 5) : null, cfg: require('../lib/recap').config(), shareUrls: { wide: require('../lib/share').url(g.id, 'wide'), square: require('../lib/share').url(g.id, 'square') },
   });
 });
 // The game's recap (recap.js): written (again) from the game sheet, or published
@@ -1188,6 +1198,7 @@ router.get('/users', adminOnly, (req, res) => {
   res.render('admin/users', {
     title: 'Users', users: all("SELECT u.*, t.city, t.name AS team_name FROM users u LEFT JOIN teams t ON t.id = u.team_id WHERE u.role != 'fan' ORDER BY u.role, u.email"),
     fans: get("SELECT COUNT(*) AS n FROM users WHERE role = 'fan'").n,
+    rules: twostep.RULES, rule: twostep.RULES[getSettings().totp_required] ? getSettings().totp_required : '', meOn: !!req.user.totp_on, needs: twostep.required,
   });
 });
 router.post('/users', adminOnly, async (req, res) => {
@@ -1222,7 +1233,7 @@ router.post('/users', adminOnly, async (req, res) => {
   back(res, '/admin/users', 'User created');
 });
 
-router.get('/account', (req, res) => res.render('admin/account', { title: 'My Account', al: require('../lib/notify').forAccount(req.user.id) }));
+router.get('/account', (req, res) => res.render('admin/account', { title: 'My Account', al: require('../lib/notify').forAccount(req.user.id), two: twostep.status(req.user.id), twoRule: twostep.RULES[getSettings().totp_required] ? getSettings().totp_required : '' }));
 router.post('/account', async (req, res) => {
   const u = get('SELECT * FROM users WHERE id = ?', req.user.id);
   if (!(await checkPassword(str(req.body.current), u.password_hash))) return back(res, '/admin/account', 'Current password is incorrect', true);

@@ -1,6 +1,7 @@
 'use strict';
 // Small helpers shared by the admin route files.
 const multer = require('multer');
+const history = require('../lib/history');
 
 function forbid(msg) { const e = new Error(msg || 'You do not have permission to do that.'); e.status = 403; return e; }
 function notFound() { const e = new Error('Not found'); e.status = 404; return e; }
@@ -12,7 +13,9 @@ function back(res, url, msg, isErr) {
 }
 const str = v => (v == null ? '' : String(v).trim());
 const nul = v => (str(v) === '' ? null : str(v));
-const csvUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 2 * 1024 * 1024 } });
+const csvFiles = multer({ storage: multer.memoryStorage(), limits: { fileSize: 2 * 1024 * 1024 } });
+// next() bound: what an import saves is still the user's in the change history
+const csvUpload = { single: field => (req, res, next) => csvFiles.single(field)(req, res, history.bind(next)) };
 
 // Run an action; on a user error (4xx) go back with the message instead of an error page.
 function attempt(res, url, fn) {

@@ -115,6 +115,7 @@ router.get('/suspensions/:id', notScorekeeper, (req, res) => {
     teams: st.teamsMap().rows.filter(t => t.active),
     ...(req.user.role === 'admin' ? formOptions(s.team_id) : {}),
     created: s.created_by ? get('SELECT name, email FROM users WHERE id = ?', s.created_by) : null,
+    changeLog: req.user.role === 'admin' ? require('../lib/history').list({ suspension: s.id }, 5) : null,
   });
 });
 

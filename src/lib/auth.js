@@ -83,7 +83,7 @@ function loadUser(req, res, next) {
   req.user = null;
   if (token) {
     // sessions started before tokens were hashed are still found by the token itself
-    const row = get(`SELECT u.id, u.email, u.name, u.role, u.team_id, u.email_verified FROM sessions s JOIN users u ON u.id = s.user_id
+    const row = get(`SELECT u.id, u.email, u.name, u.role, u.team_id, u.email_verified, u.totp_on FROM sessions s JOIN users u ON u.id = s.user_id
       WHERE s.token IN (?, ?) AND s.expires_at > ?`, tokenHash(token), token, Date.now());
     if (row) req.user = { ...row };
   }

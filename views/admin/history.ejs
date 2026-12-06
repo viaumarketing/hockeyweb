@@ -1,0 +1,21 @@
+<%- include('_head') %>
+<p class="muted" style="margin-top:-6px;max-width:860px">Every change the league office, team managers and scorekeepers make is kept here: who changed a score, a roster, a suspension or a setting, when, and what it was before. The site records it itself as each change is saved, so nothing is left out, and nobody can change or remove the history. Live clock ticks, and the shots and lineups entered before a game is final, aren't listed; changes to them after the game are.</p>
+<form method="get" class="page-tools hist-filters">
+  <label class="small muted">What <select class="select" name="area"><option value="">Everything</option><% for (const [k, a] of Object.entries(areas)) { %><option value="<%= k %>" <%= f.area === k ? 'selected' : '' %>><%= a.name %></option><% } %></select></label>
+  <label class="small muted">Who <select class="select" name="user"><option value="">Everyone</option><% for (const p of people) { %><option value="<%= p.id %>" <%= f.user === p.id ? 'selected' : '' %>><%= p.name %></option><% } %></select></label>
+  <label class="small muted">From <input class="input" type="date" name="from" value="<%= f.from %>"></label>
+  <label class="small muted">To <input class="input" type="date" name="to" value="<%= f.to %>"></label>
+  <% for (const k of ['game', 'player', 'team', 'suspension']) { if (f[k]) { %><input type="hidden" name="<%= k %>" value="<%= f[k] %>"><% } } %>
+  <button class="btn btn-sm">Show</button>
+  <% if (f.area || f.user || f.from || f.to) { %><a class="small" href="/admin/history<%= about ? '?' + ['game', 'player', 'team', 'suspension'].filter(k => f[k]).map(k => k + '=' + f[k]).join('&') : '' %>">Clear</a><% } %>
+</form>
+<% if (about) { %>
+<p class="hist-about">The history of <% if (about.link) { %><a href="<%= about.link %>"><b><%= about.text %></b></a><% } else { %><b><%= about.text %></b><% } %> · <a href="<%= allUrl %>">Show everything</a></p>
+<% } %>
+<% if (!page.saves.length) { %>
+<div class="card"><div class="empty"><%= f.area || f.user || f.from || f.to || about ? 'No changes match.' : 'No changes yet. What the league office, team managers and scorekeepers change from now on shows here.' %></div></div>
+<% } else { %>
+<div class="card hist-list"><%- include('_history', { saves: page.saves }) %></div>
+<% if (nextUrl) { %><p style="text-align:center;margin:16px 0"><a class="btn" href="<%= nextUrl %>">Older changes →</a></p><% } %>
+<% } %>
+<%- include('_foot') %>

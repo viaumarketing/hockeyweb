@@ -1,0 +1,7 @@
+<%# The last changes to one game, player or suspension (history.js list(..., 5)), on its office page. %>
+<div class="card" id="history"><div class="card-h"><h3>Change history</h3><a class="more" href="<%= all %>">See all →</a></div>
+  <% if (!log.saves.length) { %><div class="empty small"><%= none %></div><% } else { %>
+  <div class="hist-card"><%- include('_history', { saves: log.saves, compact: true }) %></div>
+  <% if (log.next) { %><p class="small" style="margin:0;padding:0 16px 12px"><a href="<%= all %>">Older changes →</a></p><% } %>
+  <% } %>
+</div>

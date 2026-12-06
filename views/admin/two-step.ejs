@@ -1,0 +1,33 @@
+<%- include('_head') %>
+<div class="card two-setup"><div class="card-b">
+  <% if (error) { %><div class="alert alert-err" role="alert"><%= error %></div><% } %>
+  <% if (st.on) { %><p class="notice small" style="margin-top:0">Your current phone keeps working until this one is set up.</p><% } %>
+  <ol class="two-steps">
+    <li>
+      <h3>Get a code app on your phone</h3>
+      <p class="muted">Any app that shows sign-in codes works: Google Authenticator, Microsoft Authenticator, 1Password, Authy and others. Most phones' password managers do it too.</p>
+    </li>
+    <li>
+      <h3>Add the league office to the app</h3>
+      <p class="muted">In the app, add an account and scan this code with the phone's camera.</p>
+      <div class="two-qr">
+        <% if (setup.qr) { %><div class="two-qr-img"><%- setup.qr %></div><% } %>
+        <div class="two-key">
+          <p class="small muted" style="margin:0 0 6px"><%= setup.qr ? "Can't scan it? Choose to type a key instead, and type:" : 'Choose to type a key, and type:' %></p>
+          <div class="two-key-box"><code data-copy-src><%= setup.key %></code> <button type="button" class="btn btn-sm" data-copy>Copy</button></div>
+          <p class="small muted" style="margin:8px 0 0">Account: <b><%= setup.account %></b> · Issuer: <b><%= setup.issuer %></b> · Time-based</p>
+        </div>
+      </div>
+    </li>
+    <li>
+      <h3>Type the code the app shows</h3>
+      <form method="post" action="/admin/account/two-step" class="two-confirm" data-once>
+        <label class="field"><span>6-digit code</span><input class="code-input" type="text" name="code" required maxlength="10" inputmode="numeric" autocomplete="one-time-code" autocapitalize="off" spellcheck="false" placeholder="123456" autofocus></label>
+        <button class="btn btn-primary">Turn on two-step sign-in</button>
+      </form>
+      <p class="small muted">The code changes every 30 seconds. If it isn't accepted, check that the phone sets its clock automatically.</p>
+    </li>
+  </ol>
+  <p class="small" style="margin-bottom:0"><a href="/admin/account#two-step">← Back to My Account</a></p>
+</div></div>
+<%- include('_foot') %>

@@ -1,0 +1,14 @@
+<%- include('_head') %>
+<div class="card two-setup"><div class="card-b">
+  <% if (fresh) { %><div class="alert alert-ok" role="status">✓ Two-step sign-in is on. Other devices signed in to your account were signed out.</div><% } %>
+  <h2 style="margin-top:0">Save your backup codes</h2>
+  <p>If your phone is lost or reset, each of these codes signs you in once, in place of a code from the app. Print them, or keep them in a password manager. <b>They are shown only now.</b><% if (!fresh) { %> The codes you had before no longer work.<% } %></p>
+  <div class="two-codes-box">
+    <ol class="two-codes" data-copy-src><% for (const c of codes) { %><li><code><%= c %></code></li>
+<% } %></ol>
+    <button type="button" class="btn no-print" data-copy>Copy</button> <button type="button" class="btn no-print" data-print>🖨 Print</button>
+  </div>
+  <p class="small muted">Used all but a couple, or think someone saw them? Make new ones under My Account.</p>
+  <p style="margin-bottom:0" class="no-print"><a class="btn btn-primary" href="/admin/account#two-step">I've saved them</a></p>
+</div></div>
+<%- include('_foot') %>

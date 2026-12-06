@@ -239,8 +239,12 @@ function setLineup(gameId, teamId, playerIds) {
   if (teamId !== g.home_team_id && teamId !== g.away_team_id) throw badReq('Team is not in this game');
   const ids = [...new Set(playerIds.map(Number).filter(n => Number.isInteger(n) && n > 0))];
   for (const pid of ids) if (!playerOnTeam(g, teamId, pid)) throw badReq('A player in the lineup is not on that team');
+  // only who was taken out or added changes, so the change history shows just that
   tx(() => {
-    run('DELETE FROM game_lineups WHERE game_id = ? AND team_id = ?', g.id, teamId);
+    const keep = new Set(ids);
+    for (const r of all('SELECT player_id FROM game_lineups WHERE game_id = ? AND team_id = ?', g.id, teamId)) {
+      if (!keep.has(r.player_id)) run('DELETE FROM game_lineups WHERE game_id = ? AND team_id = ? AND player_id = ?', g.id, teamId, r.player_id);
+    }
     for (const pid of ids) {
       run('INSERT OR IGNORE INTO game_lineups (game_id, team_id, player_id) VALUES (?, ?, ?)', g.id, teamId, pid);
     }

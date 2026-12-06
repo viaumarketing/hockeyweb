@@ -12,6 +12,8 @@ const { safeNext } = require('./auth');
 const passes = require('../lib/passes');
 const video = require('../lib/video');
 const notify = require('../lib/notify');
+const history = require('../lib/history');
+const twostep = require('../lib/twostep');
 
 const router = express.Router();
 
@@ -86,10 +88,14 @@ router.post('/reset', async (req, res) => {
   const bad = acct.passwordProblem(req.body.password, u.email);
   if (bad) return res.status(400).render('public/reset', { title: 'Choose a new password', token, email: u.email, error: bad });
   if (!acct.useToken(token, 'reset')) return expired(res, 'reset');
-  await acct.setPassword(u.id, req.body.password);
+  // an office account's new password is in its change history, as theirs
+  await history.as(u, () => acct.setPassword(u.id, req.body.password), { via: 'POST /reset' });
   // the link came to their inbox, so the address is theirs; everywhere else signed in is signed out
   acct.markVerified(u.id);
   auth.endSessions(u.id);
+  // with two-step sign-in, the emailed link is one step: they sign in with the new password and a code
+  const full = get('SELECT * FROM users WHERE id = ?', u.id);
+  if (twostep.isOn(full)) return back(res, `/login?next=${encodeURIComponent(auth.homeFor(u))}`, 'Your new password is set. Sign in with it and a code from your app.');
   auth.clearFailedLogins({ body: { email: u.email } });
   auth.createSession(res, req, u.id);
   back(res, auth.homeFor(u), 'Your new password is set, and you are signed in.');

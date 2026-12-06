@@ -64,6 +64,7 @@
         <%- include('_suspension-fields', { team: s.team, submit: 'Save changes' }) %>
       </form>
     </div></div>
+    <% if (changeLog) { %><%- include('_history-card', { log: changeLog, all: '/admin/history?suspension=' + s.id, none: 'No changes to this suspension in the history yet.' }) %><% } %>
   </div>
   <% } %>
 </div>

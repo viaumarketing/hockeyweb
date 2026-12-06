@@ -5,7 +5,7 @@
   <div class="notice small"><b>Scorekeeper</b> — runs the live console and enters results for any game. Nothing else.</div>
 </div>
 <div class="card" style="margin-bottom:18px"><div class="tbl-wrap"><table class="tbl admin-tbl">
-  <thead><tr><th>Email</th><th>Name</th><th>Role</th><th>Team</th><th>New password</th><th></th></tr></thead>
+  <thead><tr><th>Email</th><th>Name</th><th>Role</th><th>Team</th><th>Two-step</th><th>New password</th><th></th></tr></thead>
   <tbody>
   <% for (const x of users) { const fid = 'u' + x.id; %>
     <tr>
@@ -13,6 +13,7 @@
       <td><input class="input" form="<%= fid %>" name="name" value="<%= x.name || '' %>"></td>
       <td><select class="select" form="<%= fid %>" name="role"><% for (const [v, l] of [['admin', 'League admin'], ['team', 'Team manager'], ['scorekeeper', 'Scorekeeper']]) { %><option value="<%= v %>" <%= x.role === v ? 'selected' : '' %>><%= l %></option><% } %></select></td>
       <td><select class="select" form="<%= fid %>" name="team_id"><option value="">—</option><% for (const t of teamChoices(x.team_id)) { %><option value="<%= t.id %>" <%= x.team_id === t.id ? 'selected' : '' %>><%= t.abbr %></option><% } %></select></td>
+      <td class="nowrap"><% if (x.totp_on) { %><span class="badge badge-on" title="On since <%= fmt.fmtStamp(x.totp_at, s.timezone) %>">On</span><% if (x.id !== u.id) { %> <form class="inline-form" method="post" action="/admin/users/<%= x.id %>/two-step-off"><button class="btn btn-sm two-off" data-confirm="Turn off two-step sign-in for <%= x.name || x.email %>? Use this when their phone and backup codes are lost: they'll be signed out everywhere, sign in with their password, and set it up again.">Turn off</button></form><% } %><% } else if (needs(x)) { %><span class="badge badge-ppd" title="The league requires it: the office opens for them once they set it up">Not set up</span><% } else { %><span class="muted small">Off</span><% } %></td>
       <td><input class="input" form="<%= fid %>" type="password" name="password" placeholder="unchanged" autocomplete="new-password" style="width:140px"></td>
       <td class="nowrap" style="text-align:right"><form id="<%= fid %>" class="inline-form" method="post" action="/admin/users"><input type="hidden" name="id" value="<%= x.id %>"><button class="btn btn-sm">Save</button><% if (x.id !== u.id) { %> <button class="btn btn-sm btn-danger" name="action" value="delete" data-confirm="Delete <%= x.email %>?">✕</button><% } %></form></td>
     </tr>
@@ -20,6 +21,15 @@
   </tbody>
 </table></div></div>
 <% if (fans) { %><p class="small muted" style="margin:-6px 0 18px"><% if (fans === 1) { %>1 fan account isn't<% } else { %><%= fans %> fan accounts aren't<% } %> listed here: see <a href="/admin/fans">Fan Accounts</a>.</p><% } %>
+<div class="card" id="two-step" style="margin-bottom:18px"><div class="card-h"><h2>Two-step sign-in</h2></div><div class="card-b">
+  <p style="margin-top:0">After the password, a 6-digit code from an app on the person's phone, so a password that's guessed or reused from another site isn't enough to change scores, rosters or suspensions. Each person sets it up under My Account.</p>
+  <form method="post" action="/admin/users/two-step-rule" class="two-rule">
+    <label class="field"><span>Who must use it</span><select class="select" name="totp_required"><% for (const [v, l] of Object.entries(rules)) { %><option value="<%= v %>" <%= rule === v ? 'selected' : '' %>><%= l %></option><% } %></select></label>
+    <button class="btn btn-primary">Save</button>
+  </form>
+  <% if (!meOn) { %><p class="small muted">To require it, first set it up for your own account under <a href="/admin/account#two-step">My Account</a>.</p><% } %>
+  <p class="small muted" style="margin-bottom:0">Someone lost their phone and their backup codes? Choose <b>Turn off</b> next to their account: they sign in with their password, then set it up again.</p>
+</div></div>
 <div class="card"><div class="card-h"><h2>Invite a user</h2></div><div class="card-b">
   <form method="post" action="/admin/users" class="form-grid">
     <label class="field"><span>Email</span><input type="email" name="email" required autocomplete="off"></label>

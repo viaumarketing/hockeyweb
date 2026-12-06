@@ -144,6 +144,20 @@
     if (e.target.closest && e.target.closest('[data-print]')) window.print();
   });
 
+  // ---------- forms sent once ----------
+  // form[data-once]: a second press while the first is on its way (a double click) isn't sent. The
+  // page the first one opens shows something once (backup codes), or uses up a sign-in code.
+  document.addEventListener('submit', function (e) {
+    var f = e.target;
+    if (!f || !f.hasAttribute || !f.hasAttribute('data-once')) return;
+    if (f.hasAttribute('data-sent')) { e.preventDefault(); return; }
+    f.setAttribute('data-sent', '');
+  });
+  // back on the page with the browser's back button: it can be sent again
+  window.addEventListener('pageshow', function () {
+    document.querySelectorAll('form[data-sent]').forEach(function (f) { f.removeAttribute('data-sent'); });
+  });
+
   // ---------- file uploads (league office) ----------
   // A file that's too big is caught before the form is sent, so nothing typed is lost.
   document.addEventListener('change', function (e) {

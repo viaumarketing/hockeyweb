@@ -47,6 +47,14 @@ addColumn('seasons', 'games_per_team', 'INTEGER');   // regular-season games eac
 // the result is official: the referee signed the game sheet, or the league office confirmed it (officials.js)
 addColumn('games', 'official_at', 'INTEGER');
 addColumn('games', 'official_by', 'INTEGER REFERENCES users(id) ON DELETE SET NULL');
+// two-step sign-in (totp.js): the code app's secret, whether it's on and since when, the time step of
+// the last code used (each code works once), the backup codes (hashed), and a secret being set up
+addColumn('users', 'totp_secret', 'TEXT');
+addColumn('users', 'totp_on', 'INTEGER NOT NULL DEFAULT 0');
+addColumn('users', 'totp_at', 'INTEGER');
+addColumn('users', 'totp_step', 'INTEGER');
+addColumn('users', 'totp_backup', 'TEXT');
+addColumn('users', 'totp_pending', 'TEXT');
 db.exec('CREATE INDEX IF NOT EXISTS games_series ON games(series_id)');
 
 // Links typed in the office show on the public sites, so they must be web addresses: "www.x.ca"

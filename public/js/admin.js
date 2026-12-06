@@ -154,8 +154,9 @@
   }
 })();
 
-// Copy a camera's address or stream key; show a stream key that's hidden
+// Copy a camera's address or stream key (or backup codes); show a stream key that's hidden; print
 document.addEventListener('click', function (e) {
+  if (e.target.closest && e.target.closest('[data-print]')) { window.print(); return; }
   var b = e.target.closest && e.target.closest('[data-copy], [data-reveal]');
   if (!b) return;
   var box = b.parentNode;

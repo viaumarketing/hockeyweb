@@ -758,3 +758,31 @@ CREATE TABLE IF NOT EXISTS awards (
 );
 CREATE INDEX IF NOT EXISTS awards_season ON awards(season_id);
 CREATE INDEX IF NOT EXISTS awards_player ON awards(player_id);
+
+-- Change history (history.js): who changed a score, a roster, a suspension (and the rest of the
+-- league's data), and when. The database writes these rows itself, from triggers, for every change
+-- a signed-in league office user makes; nothing else writes here and nothing changes them.
+CREATE TABLE IF NOT EXISTS changes (
+  id         INTEGER PRIMARY KEY,
+  at         INTEGER NOT NULL,                                  -- when (ms)
+  grp        INTEGER,                                           -- the first change of the same save: one save's changes share it
+  user_id    INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  who        TEXT,                                              -- their name then (kept when the account is gone)
+  role       TEXT,
+  via        TEXT,                                              -- the page that saved it: "POST /admin/games/12"
+  tbl        TEXT NOT NULL,                                     -- the table: games, game_events, roster, suspensions...
+  op         TEXT NOT NULL,                                     -- add | change | delete
+  row_id     INTEGER,
+  game_id    INTEGER,                                           -- what it's about, to find it again (no links: the
+  player_id  INTEGER,                                           -- history outlives a deleted game or player)
+  team_id    INTEGER,
+  season_id  INTEGER,
+  old        TEXT,                                              -- JSON: the values before (a change: only those that changed)
+  new        TEXT                                               -- JSON: the values after
+);
+CREATE INDEX IF NOT EXISTS changes_grp ON changes(grp);
+CREATE INDEX IF NOT EXISTS changes_game ON changes(game_id) WHERE game_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS changes_player ON changes(player_id) WHERE player_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS changes_team ON changes(team_id) WHERE team_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS changes_row ON changes(tbl, row_id);
+CREATE INDEX IF NOT EXISTS changes_user ON changes(user_id);

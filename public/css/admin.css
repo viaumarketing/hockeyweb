@@ -304,3 +304,48 @@ fieldset.field legend { font-weight: 700; font-size: 13px; margin-bottom: 6px; p
 @media (max-width: 600px) {
   .aw-admin { grid-template-columns: 1fr; }
 }
+
+/* Change history (history.ejs, _history.ejs) */
+.hist-filters { flex-wrap: wrap; gap: 10px 14px; align-items: end; margin: 0 0 16px; }
+.hist-filters label { display: grid; gap: 4px; }
+.hist-about { margin: -4px 0 14px; }
+.hist { padding: 12px 18px 14px; border-top: 1px solid var(--line-2); }
+.hist:first-child { border-top: 0; }
+.hist-h { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin-bottom: 6px; }
+.hist-h .badge { font-size: 11px; }
+.hist-lines { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.hist-lines > li { padding-left: 14px; position: relative; overflow-wrap: anywhere; }
+.hist-lines > li > a { text-decoration: underline; text-decoration-color: rgba(11, 35, 70, .25); text-underline-offset: 3px; }
+.hist-lines > li > a:hover { text-decoration-color: currentColor; }
+.hist-lines > li::before { content: ''; position: absolute; left: 2px; top: .6em; width: 5px; height: 5px; border-radius: 50%; background: var(--muted); }
+.hist-d { list-style: none; margin: 3px 0 0; padding: 0; font-size: 13px; display: grid; gap: 2px; }
+.hist-was { color: var(--muted); }
+.hist-more { margin-top: 6px; font-size: 14px; }
+.hist-more summary { cursor: pointer; color: var(--muted); }
+.hist-more .hist-lines { margin-top: 6px; }
+.card .hist-card .hist { padding: 10px 16px 12px; }
+
+/* Two-step sign-in: My Account, the setup page, backup codes, Users & Access */
+.badge-on { background: #dcfce7; color: #166534; }
+.two-low { color: #92400e; font-weight: 600; }
+.two-btns { display: flex; flex-wrap: wrap; gap: 8px; }
+.two-setup { max-width: 760px; }
+.two-steps { margin: 0 0 18px; padding-left: 22px; display: grid; gap: 20px; }
+.two-steps > li::marker { font-weight: 800; color: var(--accent); }
+.two-steps h3 { margin: 0 0 4px; font-size: 17px; }
+.two-steps p { margin: 0 0 8px; }
+.two-qr { display: flex; flex-wrap: wrap; gap: 20px; align-items: center; margin-top: 10px; }
+.two-qr-img { width: 196px; height: 196px; flex: none; border: 1px solid var(--line-2); border-radius: 10px; overflow: hidden; background: #fff; }
+.two-qr-img svg { display: block; width: 100%; height: 100%; }
+.two-key { flex: 1 1 240px; min-width: 0; }
+.two-key-box { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.two-key-box code { font-size: 15px; letter-spacing: .04em; background: var(--line-2); padding: 6px 10px; border-radius: 6px; word-break: break-all; }
+.two-confirm { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; margin: 6px 0 8px; }
+.two-confirm .field { flex: 0 1 200px; }
+.two-codes-box { border: 1px dashed var(--line); border-radius: 10px; padding: 14px 16px; margin: 14px 0; }
+.two-codes { columns: 2; column-gap: 28px; margin: 0 0 12px; padding-left: 26px; font-size: 17px; line-height: 1.9; }
+.two-codes code { letter-spacing: .06em; }
+.two-rule { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
+.two-rule .field { flex: 0 1 300px; }
+.two-off { font-size: 12px; }
+@media (max-width: 520px) { .two-codes { columns: 1; } .two-qr-img { width: 100%; max-width: 240px; height: auto; aspect-ratio: 1; } }

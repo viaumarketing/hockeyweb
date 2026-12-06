@@ -1,0 +1,26 @@
+<%- include('../partials/head') %>
+<main id="main" class="page"><div class="container">
+  <div class="acct-wrap">
+    <div class="card acct-card">
+      <h1>Two-step sign-in</h1>
+      <p class="muted">Open the code app on your phone and type the 6-digit code it shows for <b><%= email %></b>.</p>
+      <% if (error) { %><div class="alert alert-err" role="alert"><%= error %></div><% } %>
+      <form method="post" action="/login/code" class="stack-form" data-once>
+        <input type="hidden" name="next" value="<%= next %>">
+        <label class="field"><span>Code</span><input class="code-input" type="text" name="code" required maxlength="10" inputmode="numeric" autocomplete="one-time-code" autocapitalize="off" spellcheck="false" placeholder="123456" autofocus></label>
+        <button class="btn btn-primary btn-block">Sign in</button>
+      </form>
+      <details class="code-alt">
+        <summary>No phone? Use a backup code</summary>
+        <form method="post" action="/login/code" class="stack-form" data-once>
+          <input type="hidden" name="next" value="<%= next %>">
+          <label class="field"><span>Backup code</span><input type="text" name="code" required maxlength="20" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="abcde-fghjk"></label>
+          <button class="btn btn-block">Sign in with a backup code</button>
+        </form>
+        <p class="small muted">Each backup code works once. Lost them as well? Ask a league admin to turn two-step sign-in off for your account (Users &amp; Access), then set it up again.</p>
+      </details>
+      <p class="acct-alt"><a href="/login">Sign in as someone else</a></p>
+    </div>
+  </div>
+</div></main>
+<%- include('../partials/foot') %>

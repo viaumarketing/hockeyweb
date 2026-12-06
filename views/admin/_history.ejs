@@ -1,0 +1,21 @@
+<%# Saves from the change history (history.js list()): who, when, and what each one changed, in
+    sentences. compact: a card on another page (no link to the person's own history). %>
+<% const _rows = L => { %>
+  <li>
+    <% if (L.link) { %><a href="<%= L.link %>"><%= L.text %></a><% } else { %><%= L.text %><% } %>
+    <% if (L.details.length) { %><ul class="hist-d"><% for (const d of L.details) { %><li><span class="muted"><%= d.label %>:</span> <% if (d.from != null && d.to != null) { %><span class="hist-was"><%= d.from %></span> <span aria-label="changed to">→</span> <b><%= d.to %></b><% } else if (d.to != null) { %><b><%= d.to %></b><% } else { %><span class="hist-was"><%= d.from %></span><% } %></li><% } %></ul><% } %>
+  </li>
+<% }; %>
+<% for (const sv of saves) { %>
+<article class="hist">
+  <div class="hist-h">
+    <b><% if (sv.user_id && !locals.compact) { %><a href="/admin/history?user=<%= sv.user_id %>" title="Everything <%= sv.who %> changed"><%= sv.who %></a><% } else { %><%= sv.who %><% } %></b>
+    <% if (sv.role) { %><span class="badge"><%= sv.role %></span><% } %>
+    <span class="small muted"><%= sv.when %><%= sv.where ? ' · in ' + sv.where : '' %></span>
+  </div>
+  <ul class="hist-lines"><% sv.lines.slice(0, 8).forEach(_rows) %></ul>
+  <% if (sv.lines.length > 8) { %>
+  <details class="hist-more"><summary><%= sv.lines.length - 8 %> more changes in the same save</summary><ul class="hist-lines"><% sv.lines.slice(8).forEach(_rows) %></ul></details>
+  <% } %>
+</article>
+<% } %>

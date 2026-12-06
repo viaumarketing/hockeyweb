@@ -144,6 +144,9 @@
       <% } %>
     </div>
     <% } %>
+    <% if (changeLog) { %>
+    <%- include('_history-card', { log: changeLog, all: '/admin/history?game=' + g.id, none: 'No changes to this game in the history yet.' }) %>
+    <% } %>
   </div>
   <% if (isAdmin) { %>
   <div class="card"><div class="card-h"><h2>Game details</h2></div><div class="card-b">

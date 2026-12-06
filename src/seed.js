@@ -90,7 +90,7 @@ const OFFICIALS = ['M. Leduc', 'J. Brennan', 'S. Ouimet', 'K. Patterson', 'D. La
 // ---------------------------------------------------------------------------
 function wipe() {
   db.exec('PRAGMA foreign_keys = OFF');
-  for (const t of ['awards', 'award_types', 'recaps', 'incident_reports', 'game_signoffs', 'game_officials', 'officials', 'roster_moves', 'push_subs', 'alerts_sent', 'passes', 'videos', 'cameras', 'user_tokens', 'user_follows', 'email_log', 'home_dates', 'playoff_series', 'playoff_teams', 'playoffs', 'penalty_reviews', 'suspension_moves', 'suspensions', 'trade_items', 'trade_teams', 'trades', 'draft_picks', 'draft_prospects', 'draft_order', 'drafts', 'list_entries', 'player_lists',
+  for (const t of ['changes', 'awards', 'award_types', 'recaps', 'incident_reports', 'game_signoffs', 'game_officials', 'officials', 'roster_moves', 'push_subs', 'alerts_sent', 'passes', 'videos', 'cameras', 'user_tokens', 'user_follows', 'email_log', 'home_dates', 'playoff_series', 'playoff_teams', 'playoffs', 'penalty_reviews', 'suspension_moves', 'suspensions', 'trade_items', 'trade_teams', 'trades', 'draft_picks', 'draft_prospects', 'draft_order', 'drafts', 'list_entries', 'player_lists',
     'goal_onice', 'console_requests', 'game_player_stats', 'sessions', 'users', 'sponsors', 'news', 'game_lineups', 'game_shots', 'game_events', 'games', 'staff', 'roster', 'players', 'teams', 'divisions', 'seasons', 'settings']) {
     db.exec(`DELETE FROM ${t}`);
   }
@@ -520,7 +520,54 @@ function seedDemo() {
   require('./lib/video').ensureDemo();      // a camera at each rink, playing a sample video
   ensureRecaps();                           // recaps of the latest games, on the site
   ensureAwards();                           // last season's award winners
+  ensureHistory();                          // a few days of changes in the change history
   return out;
+}
+
+// The change history (history.js) has something in it in the demo: corrections the scorekeeper,
+// the league office and a team manager made over the last two days, made the way the office pages
+// make them. A demo from before the history existed gets them too.
+function ensureHistory() {
+  if (get('SELECT 1 AS x FROM changes LIMIT 1')) return 0;
+  const history = require('./lib/history'), games = require('./lib/games');
+  const user = role => get('SELECT * FROM users WHERE role = ? ORDER BY id LIMIT 1', role);
+  const admin = user('admin'), sk = user('scorekeeper') || admin, mgr = user('team') || admin;
+  const season = get('SELECT * FROM seasons WHERE is_current = 1 ORDER BY id DESC LIMIT 1');
+  if (!admin || !season) return 0;
+  let n = 0;
+  const as = (who, hoursAgo, via, fn) => {
+    try { history.as(who, fn, { via, at: Date.now() - hoursAgo * 3600e3 }); n++; } catch (e) { console.error('[demo] history:', e.message); }
+  };
+  // a recent game without a recap (a correction to one with a recap writes the recap again)
+  const last = get(`SELECT * FROM games g WHERE season_id = ? AND status = 'final' AND game_type = 'regular' AND NOT EXISTS (SELECT 1 FROM recaps r WHERE r.game_id = g.id)
+    ORDER BY date DESC, time DESC, id DESC LIMIT 1`, season.id);
+  if (last) {
+    // the scorekeeper adds the second assist they missed on a goal
+    const goal = get("SELECT * FROM game_events WHERE game_id = ? AND type = 'goal' AND assist1_id IS NOT NULL AND assist2_id IS NULL ORDER BY period, elapsed LIMIT 1", last.id);
+    const mate = goal && get(`SELECT l.player_id FROM game_lineups l JOIN players p ON p.id = l.player_id
+      WHERE l.game_id = ? AND l.team_id = ? AND p.position != 'G' AND l.player_id NOT IN (?, ?) ORDER BY l.player_id LIMIT 1`, last.id, goal.team_id, goal.player_id || 0, goal.assist1_id);
+    if (mate) as(sk, 40, `POST /admin/api/games/${last.id}/events/${goal.id}`, () => games.updateEvent(last.id, goal.id, { assist2_id: mate.player_id }));
+    // the league office corrects the home team's third-period shots from the arena's sheet
+    const shots = get('SELECT * FROM game_shots WHERE game_id = ? AND team_id = ? AND period = 3', last.id, last.home_team_id);
+    if (shots) as(admin, 30, `POST /admin/api/games/${last.id}/shots`, () => games.setShots(last.id, last.home_team_id, 3, shots.shots + 2));
+  }
+  // a team manager gives a player a new number
+  if (mgr.team_id) {
+    const r = get("SELECT * FROM roster WHERE season_id = ? AND team_id = ? AND status = 'active' AND letter IS NULL ORDER BY id LIMIT 1", season.id, mgr.team_id);
+    const taken = new Set(all('SELECT number FROM roster WHERE season_id = ? AND team_id = ?', season.id, mgr.team_id).map(x => String(x.number)));
+    const free = [27, 44, 71, 88, 93].find(x => !taken.has(String(x)));
+    if (r && free) as(mgr, 22, `POST /admin/teams/${mgr.team_id}/roster`, () => run('UPDATE roster SET number = ? WHERE id = ?', String(free), r.id));
+  }
+  // the league office moves an upcoming game half an hour later
+  const next = get("SELECT * FROM games WHERE season_id = ? AND status = 'scheduled' AND time IS NOT NULL AND time < '21:00' ORDER BY date, time LIMIT 1 OFFSET 3", season.id);
+  if (next) {
+    const [h, m] = next.time.split(':').map(Number), t = h * 60 + m + 30;
+    as(admin, 8, `POST /admin/games/${next.id}`, () => run('UPDATE games SET time = ? WHERE id = ?', `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`, next.id));
+  }
+  // and adds a note to a suspension
+  const s = get("SELECT * FROM suspensions WHERE status = 'active' AND notes IS NULL ORDER BY id DESC LIMIT 1");
+  if (s) as(admin, 3, `POST /admin/suspensions/${s.id}`, () => run('UPDATE suspensions SET notes = ? WHERE id = ?', 'Reviewed the video with both coaches. The length stands.', s.id));
+  return n;
 }
 
 // The demo league's whole history is on the site (its records count from its first season, and
@@ -1012,7 +1059,7 @@ function seedHomeDates() {
   require('./lib/homedates').saveMatchups({ mode: 'all', all: 4, div: 4, other: 2 });
 }
 
-module.exports = { seedDemo, seedBlank, isEmpty, ensureOfficials, ensureRecaps, ensureAwards };
+module.exports = { seedDemo, seedBlank, isEmpty, ensureOfficials, ensureRecaps, ensureAwards, ensureHistory };
 
 if (require.main === module) {
   const blank = process.argv.includes('--blank');

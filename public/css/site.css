@@ -560,6 +560,12 @@ select, input, textarea { font: inherit; }
 .stack-form { display: grid; gap: 14px; }
 .btn-block { width: 100%; padding: 13px; font-size: 15px; }
 .acct-alt { text-align: center; font-size: 14px; margin: 16px 0 0; }
+/* two-step sign-in: the code step */
+.code-input { font-size: 22px; letter-spacing: .18em; font-variant-numeric: tabular-nums; }
+.code-alt { margin: 18px 0 0; border-top: 1px solid var(--line-2); padding-top: 14px; }
+.code-alt > summary { cursor: pointer; font-size: 14px; font-weight: 600; color: var(--ink-2); }
+.code-alt > form { margin-top: 12px; }
+.code-alt > p { margin: 10px 0 0; }
 .field .hint { font-weight: 500; color: var(--muted); }
 .hp { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
 .team-picks { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; }

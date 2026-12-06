@@ -119,6 +119,7 @@ app.use(express.urlencoded({ extended: false, limit: '2mb' }));
 app.use(express.json({ limit: '1mb' }));
 app.use(loadUser);
 app.use(sameOrigin);
+app.use(require('./src/lib/history').track);   // what a league office user saves goes in the change history
 
 app.use((req, res, next) => {
   const s = getSettings();
@@ -190,7 +191,20 @@ if (process.env.DEMO_SIMULATOR) {
   seed.ensureOfficials();   // and from before officials, its referees, linesmen and signed game sheets
   try { seed.ensureRecaps(); } catch (e) { console.error('[demo] recaps:', e); }   // and its game recaps
   try { seed.ensureAwards(); } catch (e) { console.error('[demo] awards:', e); }   // and last season's award winners
+  try { seed.ensureHistory(); } catch (e) { console.error('[demo] history:', e); }   // and a few days of changes in the change history
   require('./src/lib/simulator').start();
+}
+
+// TWO_STEP_OFF=<email> on the server: two-step sign-in off for that league office account, once
+// (its phone and backup codes lost, and no other admin to turn it off). See twostep.js.
+function twoStepOff() {
+  try {
+    const r = require('./src/lib/twostep').offFromEnv();
+    if (!r) return;
+    if (r.error) console.error(`[two-step] TWO_STEP_OFF: ${r.error}`);
+    else if (r.stale) console.log('[two-step] TWO_STEP_OFF is still set, but two-step sign-in was set up again after it acted, so it stays on. Remove the setting.');
+    else console.log(`[two-step] TWO_STEP_OFF: two-step sign-in ${r.already ? 'was already' : 'is now'} off for ${r.user.email}. Remove the setting once they have signed in.`);
+  } catch (e) { console.error('[two-step]', e); }
 }
 
 const PORT = Number(process.env.PORT) || 3000;
@@ -199,6 +213,7 @@ if (require.main === module) {
   video.start();                          // cameras on and off air, recordings becoming replays
   passes.start();                         // monthly passes at their renewal, payments on their way
   notify.start();                         // game-day emails each morning
+  twoStepOff();                           // a league admin locked out of two-step sign-in
   app.listen(PORT, () => console.log(`${getSettings().league_name} running on http://localhost:${PORT}`));
 }
 

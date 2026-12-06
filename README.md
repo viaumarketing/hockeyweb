@@ -14,6 +14,7 @@ HockeyWeb is a complete platform for running a hockey league:
 - **Officials and game sheets**: the league's referees and linesmen, with a crew for every game. At the end of a game, a coach of each team and the referee sign the game sheet on the scorekeeper's tablet, and the referee's signature makes the result official. Referees' incident reports go straight to the league's discipline review.
 - **Game recaps and score images**: when a game goes final, the site writes a news story about it from the game sheet (the result, the scorers, the goalies, the three stars, the standings or the playoff series) for the league office to publish, or publishes it right away. Claude can write them instead, with an Anthropic account. Every game also gets a score picture to post on Instagram, Facebook and X, which is also what a shared link to the game shows.
 - **Records, milestones and awards**: an all-time records book (career leaders, the best seasons and games, team records); milestones spotted as they happen and shown on the game page (a first goal, a 100th point, a hat trick); and season award pages. The scoring champion and the other awards the stats decide fill themselves in, and the league names the rest (most valuable player, rookie of the year, coach of the year).
+- **Change history and two-step sign-in**: a log of who changed a score, a roster, a suspension or a setting, and when, told in sentences, to settle disputes. League office accounts can add two-step sign-in (after the password, a code from an app on their phone), and the league can require it.
 - **Schedule generator**: enter each team's home dates (the ice it has booked), set how many times teams meet (for example 2 home and 2 away against each division rival, 1 and 1 against the other division), and the generator picks an opponent for every home date. It can also build a schedule on league game nights.
 - **Admin panel**: manage seasons, divisions, teams, rosters (edit the whole roster at once, or import a spreadsheet with a preview), players, the schedule (with the generator and CSV import), results, news (drafts, scheduled stories and previews), sponsors, users and branding. Nightly backups can be downloaded.
 - **Fan accounts**: fans create a free account, follow their teams and see each one's latest result and next game. Fans and league staff sign in on the same page, and forgotten passwords are reset by email.
@@ -498,6 +499,31 @@ The demo league has recaps of its last 10 games, published.
 
 The demo league has every game it has played on the site, and last season's award winners named.
 
+## Change history and two-step sign-in
+
+### Change history
+
+**Change History** (League office → League, admins only) lists every save made in the league office, newest first: who made it, their role, when, and where it was made when the page doesn't say (the scorekeeper console, a file import, a password reset, Users & Access, My Account). Then what changed, in sentences, with what each field was and is now: *Changed a goal by Tyler Ryan from Sawyer Mills (STB, 3rd 6:36) in STB at WBK, Sun, Nov 29 · Second assist: none → Riley Singh*.
+
+- **What's in it**: games and scores (results, times and dates, goals and penalties; lineups and shots once a game is final), rosters and players, team staff, suspensions, teams, seasons and divisions, awards, settings, and office accounts (roles, a password changed, two-step sign-in turned on or off, never a password, key or code).
+- **What isn't**: the clock running during a game, fans' own accounts, the demo's live games, and what the site does by itself (recaps, backups, pass renewals). A save that fails part way leaves nothing in the history, as it leaves nothing in the league.
+- **Finding something**: filter by area (games and scores, rosters and players, suspensions, and so on), by person and by dates. A game's, a player's and a suspension's page in the office shows its 5 latest changes and links to the rest. A person's name links to everything they changed.
+- Deleting a game is one line: its goals, penalties and lineups went with it. The history still names what was deleted since.
+
+The demo league has a few days of changes: a missed assist added from the console, a shots correction, a new number, a game moved and a note on a suspension.
+
+### Two-step sign-in
+
+After the password, a 6-digit code from an app on the person's phone. Google Authenticator, Microsoft Authenticator, 1Password, Authy and most phones' password managers work. Someone who has the password but not the phone can't sign in.
+
+- **Setting it up** (My Account → Two-step sign-in): type your password, scan the QR code with the app (or type the key shown under it), then type the code the app shows. Other devices signed in to the account are signed out. Then save the 10 **backup codes**: each signs you in once without the phone. They are shown only then. Make new ones under My Account at any time; the old ones stop working.
+- **Signing in**: the password, then the code. Each code works once. Five wrong codes stop the sign-in and email the account, since someone has its password, and wrong codes count toward the sign-in limit like wrong passwords. The code step waits 10 minutes.
+- **A new phone**: My Account → **Set up on a new phone**. The old phone keeps working until the new one is set up.
+- **The league's rule** (Users & Access → Two-step sign-in): each person chooses, required for league admins, or required for every office account. An admin can require it once their own account has it. Someone it's required of can open only My Account until they set it up, and can't turn it off.
+- **A lost phone**: sign in with a backup code. Lost those too? A league admin chooses **Turn off** next to the account on Users & Access, which also signs it out everywhere, and the person sets it up again.
+- **The only admin, locked out**: run `npm run two-step-off -- you@example.com` on the server. On Railway, where the data is on the service's volume, add the variable `TWO_STEP_OFF` with the account's email and deploy: the site turns two-step sign-in off for it when it starts. Sign in, set it up again, then delete the variable. It acts once: setting two-step sign-in up again keeps it on while the variable is still there. Both ways are in the change history.
+- A password reset link doesn't get past two-step sign-in: after choosing a new password, you sign in with it and a code.
+
 ## Widgets, API and calendars
 
 - **Widgets** (`/embed/scoreboard`, `/embed/standings`, `/embed/schedule`, `/embed/leaders`, `/embed/news`): copy the iframe code from **Admin → Widgets & API** and paste it into any site (WordPress, Wix, Squarespace). Widgets update live.
@@ -534,6 +560,7 @@ Any host that runs Node 22 works. With **Railway**:
 | `RECAP_MODEL` | newest Claude Opus | The Claude model that writes recaps |
 | `RECAP_DELAY_MS` | `4000` | How long after a change to a final game its recap is written (four times as long when Claude writes them), so a burst of changes makes one recap |
 | `SHARE_IMAGES_PER_MINUTE` | `40` | New score pictures one internet address can have drawn in a minute; everyone together, four times that |
+| `TWO_STEP_OFF` | none | An office account's email: turns its two-step sign-in off when the site starts, once, for an admin locked out (see [Two-step sign-in](#two-step-sign-in)). Delete it once they're back in |
 
 ### Backups
 
@@ -554,7 +581,9 @@ To restore a copy, stop the service, put the copy in place of `DATA_DIR/league.d
 - Passwords are stored as scrypt hashes, and sessions as hashes of their tokens. Changing a password signs that account out on its other devices.
 - Links sent by email (confirming an address, choosing a new password) are stored as hashes too. Each works once, only the newest one works, and it stops working when the account's email address changes. Password links expire after an hour.
 - Fan accounts can't open the league office, and count like any visitor for live updates.
-- After 8 failed sign-ins to one account, or 20 from one address, sign-in is paused for 15 minutes.
+- After 8 failed sign-ins to one account, or 20 from one address, sign-in is paused for 15 minutes. Wrong two-step codes count as failed sign-ins.
+- Two-step sign-in follows the standard every code app uses (RFC 6238). Each code works once, backup codes are kept as scrypt hashes, and turning it on, making new backup codes or turning it off asks for the password again. The setup's QR code is drawn by the site itself, so the key never goes to another service.
+- The change history is the league admins' only, and keeps no passwords, keys or codes.
 - Team managers can change their own team's games until they are final; after that, only the league office and scorekeepers can. Once the referee signs the game sheet, only the league office can. Games from a past season can be changed only by the league office.
 - Signatures are checked strictly when they are saved, so they can be drawn back safely, and only league staff see them.
 - Uploaded images are checked by their content, not their name, and served so that they can't run scripts.
@@ -573,7 +602,7 @@ npm run dev
 npm test
 ```
 
-`npm run dev` restarts the server when its code changes, and reads page templates fresh on every request (`npm start` keeps them in memory). `npm test` runs the stats engine, clinched and eliminated, schedule generator, lists, trades, draft, routes, permissions, security, speed, fan account, video, video pass, alert, officials, recap, score image, records, milestone and award tests. The video tests talk to a stand-in for Cloudflare Stream on the same machine (`CLOUDFLARE_API_BASE` points the site at it), the pass tests to a stand-in for Stripe (`STRIPE_API_BASE`), and the alert tests to a stand-in push service (`PUSH_TEST_ENDPOINT`) that decrypts each alert the way a browser does, and a stand-in for Resend (`RESEND_API_URL`). The Claude tests talk to a stand-in for the Anthropic API (`ANTHROPIC_BASE_URL`).
+`npm run dev` restarts the server when its code changes, and reads page templates fresh on every request (`npm start` keeps them in memory). `npm test` runs the stats engine, clinched and eliminated, schedule generator, lists, trades, draft, routes, permissions, security, speed, fan account, video, video pass, alert, officials, recap, score image, records, milestone, award, change history and two-step sign-in tests. The two-step tests read the setup's QR code with a reader written from the QR code standard, so the code a phone scans is checked against the standard rather than the site's own drawing. The video tests talk to a stand-in for Cloudflare Stream on the same machine (`CLOUDFLARE_API_BASE` points the site at it), the pass tests to a stand-in for Stripe (`STRIPE_API_BASE`), and the alert tests to a stand-in push service (`PUSH_TEST_ENDPOINT`) that decrypts each alert the way a browser does, and a stand-in for Resend (`RESEND_API_URL`). The Claude tests talk to a stand-in for the Anthropic API (`ANTHROPIC_BASE_URL`).
 
 ```
 server.js              app setup, team-domain routing, error pages
@@ -597,6 +626,10 @@ src/lib/records.js     the records book: career, season, game and team records
 src/lib/milestones.js  milestones: career totals and big nights, found as games are played
 src/lib/awards.js      season awards: what the stats decide, the winners the office names
 src/lib/share.js       score images: what they show, drawing them, serving them
+src/lib/history.js     the change history: recording each save (database triggers), and telling it in sentences
+src/lib/twostep.js     two-step sign-in: setting it up, the code step, backup codes, the league's rule, getting back in
+src/lib/totp.js        the codes a phone app shows (RFC 6238) and backup codes
+src/lib/qr.js          QR codes, drawn without packages (for the two-step setup)
 src/lib/gfx/           drawing without packages: fonts (font.js), shapes and text (raster.js), PNG files (png.js)
 src/lib/push.js        sending one alert to one browser (web push: encrypted and signed)
 src/lib/video.js       game video: cameras, live video, replays, signed links (Cloudflare Stream or the demo)
