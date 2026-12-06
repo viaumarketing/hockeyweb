@@ -1,7 +1,7 @@
 <%- include('_head') %>
 <% const _when = ms => ms ? fmt.relTime(new Date(ms).toISOString()) : 'never'; %>
 <p class="small" style="margin-top:-6px"><% if (isAdmin) { %><a href="/admin/video">← Video</a><% } %></p>
-<div class="layout" style="grid-template-columns:minmax(0,1fr) 320px">
+<div class="layout" style="--aside:320px">
   <div class="stack">
     <div class="card"><div class="card-h"><h2>Camera</h2>
       <% if (on) { %><span class="badge badge-live"><span class="live-dot"></span> On air</span>

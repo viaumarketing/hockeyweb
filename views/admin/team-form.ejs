@@ -61,8 +61,8 @@
     </tbody>
   </table></div>
   <div class="card-b">
-    <form method="post" action="/admin/teams/<%= t.id %>/staff" style="display:grid;grid-template-columns:1fr 1fr 1fr 70px auto;gap:8px">
-      <input class="input" name="name" placeholder="Name" required><input class="input" name="role" placeholder="Role (e.g. Head Coach)" required list="roles"><input class="input" name="email" placeholder="Email (optional)"><input class="input" type="number" name="sort_order" value="<%= staff.length %>" aria-label="Order"><button class="btn btn-sm btn-primary">Add</button>
+    <form method="post" action="/admin/teams/<%= t.id %>/staff" class="row-form" style="--cols:1fr 1fr 1fr 70px auto">
+      <input class="input" name="name" placeholder="Name" required><input class="input" name="role" placeholder="Role (e.g. Head Coach)" required list="roles"><input class="input" name="email" placeholder="Email (optional)"><input class="input" type="number" name="sort_order" value="<%= staff.length %>" aria-label="Order"><button class="btn btn-sm btn-primary wide">Add</button>
       <datalist id="roles"><option>General Manager</option><option>Head Coach</option><option>Associate Coach</option><option>Assistant Coach</option><option>Goaltending Coach</option><option>Athletic Therapist</option><option>Equipment Manager</option><option>President</option><option>Director of Scouting</option></datalist>
     </form>
   </div>

@@ -14,7 +14,7 @@
   <div class="tile"><b><%= o.week.n %></b><span>Alerts in the last 7 days<%= o.week.delivered ? ` · ${o.week.delivered} delivered` : '' %><%= o.week.emails ? ` · ${o.week.emails} email${o.week.emails === 1 ? '' : 's'}` : '' %></span></div>
 </div>
 
-<div class="layout" style="grid-template-columns:minmax(0,1fr) 340px">
+<div class="layout" style="--aside:340px">
   <div class="stack">
     <div class="card"><div class="card-h"><h2>Game alerts for fans</h2><% if (_on) { %><span class="badge badge-final">✓ On</span><% } else { %><span class="badge badge-ppd">Off</span><% } %></div>
     <div class="card-b">

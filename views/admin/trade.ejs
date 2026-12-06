@@ -1,5 +1,5 @@
 <%- include('_head', { topActions: '<a class="btn" href="/admin/trades">All trades</a>' }) %>
-<div class="grid" style="grid-template-columns:minmax(0,1.6fr) minmax(280px,1fr);gap:18px;align-items:start">
+<div class="split">
   <div class="stack">
     <div class="card"><%- include('../partials/trade-card', { trade: t }) %></div>
     <% if (t.notes) { %><div class="card"><div class="card-h"><h3>Notes</h3></div><div class="card-b"><%= t.notes %></div></div><% } %>

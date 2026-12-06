@@ -4,7 +4,7 @@
   <div class="tile"><b><%= totals.verified %></b><span>Email confirmed</span></div>
   <div class="tile"><b><%= totals.week %></b><span>New this week</span></div>
 </div>
-<div class="layout" style="grid-template-columns:minmax(0,1fr) 300px">
+<div class="layout" style="--aside:300px">
   <div>
     <form class="page-tools" method="get" action="/admin/fans" style="margin:0 0 14px">
       <input class="input" type="search" name="q" value="<%= q %>" placeholder="Find a fan by email or name" style="max-width:320px">

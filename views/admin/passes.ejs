@@ -14,7 +14,7 @@
 
 <% if (access !== 'paid') { %><div class="alert" style="background:#eff6ff;color:#1e3a8a;border:1px solid #bfdbfe">Game video is <%= access === 'free' ? 'free for everyone' : 'free with an account' %> now, so fans don't need a pass. Choose <b>Fans with a video pass</b> under Who can watch to sell passes.</div><% } %>
 
-<div class="layout" style="grid-template-columns:minmax(0,1fr) 340px">
+<div class="layout" style="--aside:340px">
   <div class="stack">
     <div class="card"><div class="card-h"><h2>Payments</h2>
       <% if (ps.configured && !ps.keyProblem) { %><span class="badge <%= ps.mode === 'live' ? 'badge-final' : 'badge-ppd' %>">✓ Stripe<%= ps.mode === 'test' ? ' · test mode' : ' · live' %></span>

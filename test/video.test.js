@@ -461,9 +461,10 @@ test("the office's video pages, and who may open a camera's setup", async () => 
 
 test('recordings in the office: moved to another game, hidden and shown again; sample replays stay', async () => {
   const admin = await as('admin');
-  // two finished games, a later than b, both long over
+  // two finished games, a later than b, both long over: from before yesterday, since just after
+  // midnight a game from last night can still be inside its "replay coming" minutes
   const pick = "SELECT g.* FROM games g JOIN videos v ON v.game_id = g.id AND v.provider = 'demo' WHERE g.status = 'final' AND g.date < ? ORDER BY g.date DESC, g.time DESC, g.id DESC LIMIT 1";
-  const a = db.get(pick, fmt.todayISO(tz())), b = db.get(pick, a.date);
+  const a = db.get(pick, fmt.addDays(fmt.todayISO(tz()), -1)), b = db.get(pick, a.date);
   const v = videoOf('demo', `demo-game-${a.id}`);
   heard();
   let r = await form(`/admin/video/replays/${v.id}`, { action: 'assign', game_id: String(b.id) }, { cookie: admin });

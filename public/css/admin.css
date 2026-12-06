@@ -5,16 +5,16 @@ body.admin { background: #f1f4f9; }
 .adm-side .brand { padding: 4px 8px 18px; border-bottom: 1px solid rgba(255, 255, 255, .08); margin-bottom: 12px; }
 .adm-side .brand img { width: 40px; height: 40px; }
 .adm-side .brand-name { font-size: 16px; }
-.adm-side .brand-tag { display: block; font-size: 10px; }
+.adm-side .brand-tag { display: block; font-size: 11px; }
 .adm-nav { list-style: none; margin: 0; padding: 0; }
-.adm-nav .hd { font-size: 10.5px; text-transform: uppercase; letter-spacing: .12em; color: #64748b; padding: 14px 10px 6px; font-weight: 700; }
+.adm-nav .hd { font-size: 11px; text-transform: uppercase; letter-spacing: .12em; color: #64748b; padding: 14px 10px 6px; font-weight: 700; }
 .adm-nav a { display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 8px; color: #cbd5e1; font-weight: 600; font-size: 14px; }
 .adm-nav a:hover { background: rgba(255, 255, 255, .06); color: #fff; }
 .adm-nav a.on { background: var(--accent); color: #fff; }
 .adm-nav .ic { width: 20px; text-align: center; }
 .adm-user { margin-top: 18px; padding: 12px 10px; border-top: 1px solid rgba(255, 255, 255, .08); font-size: 13px; }
 .adm-user b { color: #fff; display: block; }
-.adm-user button { background: none; border: 0; color: #94a3b8; padding: 0; cursor: pointer; font: inherit; text-decoration: underline; }
+.adm-user button { background: none; border: 0; color: #94a3b8; padding: 6px 0; min-height: 32px; cursor: pointer; font: inherit; text-decoration: underline; }
 .adm-main { padding: 26px 30px 60px; min-width: 0; }
 .adm-top { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 20px; }
 .adm-top h1 { margin: 0; font-size: 32px; }
@@ -26,6 +26,8 @@ body.admin { background: #f1f4f9; }
 .btn-ok { background: #16a34a; border-color: #16a34a; color: #fff; }
 .btn-ok:hover { background: #15803d; color: #fff; }
 .tbl td .input, .tbl td select { padding: 5px 8px; font-size: 13px; border: 1px solid #cbd5e1; border-radius: 7px; }
+/* a field that fills its column keeps room to type in when the table is narrower than the page (a phone): the table scrolls instead */
+.tbl td .input:not([type=number]):not([style*="width"]) { min-width: 150px; }
 .tbl.admin-tbl td { text-align: left; }
 .tbl.admin-tbl th { text-align: left; }
 .tbl tr.row-live td { background: #fff1f2; }
@@ -60,9 +62,12 @@ details.box > .card-b { border-top: 1px solid var(--line-2); }
 }
 
 .code a { color: #93c5fd; }
+textarea.input.code { font-size: 12px; }
 /* page-tools are styled for the dark public page header; admin uses them on a light background */
 .adm .page-tools { margin-top: 0; }
 .adm .page-tools select, .adm .page-tools .chip { background: #fff; color: var(--ink); border: 1px solid var(--line); }
+/* a filter whose options are long (a team's full name) stays on the screen: the select shrinks, the option text is cut */
+.adm .page-tools > form, .adm .page-tools label { max-width: 100%; min-width: 0; }
 
 /* player movement (admin) */
 .nav-badge { margin-left: auto; background: var(--accent); color: #fff; border-radius: 999px; font-size: 11px; font-weight: 800; padding: 1px 7px; }
@@ -354,3 +359,26 @@ fieldset.field legend { font-weight: 700; font-size: 13px; margin-bottom: 6px; p
 .two-rule .field { flex: 0 1 300px; }
 .two-off { font-size: 12px; }
 @media (max-width: 520px) { .two-codes { columns: 1; } .two-qr-img { width: 100%; max-width: 240px; height: auto; aspect-ratio: 1; } }
+
+/* two columns, the second for actions (a trade, a waiver): one column on a phone */
+.split { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(280px, 1fr); gap: 18px; align-items: start; }
+/* one row of fields and its buttons (a season, a division, a staff member): --cols on a wide screen, two to a line on a phone */
+.row-form { display: grid; grid-template-columns: var(--cols); gap: 8px; align-items: center; }
+@media (max-width: 700px) {
+  .split { grid-template-columns: minmax(0, 1fr); }
+  .row-form { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .row-form > .wide { grid-column: 1 / -1; }
+}
+@media (max-width: 600px) {
+  /* a list's row buttons stack, so the player's name beside them stays readable */
+  .admin-tbl.sticky-actions td.row-actions { white-space: normal; width: 92px; min-width: 92px; }
+  .admin-tbl.sticky-actions td.row-actions .inline-form { display: grid; gap: 4px; }
+  .admin-tbl.sticky-actions td.row-actions .btn, .admin-tbl.sticky-actions td.row-actions > details { display: flex; width: 100%; margin-top: 4px; }
+  .admin-tbl.sticky-actions td.row-actions .inline-form .btn { margin-top: 0; }
+  .admin-tbl.sticky-actions td.row-actions > details > summary { width: 100%; }
+}
+/* phones zoom into a form field whose text is under 16px (and stay zoomed): on touch screens fields use 16px */
+@media (pointer: coarse) {
+  .tbl td .input, .tbl td select, .tb-list select, .adm .page-tools select, textarea.input.code { font-size: 16px; }
+  .edit-tbl input[type=checkbox] { width: 22px; height: 22px; }
+}

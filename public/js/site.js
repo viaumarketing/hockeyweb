@@ -23,6 +23,12 @@
     });
     window.addEventListener('resize', function () { if (nav.classList.contains('open') && window.innerWidth > 900) setNav(false); });
   }
+  // the scores page's date strip scrolls on a phone: it opens with the chosen day in the middle
+  document.querySelectorAll('.datestrip').forEach(function (strip) {
+    var on = strip.querySelector('a.on');
+    if (!on || strip.scrollWidth <= strip.clientWidth) return;
+    strip.scrollLeft += on.getBoundingClientRect().left - strip.getBoundingClientRect().left - (strip.clientWidth - on.offsetWidth) / 2;
+  });
   document.querySelectorAll('[data-menu] > button').forEach(function (b) {
     b.addEventListener('click', function (e) {
       var li = b.parentElement;

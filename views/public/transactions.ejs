@@ -36,7 +36,7 @@
           <td class="l nowrap"><%= fmt.fmtDate(w.endedDate || w.placedDate, 'medium') %></td>
           <td class="l"><a class="pl-cell" href="/teams/<%= (by || w.team).slug %>"><img src="<%= teamLogo(by || w.team) %>" alt=""><span class="hide-sm"><%= (by || w.team).city %> <%= (by || w.team).name %></span><span class="show-sm"><%= (by || w.team).abbr %></span></a></td>
           <td class="l"><% if (w.pid) { %><a href="/players/<%= w.pid %>"><b><%= w.name %></b></a><% } else { %><b><%= w.name %></b><% } %> <span class="muted small"><%= w.position || '' %></span></td>
-          <td class="l wrap"><% if (w.status === 'on') { %><span class="badge badge-ppd">On waivers</span> Released by the <%= w.team.city %> <%= w.team.name %>. Claims close <%= w.closes %>.
+          <td class="l wrap wide"><% if (w.status === 'on') { %><span class="badge badge-ppd">On waivers</span> Released by the <%= w.team.city %> <%= w.team.name %>. Claims close <%= w.closes %>.
             <% } else if (w.status === 'decide') { %><span class="badge badge-ppd">On waivers</span> Released by the <%= w.team.city %> <%= w.team.name %>. Claims closed: the league is deciding.
             <% } else if (w.status === 'claimed' && by) { %>Claimed off waivers from the <%= w.team.city %> <%= w.team.name %>
             <% } else { %>Cleared waivers: released by the <%= w.team.city %> <%= w.team.name %><% } %></td>

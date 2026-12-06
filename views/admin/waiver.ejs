@@ -8,7 +8,7 @@
   const _cls = { on: 'scheduled', decide: 'postponed', claimed: 'scheduled', cleared: 'final', cancelled: 'postponed' };
   const _when = c => `${_stamp(c.created_at)}${c.created_by_name ? ' by ' + c.created_by_name : ''}`;
 %>
-<div class="grid" style="grid-template-columns:minmax(0,1.6fr) minmax(280px,1fr);gap:18px;align-items:start">
+<div class="split">
   <div class="stack">
     <div class="card">
       <div class="card-h"><h2><%= w.name %></h2><span class="status <%= _cls[w.status] %>"><%= w.statusText %></span></div>

@@ -39,7 +39,7 @@
       <% for (const [name, url] of widgets) { %>
         <div>
           <div style="display:flex;justify-content:space-between;align-items:center"><b><%= name %></b><a class="small" href="<%= url %>" target="_blank">Preview ↗</a></div>
-          <textarea class="input code" rows="3" readonly onclick="this.select()" style="font-size:12px;width:100%"><%= ex(url) %></textarea>
+          <textarea class="input code" rows="3" readonly onclick="this.select()" style="width:100%"><%= ex(url) %></textarea>
         </div>
       <% } %>
       <p class="small muted" style="margin:0">Options: <code>team=slug</code> (highlight/filter a team), <code>division=Name</code>, <code>view=league</code>, <code>limit=N</code>, <code>compact=1</code>.</p>
