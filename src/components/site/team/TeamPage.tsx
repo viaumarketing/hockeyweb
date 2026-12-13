@@ -9,6 +9,7 @@ import { TeamLogo } from '@/components/hockey/TeamLogo';
 import { LiveRefresh } from '@/components/live/LiveRefresh';
 import { FilterForm, qs } from '@/components/site/Filters';
 import { NewsRow } from '@/components/site/NewsCard';
+import { SuspTag } from '@/components/site/Discipline';
 import { PlayerCell, RosterStatus, TeamCell } from '@/components/site/People';
 import { ScoreCard } from '@/components/site/ScoreCard';
 import { SeasonSelect, SOCIAL_LABEL } from '@/components/site/SeasonSelect';
@@ -395,6 +396,7 @@ function RosterTab({ data, playerHref, seasonName }: { data: TeamPageData; playe
                             <span className="w-9 shrink-0 font-display text-lg font-bold tabular-nums text-slate-400">{r.number ?? ''}</span>
                             <PlayerCell player={p} href={playerHref(p.id)} letter={r.letter} />
                             <RosterStatus status={r.status} />
+                            {data.suspended.has(p.id) && <SuspTag className="ml-1.5" />}
                           </span>
                         </td>
                         <td title={posName(p.position)}>{p.position}</td>

@@ -32,7 +32,9 @@ export async function LeagueFooter({ site }: { site: Site }) {
         <div>
           <p className="font-display text-lg font-bold uppercase text-slate-800">{league.name}</p>
           {league.contactEmail && <a href={`mailto:${league.contactEmail}`} className="mt-1 block hover:text-slate-800">{league.contactEmail}</a>}
+          {league.contactPhone && <a href={`tel:${league.contactPhone.replace(/[^\d+]/g, '')}`} className="mt-1 block hover:text-slate-800">{league.contactPhone}</a>}
           {league.websiteUrl && <a href={league.websiteUrl} className="mt-1 block hover:text-slate-800" rel="noopener">{league.websiteUrl.replace(/^https?:\/\//, '')}</a>}
+          {league.mailingAddress && <address className="mt-2 whitespace-pre-line not-italic">{league.mailingAddress}</address>}
         </div>
         <nav className="flex flex-wrap content-start gap-x-4 gap-y-1.5">
           <Link href={href(site, '/scores')} className="hover:text-slate-800">Scores</Link>
@@ -45,6 +47,16 @@ export async function LeagueFooter({ site }: { site: Site }) {
           <Link href={href(site, '/news')} className="hover:text-slate-800">News</Link>
           <Link href={href(site, '/about')} className="hover:text-slate-800">About</Link>
           {social.map(([k, v]) => <a key={k} href={v} target="_blank" rel="noopener noreferrer" className="capitalize hover:text-slate-800">{k}</a>)}
+          <span className="mt-2 flex w-full flex-wrap gap-x-4 gap-y-1.5 border-t border-slate-100 pt-2" aria-label="For fans">
+            <span className="font-semibold text-slate-700">Fans</span>
+            <a href={`/api/v2/leagues/${league.slug}/calendar.ics`} className="hover:text-slate-800">Subscribe to calendar</a>
+            <a href={`/api/v2/leagues/${league.slug}/schedule?format=csv`} className="hover:text-slate-800">Download schedule (CSV)</a>
+            <Link href={href(site, '/teams')} className="hover:text-slate-800">Team websites</Link>
+            <Link href={href(site, '/search')} className="hover:text-slate-800">Player search</Link>
+            <Link href={href(site, '/seasons')} className="hover:text-slate-800">Season archive</Link>
+            <Link href={href(site, '/suspensions')} className="hover:text-slate-800">Suspensions</Link>
+            <Link href={href(site, '/lists')} className="hover:text-slate-800">Player lists</Link>
+          </span>
         </nav>
         <p className="sm:text-right">
           Powered by{' '}

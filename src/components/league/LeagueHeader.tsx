@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { Search } from 'lucide-react';
 import { AccountMenu } from '@/components/layout/AccountMenu';
 import { officeLeaguesFor } from '@/lib/auth/office';
 import { getViewer } from '@/lib/auth/viewer';
@@ -33,6 +34,12 @@ export async function LeagueHeader({ site, hasPlayoffs, hasVideo, hasMoves = fal
           </span>
         </Link>
         <div className="ml-auto flex items-center gap-2">
+          <form action={href(site, '/search')} method="get" role="search" className="hidden md:block">
+            <label htmlFor="league-search" className="sr-only">Search players, teams and news</label>
+            <input id="league-search" name="q" type="search" placeholder="Search" maxLength={80}
+              className="h-8 w-40 rounded-lg border-0 bg-white/15 px-3 text-sm text-inherit placeholder:text-current placeholder:opacity-70 focus:bg-white focus:text-slate-900 focus:outline-none lg:w-52" />
+          </form>
+          <Link href={href(site, '/search')} aria-label="Search" className="rounded-lg p-1.5 opacity-90 hover:bg-white/10 md:hidden"><Search className="size-5" aria-hidden /></Link>
           {office.some(o => o.id === league.id) && (
             <Link href={`/office/${league.slug}`} className="hidden rounded-lg px-3 py-1.5 text-sm font-semibold opacity-90 hover:bg-white/10 sm:block">Office</Link>
           )}

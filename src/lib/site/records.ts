@@ -3,9 +3,9 @@
 // playoffs are kept apart, as the stats pages do. Computed from the cached season stats and kept
 // until a result changes.
 import 'server-only';
-import { asc, eq } from 'drizzle-orm';
+import { and, asc, eq, inArray } from 'drizzle-orm';
 import { db } from '@/db';
-import { seasons } from '@/db/schema';
+import { games as gamesTable, seasons } from '@/db/schema';
 import { cached, scopes } from '@/lib/cache';
 import { fixed, pct } from '@/lib/hockey/format';
 import {
@@ -13,6 +13,7 @@ import {
   type GoalieStat, type PlayerLite, type SkaterStat, type TeamLite, type TeamRow,
 } from '@/lib/hockey/queries';
 import type { League } from '@/lib/leagues';
+import { seasonArchive } from './seasons';
 
 export const RECORDS_TOP = 10;
 
@@ -29,6 +30,8 @@ export interface RecordEntry {
   opponent: TeamLite | null;
   /** games played or minutes behind a rate (shown under it) */
   detail: string | null;
+  /** from the season still being played: "(so far)" */
+  soFar?: boolean;
 }
 
 export interface RecordList {
@@ -68,6 +71,23 @@ function rank<T>(rows: T[], value: (r: T) => number | null | undefined, entry: (
 }
 
 const blank = { season: null, gameId: null, date: null, opponent: null, detail: null };
+
+/**
+ * Each team's longest run of wins in a list of games (oldest first). A loss of any kind or a tie
+ * ends a run. Pure, for the tests.
+ */
+export function winStreaks(games: Array<{ homeTeamId: number; awayTeamId: number; winner: number | null }>): Map<number, number> {
+  const run = new Map<number, number>();
+  const best = new Map<number, number>();
+  for (const g of games) {
+    for (const t of [g.homeTeamId, g.awayTeamId]) {
+      const n = g.winner === t ? (run.get(t) || 0) + 1 : 0;
+      run.set(t, n);
+      if (n > (best.get(t) || 0)) best.set(t, n);
+    }
+  }
+  return best;
+}
 const gp = (n: number) => `${n} GP`;
 
 export function recordBook(league: League, type: 'regular' | 'playoff' = 'regular'): Promise<RecordBook> {
@@ -86,14 +106,15 @@ async function build(league: League, type: 'regular' | 'playoff'): Promise<Recor
   };
   const gameLen = league.rules.periods.count * league.rules.periods.minutes * 60;
 
-  type SeasonLine = { seasonName: string; pid: number; tid: number; gp: number; g: number; a: number; pts: number; pim: number };
-  type GoalieSeason = { seasonName: string; pid: number; tid: number; gp: number; w: number; so: number; sa: number; ga: number; toi: number };
+  type SeasonLine = { seasonName: string; soFar: boolean; pid: number; tid: number; gp: number; g: number; a: number; pts: number; pim: number; ppg: number; shg: number; pm: number };
+  type GoalieSeason = { seasonName: string; soFar: boolean; pid: number; tid: number; gp: number; w: number; so: number; sa: number; ga: number; toi: number };
   type Career = { pid: number; tid: number; gp: number; g: number; a: number; pts: number; pim: number; seasons: number };
   type GoalieCareer = { pid: number; tid: number; gp: number; w: number; so: number; sa: number; ga: number; toi: number };
-  type GameLine = { gameId: number; date: string; pid: number; tid: number; opp: number; g: number; pts: number };
+  type GameLine = { gameId: number; date: string; pid: number; tid: number; opp: number; g: number; a: number; pts: number };
   type GoalieGame = { gameId: number; date: string; pid: number; tid: number; opp: number; saves: number };
   type TeamGame = { gameId: number; date: string; tid: number; opp: number; goals: number; margin: number };
-  type TeamSeason = { seasonName: string; tid: number; gp: number; w: number; pts: number; gf: number; diff: number; pct: number };
+  type TeamSeason = { seasonName: string; soFar: boolean; tid: number; gp: number; w: number; pts: number; gf: number; ga: number; diff: number; pct: number; streak: number };
+  type PlayoffYear = { seasonName: string; soFar: boolean; tid: number; w: number; gp: number };
 
   const seasonLines: SeasonLine[] = [];
   const goalieSeasons: GoalieSeason[] = [];
@@ -103,6 +124,12 @@ async function build(league: League, type: 'regular' | 'playoff'): Promise<Recor
   const goalieGames: GoalieGame[] = [];
   const teamGames: TeamGame[] = [];
   const teamSeasons: TeamSeason[] = [];
+  const playoffYears: PlayoffYear[] = [];
+  // the season still being played (games of this type left to play): its records are "so far"
+  const current = seasonRows.find(s => s.isCurrent);
+  const [left] = current ? await db.select({ id: gamesTable.id }).from(gamesTable)
+    .where(and(eq(gamesTable.seasonId, current.id), eq(gamesTable.gameType, type), inArray(gamesTable.status, ['scheduled', 'live']))).limit(1) : [];
+  const underwayId = left ? current!.id : null;
   let gamesCounted = 0;
   let seasonsCounted = 0;
   let through: string | null = null;
@@ -117,19 +144,23 @@ async function build(league: League, type: 'regular' | 'playoff'): Promise<Recor
     gamesCounted += sd.games.length;
     const last = sd.games[sd.games.length - 1].date;
     if (!through || last > through) through = last;
+    const soFar = s.id === underwayId;
 
     // a skater's season, all teams together (shown with the team played for most); goalies have their own lists
     const bySkater = new Map<number, SkaterStat[]>();
     for (const r of sk) if (r.position !== 'G') bySkater.set(r.playerId, [...(bySkater.get(r.playerId) || []), r]);
     for (const [pid, rows] of bySkater) {
       const main = [...rows].sort((a, b) => b.gp - a.gp)[0];
-      const line: SeasonLine = { seasonName: s.name, pid, tid: main.teamId, gp: 0, g: 0, a: 0, pts: 0, pim: 0 };
+      const line: SeasonLine = { seasonName: s.name, soFar, pid, tid: main.teamId, gp: 0, g: 0, a: 0, pts: 0, pim: 0, ppg: 0, shg: 0, pm: 0 };
       for (const r of rows) {
         line.gp += r.gp;
         line.g += r.g;
         line.a += r.a;
         line.pts += r.pts;
         line.pim += r.pim;
+        line.ppg += r.ppg;
+        line.shg += r.shg;
+        line.pm += r.pm;
       }
       seasonLines.push(line);
       const c = career.get(pid) || { pid, tid: main.teamId, gp: 0, g: 0, a: 0, pts: 0, pim: 0, seasons: 0 };
@@ -147,7 +178,7 @@ async function build(league: League, type: 'regular' | 'playoff'): Promise<Recor
     for (const r of gk) byGoalie.set(r.playerId, [...(byGoalie.get(r.playerId) || []), r]);
     for (const [pid, rows] of byGoalie) {
       const main = [...rows].sort((a, b) => b.gp - a.gp)[0];
-      const line: GoalieSeason = { seasonName: s.name, pid, tid: main.teamId, gp: 0, w: 0, so: 0, sa: 0, ga: 0, toi: 0 };
+      const line: GoalieSeason = { seasonName: s.name, soFar, pid, tid: main.teamId, gp: 0, w: 0, so: 0, sa: 0, ga: 0, toi: 0 };
       for (const r of rows) {
         line.gp += r.gp;
         line.w += r.w;
@@ -178,7 +209,7 @@ async function build(league: League, type: 'regular' | 'playoff'): Promise<Recor
         const k = `${pid}:${tid}`;
         let r = pts.get(k);
         if (!r) {
-          r = { gameId: g.id, date: g.date, pid, tid, opp: opp(tid), g: 0, pts: 0 };
+          r = { gameId: g.id, date: g.date, pid, tid, opp: opp(tid), g: 0, a: 0, pts: 0 };
           pts.set(k, r);
         }
         return r;
@@ -189,7 +220,12 @@ async function build(league: League, type: 'regular' | 'playoff'): Promise<Recor
           r.g++;
           r.pts++;
         }
-        for (const aid of [gl.assist1Id, gl.assist2Id]) if (aid) P(aid, gl.teamId).pts++;
+        for (const aid of [gl.assist1Id, gl.assist2Id]) {
+          if (!aid) continue;
+          const r = P(aid, gl.teamId);
+          r.a++;
+          r.pts++;
+        }
       }
       gameLines.push(...pts.values());
       for (const gr of an.goalies) {
@@ -201,8 +237,22 @@ async function build(league: League, type: 'regular' | 'playoff'): Promise<Recor
       );
     }
 
+    const winner = (g: (typeof sd.games)[number]) => sd.analyses.get(g.id)?.winner ?? (g.homeScore > g.awayScore ? g.homeTeamId : g.awayScore > g.homeScore ? g.awayTeamId : null);
+    const streaks = winStreaks(sd.games.map(g => ({ homeTeamId: g.homeTeamId, awayTeamId: g.awayTeamId, winner: winner(g) })));
     for (const r of st?.rows || []) {
-      if (r.gp) teamSeasons.push({ seasonName: s.name, tid: r.team.id, gp: r.gp, w: r.w, pts: r.pts, gf: r.gf, diff: r.diff, pct: r.pct });
+      if (r.gp) teamSeasons.push({ seasonName: s.name, soFar, tid: r.team.id, gp: r.gp, w: r.w, pts: r.pts, gf: r.gf, ga: r.ga, diff: r.diff, pct: r.pct, streak: streaks.get(r.team.id) || 0 });
+    }
+    if (type === 'playoff') {
+      const year = new Map<number, PlayoffYear>();
+      for (const g of sd.games) {
+        for (const t of [g.homeTeamId, g.awayTeamId]) {
+          const y = year.get(t) || { seasonName: s.name, soFar, tid: t, w: 0, gp: 0 };
+          y.gp++;
+          if (winner(g) === t) y.w++;
+          year.set(t, y);
+        }
+      }
+      playoffYears.push(...year.values());
     }
   }
 
@@ -219,7 +269,25 @@ async function build(league: League, type: 'regular' | 'playoff'): Promise<Recor
   const teamGpMin = Math.max(5, Math.ceil(Math.max(0, ...teamSeasons.map(t => t.gp)) / 3));
 
   const careerEntry = (c: { pid: number; tid: number; gp: number }) => ({ ...blank, player: player(c.pid), team: team(c.tid), detail: gp(c.gp) });
-  const seasonEntry = (l: { pid: number; tid: number; gp: number; seasonName: string }) => ({ ...blank, player: player(l.pid), team: team(l.tid), season: l.seasonName, detail: gp(l.gp) });
+  const seasonEntry = (l: { pid: number; tid: number; gp: number; seasonName: string; soFar: boolean }) => ({ ...blank, player: player(l.pid), team: team(l.tid), season: l.seasonName, detail: gp(l.gp), soFar: l.soFar });
+  const teamEntry = (t: { tid: number; gp: number; seasonName: string; soFar: boolean }) => ({ ...blank, player: null, team: team(t.tid), season: t.seasonName, detail: gp(t.gp), soFar: t.soFar });
+  const hasPm = seasonLines.some(l => l.pm !== 0);
+  const signed = (v: number) => (v > 0 ? `+${v}` : String(v));
+
+  // championships: each team's titles, ties going to whoever got there first
+  const titles = new Map<number, { tid: number; n: number; seasons: string[]; reached: number }>();
+  if (type === 'playoff') {
+    const archive = [...(await seasonArchive(league))].reverse();
+    archive.forEach((x, i) => {
+      if (!x.champion) return;
+      const t = titles.get(x.champion.id) || { tid: x.champion.id, n: 0, seasons: [], reached: 0 };
+      t.n++;
+      t.seasons.push(x.season.name);
+      t.reached = i;
+      titles.set(t.tid, t);
+    });
+  }
+  const titleRows = [...titles.values()].sort((a, b) => b.reached - a.reached);
   const gameEntry = (l: { pid: number; tid: number; gameId: number; date: string; opp: number }) => ({ ...blank, player: player(l.pid), team: team(l.tid), gameId: l.gameId, date: l.date, opponent: team(l.opp) });
   const n = (v: number) => String(v);
 
@@ -251,6 +319,9 @@ async function build(league: League, type: 'regular' | 'playoff'): Promise<Recor
       { key: 'pts', title: 'Points', entries: rank(seasonLines, l => l.pts, (l, v) => ({ ...seasonEntry(l), shown: n(v) })) },
       { key: 'g', title: 'Goals', entries: rank(seasonLines, l => l.g, (l, v) => ({ ...seasonEntry(l), shown: n(v) })) },
       { key: 'a', title: 'Assists', entries: rank(seasonLines, l => l.a, (l, v) => ({ ...seasonEntry(l), shown: n(v) })) },
+      { key: 'ppg', title: 'Power-play goals', entries: rank(seasonLines, l => l.ppg, (l, v) => ({ ...seasonEntry(l), shown: n(v) })) },
+      { key: 'shg', title: 'Short-handed goals', entries: rank(seasonLines, l => l.shg, (l, v) => ({ ...seasonEntry(l), shown: n(v) })) },
+      ...(hasPm ? [{ key: 'pm', title: 'Plus/minus', entries: rank(seasonLines, l => l.pm, (l, v) => ({ ...seasonEntry(l), shown: signed(v) })) }] : []),
       { key: 'pim', title: 'Penalty minutes', entries: rank(seasonLines, l => l.pim, (l, v) => ({ ...seasonEntry(l), shown: n(v) })) },
     ],
     seasonGoalies: [
@@ -267,20 +338,32 @@ async function build(league: League, type: 'regular' | 'playoff'): Promise<Recor
     ],
     teamSeason: type === 'regular'
       ? [
-        { key: 'pts', title: 'Points', entries: rank(teamSeasons, t => t.pts, (t, v) => ({ ...blank, player: null, team: team(t.tid), season: t.seasonName, detail: gp(t.gp), shown: n(v) })) },
-        { key: 'w', title: 'Wins', entries: rank(teamSeasons, t => t.w, (t, v) => ({ ...blank, player: null, team: team(t.tid), season: t.seasonName, detail: gp(t.gp), shown: n(v) })) },
-        { key: 'gf', title: 'Goals', entries: rank(teamSeasons, t => t.gf, (t, v) => ({ ...blank, player: null, team: team(t.tid), season: t.seasonName, detail: gp(t.gp), shown: n(v) })) },
+        { key: 'pts', title: 'Points', entries: rank(teamSeasons, t => t.pts, (t, v) => ({ ...teamEntry(t), shown: n(v) })) },
+        { key: 'w', title: 'Wins', entries: rank(teamSeasons, t => t.w, (t, v) => ({ ...teamEntry(t), shown: n(v) })) },
+        { key: 'gf', title: 'Goals', entries: rank(teamSeasons, t => t.gf, (t, v) => ({ ...teamEntry(t), shown: n(v) })) },
         {
           key: 'pct', title: 'Points percentage', note: `At least ${teamGpMin} games.`,
-          entries: rank(teamSeasons.filter(t => t.gp >= teamGpMin), t => t.pct, (t, v) => ({ ...blank, player: null, team: team(t.tid), season: t.seasonName, detail: gp(t.gp), shown: pct(v) })),
+          entries: rank(teamSeasons.filter(t => t.gp >= teamGpMin), t => t.pct, (t, v) => ({ ...teamEntry(t), shown: pct(v) })),
         },
         {
-          key: 'diff', title: 'Goal differential', entries: rank(teamSeasons, t => t.diff, (t, v) => ({ ...blank, player: null, team: team(t.tid), season: t.seasonName, detail: gp(t.gp), shown: `+${v}` })),
+          key: 'diff', title: 'Goal differential', entries: rank(teamSeasons, t => t.diff, (t, v) => ({ ...teamEntry(t), shown: `+${v}` })),
         },
+        {
+          key: 'ga', title: 'Fewest goals against', note: `Whole seasons only, at least ${teamGpMin} games.`,
+          entries: rank(teamSeasons.filter(t => !t.soFar && t.gp >= teamGpMin), t => t.ga, (t, v) => ({ ...teamEntry(t), shown: n(v) }), { low: true }),
+        },
+        { key: 'streak', title: 'Longest winning streak', entries: rank(teamSeasons, t => (t.streak >= 2 ? t.streak : 0), (t, v) => ({ ...teamEntry(t), shown: n(v) })) },
       ]
-      : [],
+      : [
+        {
+          key: 'titles', title: 'Championships',
+          entries: rank(titleRows, t => t.n, (t, v) => ({ ...blank, player: null, team: team(t.tid), detail: t.seasons.join(', '), shown: n(v) })),
+        },
+        { key: 'pw', title: 'Playoff wins in one year', entries: rank(playoffYears, y => y.w, (y, v) => ({ ...teamEntry(y), shown: n(v) })) },
+      ],
     game: [
       { key: 'g', title: 'Goals by a player', entries: rank(gameLines, l => (l.g >= 2 ? l.g : 0), (l, v) => ({ ...gameEntry(l), shown: n(v) })) },
+      { key: 'a', title: 'Assists by a player', entries: rank(gameLines, l => (l.a >= 2 ? l.a : 0), (l, v) => ({ ...gameEntry(l), shown: n(v) })) },
       { key: 'pts', title: 'Points by a player', entries: rank(gameLines, l => (l.pts >= 3 ? l.pts : 0), (l, v) => ({ ...gameEntry(l), shown: n(v) })) },
       { key: 'sv', title: 'Saves by a goalie', entries: rank(goalieGames, l => l.saves, (l, v) => ({ ...gameEntry(l), shown: n(v) })) },
       { key: 'tg', title: 'Goals by a team', entries: rank(teamGames, t => t.goals, (t, v) => ({ ...blank, player: null, team: team(t.tid), gameId: t.gameId, date: t.date, opponent: team(t.opp), shown: n(v) })) },

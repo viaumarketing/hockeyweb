@@ -1,5 +1,8 @@
 // GET /api/v2/leagues/:slug/teams/:team?season=: a team (by slug or id), its place, its roster
-// with each player's season, its last results and its next games.
+// with each player's season, its staff, its last results and its next games.
+import { and, asc, eq } from 'drizzle-orm';
+import { db } from '@/db';
+import { staff } from '@/db/schema';
 import { goalieStatsFor, scheduleFor, skaterStatsFor, teamRoster } from '@/lib/hockey/queries';
 import { leagueAbsoluteUrl } from '@/lib/leagues';
 import { absolute, ApiError, apiLeague, apiSeason, gameJson, json, preflight, route, seasonJson, statLine, teamJson } from '@/lib/site/api';
@@ -15,13 +18,15 @@ export const GET = route<{ slug: string; team: string }>(async (url, { slug, tea
   const team = await findTeam(league.id, key);
   if (!team) throw new ApiError(404, 'The league has no team with that slug or id.');
   const season = await apiSeason(league, url);
-  const [place, roster, games, skaters, goalies, site] = await Promise.all([
+  const [place, roster, games, skaters, goalies, site, staffRows] = await Promise.all([
     teamPlace(league, season.id, team.id),
     teamRoster(league.id, season.id, team.id),
     scheduleFor(league, season.id, { teamId: team.id }),
     skaterStatsFor(league, season.id),
     goalieStatsFor(league, season.id),
     leagueAbsoluteUrl(league),
+    db.select({ name: staff.name, role: staff.role }).from(staff)
+      .where(and(eq(staff.leagueId, league.id), eq(staff.teamId, team.id))).orderBy(asc(staff.sortOrder), asc(staff.id)),
   ]);
   const regulation = league.rules.periods.count;
   const sk = new Map(skaters.filter(r => r.teamId === team.id).map(r => [r.playerId, r]));
@@ -49,10 +54,13 @@ export const GET = route<{ slug: string; team: string }>(async (url, { slug, tea
       return {
         id: p.id, firstName: p.firstName, lastName: p.lastName, number: r.number, position: p.position, letter: r.letter, status: r.status,
         shoots: p.shoots, height: p.height, weight: p.weight, hometown: p.hometown, photo: absolute(mediaUrl(p.photoKey)),
+        // birthdates stay private: the year only
+        birthYear: p.birthdate ? Number(p.birthdate.slice(0, 4)) : null,
         stats: s ? (p.position === 'G' ? statLine(GOALIE_COLUMNS, gl.get(p.id)!) : statLine(SKATER_COLUMNS, sk.get(p.id)!)) : null,
         url: `${site}/players/${p.id}`,
       };
     }),
+    staff: staffRows.map(s => ({ name: s.name, role: s.role })),
     recent: played.slice(-5).reverse().map(g => gameJson(g, site, regulation)),
     upcoming: next.slice(0, 5).map(g => gameJson(g, site, regulation)),
   }, 120);

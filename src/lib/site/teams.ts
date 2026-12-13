@@ -10,6 +10,7 @@ import {
 } from '@/lib/hockey/queries';
 import type { StandingsRow } from '@/lib/hockey/standings';
 import type { League } from '@/lib/leagues';
+import { suspendedNow } from './discipline';
 import { withExtras } from './scores';
 
 /** A team of the league by its slug or id. */
@@ -90,6 +91,8 @@ export async function teamPageData(league: League, seasonId: number, team: TeamR
     recent: recent.map(g => card(g.id)!).filter(Boolean),
     upcoming: upcoming.map(g => card(g.id)!).filter(Boolean),
     roster: roster.filter(r => r.status !== 'released' && r.status !== 'traded'),
+    /** players serving (or about to serve) a published suspension: the SUSP mark */
+    suspended: new Set((await suspendedNow(league.id)).keys()),
     skaters,
     goalies,
     skaterById: new Map(skAll.filter(r => r.teamId === team.id).map(r => [r.playerId, r])),

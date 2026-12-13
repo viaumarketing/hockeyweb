@@ -9,6 +9,7 @@ import { games } from '@/db/schema';
 import { TeamLogo } from '@/components/hockey/TeamLogo';
 import { AutoSelect } from '@/components/site/AutoSelect';
 import { FilterForm } from '@/components/site/Filters';
+import { MilestoneList } from '@/components/site/Milestones';
 import { Page, SectionTitle } from '@/components/site/Section';
 import { Card } from '@/components/ui/Card';
 import { Empty } from '@/components/ui/Empty';
@@ -16,6 +17,7 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { formatDay } from '@/lib/dates';
 import { href, type Site } from '@/lib/leagues';
 import { one, siteOr404 } from '@/lib/site/params';
+import { latestMilestones } from '@/lib/site/milestones';
 import { recordBook, type RecordEntry, type RecordList } from '@/lib/site/records';
 
 export async function generateMetadata({ params, searchParams }: PageProps<'/[league]/records'>): Promise<Metadata> {
@@ -39,7 +41,7 @@ export default async function RecordsPage({ params, searchParams }: PageProps<'/
   const playoffsAsked = one((await searchParams).type) === 'playoff';
   const withPlayoffs = await hasPlayoffGames(league.id);
   const type = playoffsAsked && withPlayoffs ? 'playoff' : 'regular';
-  const book = await recordBook(league, type);
+  const [book, milestones] = await Promise.all([recordBook(league, type), latestMilestones(league, 10)]);
   const what = type === 'playoff' ? 'Playoffs' : 'Regular season';
 
   return (
@@ -73,7 +75,7 @@ export default async function RecordsPage({ params, searchParams }: PageProps<'/
           </section>
           {book.teamSeason.length > 0 && (
             <section aria-labelledby="teams">
-              <SectionTitle id="teams" title="Teams, single season" />
+              <SectionTitle id="teams" title={type === 'playoff' ? 'Teams' : 'Teams, single season'} />
               <Lists site={site} lists={book.teamSeason} />
             </section>
           )}
@@ -81,6 +83,14 @@ export default async function RecordsPage({ params, searchParams }: PageProps<'/
             <SectionTitle id="game" title="Single game" />
             <Lists site={site} lists={book.game} />
           </section>
+          {milestones.length > 0 && (
+            <section aria-labelledby="milestones">
+              <SectionTitle id="milestones" title="Latest milestones" />
+              <Card className="max-w-2xl">
+                <MilestoneList items={milestones} playerHref={pid => href(site, `/players/${pid}`)} gameHref={gid => href(site, `/games/${gid}`)} showGame />
+              </Card>
+            </section>
+          )}
         </div>
       )}
     </Page>
@@ -123,7 +133,7 @@ function Row({ site, e, place, tie }: { site: Site; e: RecordEntry; place: numbe
         {formatDay(e.date, 'medium')} vs {e.opponent?.abbr ?? 'opponent'}
       </Link>
     )
-    : [e.player ? e.team.abbr : null, e.season, e.detail].filter(Boolean).join(' · ');
+    : [e.player ? e.team.abbr : null, e.season ? `${e.season}${e.soFar ? ' (so far)' : ''}` : null, e.detail].filter(Boolean).join(' · ');
   return (
     <li className="flex items-center gap-3 px-4 py-2.5">
       <span className={`w-5 shrink-0 text-right text-xs tabular-nums ${tie ? 'text-slate-300' : 'text-slate-400'}`}>{tie ? '=' : place}</span>

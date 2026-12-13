@@ -32,6 +32,8 @@ export interface RecapStar { rank: number; player: RecapPlayer; side: Side | nul
 export interface RecapRecord { w: number; l: number; otl: number; sol: number; t: number }
 export interface RecapSeries { bestOf: number; need: number; round: string; home: number; away: number }
 export interface RecapNext { date: string; time: string | null; home: boolean; opp: RecapTeam | null }
+/** What a player reached in the game: a career total ("reached 50 career points") or a big night (a hat trick). */
+export interface RecapMilestone { player: RecapPlayer; side: Side; kind: 'career' | 'night'; label: string; phrase: string }
 export interface RecapFacts {
   id: number;
   type: string;
@@ -64,6 +66,8 @@ export interface RecapFacts {
   series: RecapSeries | null;
   next: { home: RecapNext | null; away: RecapNext | null };
   league: string;
+  /** career milestones and big nights, when the league has its whole history on the site (left out when none) */
+  milestones?: RecapMilestone[];
 }
 export interface RecapText {
   title: string;
@@ -357,6 +361,11 @@ export function writeRecap(f: RecapFacts): RecapText {
     gp.push(`On the power play, ${pp(ws)} and ${pp(ls)}.`);
   }
   if (gp.length) P.push(gp.join(' '));
+
+  // career milestones reached in the game: a sentence for up to three players
+  const reached = new Map<number, RecapMilestone[]>();
+  for (const m of f.milestones || []) if (m.kind === 'career') reached.set(m.player.id, [...(reached.get(m.player.id) || []), m]);
+  if (reached.size) P.push(`${cap(and([...reached.values()].slice(0, 3).map(list => `${nm(list[0].player)} ${and(list.map(m => m.phrase))}`)))} in the game.`);
 
   // where it leaves them
   if (series && !tie) {

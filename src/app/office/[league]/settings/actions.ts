@@ -34,7 +34,10 @@ const profileSchema = z.object({
   tagline: f.optional(160),
   about: f.optional(20_000).transform(multiline),
   contactEmail: f.optional(254),
+  contactPhone: f.optional(40),
+  mailingAddress: f.optional(300).transform(multiline),
   websiteUrl: f.optional(300),
+  historyComplete: f.bool(),
   status: z.enum(['active', 'hidden', 'archived']),
   listed: f.bool(),
   ...Object.fromEntries(SOCIAL.map(k => [`social_${k}`, f.optional(300)])) as Record<`social_${(typeof SOCIAL)[number]}`, ReturnType<typeof f.optional>>,
@@ -71,7 +74,8 @@ export async function saveProfile(slug: string, _prev: FormState, fd: FormData):
     await tx.update(leagues).set({
       name: d.name, shortName: d.shortName, abbreviation: d.abbreviation, level: d.level, region: d.region, country: d.country,
       timezone: d.timezone, tagline: d.tagline, about: d.about, contactEmail: d.contactEmail?.toLowerCase() ?? null,
-      websiteUrl: website, social, status, listed: d.listed,
+      websiteUrl: website, social, status, listed: d.listed, contactPhone: d.contactPhone, mailingAddress: d.mailingAddress,
+      settings: d.historyComplete ? sql`${leagues.settings} || '{"historyComplete":true}'::jsonb` : sql`${leagues.settings} - 'historyComplete'`,
     }).where(eq(leagues.id, o.league.id));
     if (tzChanged) {
       // Games keep the date and time typed for them, on the league's new clock. Their moments

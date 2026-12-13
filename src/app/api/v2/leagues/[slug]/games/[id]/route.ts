@@ -4,6 +4,7 @@ import { decorate, gameDetail, getGame } from '@/lib/hockey/queries';
 import { leagueAbsoluteUrl } from '@/lib/leagues';
 import { ApiError, apiLeague, gameJson, json, personJson, preflight, route, teamJson } from '@/lib/site/api';
 import { gameCrew } from '@/lib/site/game';
+import { gameOfficial } from '@/lib/site/game-extras';
 
 export const dynamic = 'force-dynamic';
 export const OPTIONS = preflight;
@@ -12,7 +13,7 @@ export const GET = route<{ slug: string; id: string }>(async (_url, { slug, id }
   const league = await apiLeague(slug);
   const row = /^\d{1,9}$/.test(id) ? await getGame(Number(id)) : null;
   if (!row || row.leagueId !== league.id || row.autoCancelled) throw new ApiError(404, 'The league has no game with that id.');
-  const [d, [g], crew, site] = await Promise.all([gameDetail(league, row.id), decorate(league.id, [row]), gameCrew(row.id), leagueAbsoluteUrl(league)]);
+  const [d, [g], crew, site, official] = await Promise.all([gameDetail(league, row.id), decorate(league.id, [row]), gameCrew(row.id), leagueAbsoluteUrl(league), gameOfficial(row)]);
   if (!d) throw new ApiError(404, 'The league has no game with that id.');
   const regulation = league.rules.periods.count;
   const H = row.homeTeamId;
@@ -25,7 +26,11 @@ export const GET = route<{ slug: string; id: string }>(async (_url, { slug, id }
     pim: d.pim[tid] ?? 0,
   });
   return json({
-    game: { ...gameJson(g, site, regulation), attendance: row.attendance, notes: row.notes },
+    game: {
+      ...gameJson(g, site, regulation), attendance: row.attendance, notes: row.notes,
+      // a final result the league made official: signed by the referee, or approved by the office
+      official: !!official, officialAt: official ? official.at.toISOString() : null, officialBy: official ? (official.byReferee ? 'referee' : 'office') : null,
+    },
     periods: d.periods.map(p => ({ number: p.n, label: p.label })),
     away: side(A),
     home: side(H),

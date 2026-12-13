@@ -6,7 +6,10 @@ import { notFound } from 'next/navigation';
 import { Award } from 'lucide-react';
 import { TeamLogo } from '@/components/hockey/TeamLogo';
 import { AutoSelect } from '@/components/site/AutoSelect';
+import { DisciplineTable, SuspensionBanner } from '@/components/site/Discipline';
 import { FilterForm, qs } from '@/components/site/Filters';
+import { MilestoneList } from '@/components/site/Milestones';
+import { MovementCard } from '@/components/site/Movement';
 import { RosterStatus, TeamCell } from '@/components/site/People';
 import { Page, SectionTitle } from '@/components/site/Section';
 import { Avatar } from '@/components/ui/Avatar';
@@ -16,7 +19,11 @@ import { PillLinks } from '@/components/ui/Tabs';
 import { cx } from '@/lib/cx';
 import { ageOn, formatDay } from '@/lib/dates';
 import { fixed, pct, plusMinus, posName, toi } from '@/lib/hockey/format';
+import { leagueTeams } from '@/lib/hockey/queries';
 import { href } from '@/lib/leagues';
+import { publicSuspensions, versus, type GameBrief } from '@/lib/site/discipline';
+import { playerMilestones } from '@/lib/site/milestones';
+import { playerMovement } from '@/lib/site/movement';
 import { intParam, one, siteOr404 } from '@/lib/site/params';
 import { getPlayer, playerPageData, type CareerLine, type PlayerPageData } from '@/lib/site/players';
 import type { SplitRow } from '@/lib/site/splits';
@@ -63,7 +70,16 @@ export default async function PlayerPage({ params, searchParams }: PageProps<'/[
   const p = await getPlayer(league.id, intParam(id, 0));
   if (!p) notFound();
   const askedSeason = intParam(sp.season, 0);
-  const d = await playerPageData(league, p, { seasonId: askedSeason || null, type: one(sp.type) === 'playoff' ? 'playoff' : 'regular' });
+  const [d, discipline, movement, teamMap, milestones] = await Promise.all([
+    playerPageData(league, p, { seasonId: askedSeason || null, type: one(sp.type) === 'playoff' ? 'playoff' : 'regular' }),
+    publicSuspensions(league.id, { playerId: p.id }),
+    playerMovement(league.id, p.id),
+    leagueTeams(league.id),
+    playerMilestones(league, p.id, 10),
+  ]);
+  const susp = discipline.find(s => s.current) ?? null;
+  const abbr = (tid: number) => { const t = teamMap.get(tid); return t ? t.abbr || t.name : '?'; };
+  const vs = (g: GameBrief, tid: number) => versus(g, tid, abbr);
   const name = `${p.firstName} ${p.lastName}`;
   const team = d.currentTeam;
   const entry = d.current;
@@ -96,6 +112,7 @@ export default async function PlayerPage({ params, searchParams }: PageProps<'/[
               <span>{posName(p.position)}</span>
               {entry?.letter && <span title={entry.letter === 'C' ? 'Captain' : 'Alternate captain'}>· {entry.letter === 'C' ? 'Captain' : 'Alternate'}</span>}
               {entry && entry.status !== 'active' && <RosterStatus status={entry.status} />}
+              {susp?.state === 'active' && <span className="rounded bg-red-600 px-2 py-0.5 text-xs font-bold tracking-wider text-white">Suspended</span>}
             </p>
             <h1 className="mt-1 font-display text-4xl font-extrabold uppercase leading-none tracking-tight sm:text-5xl">
               <span className="block text-2xl font-bold opacity-90 sm:text-3xl">{p.firstName}</span>
@@ -120,6 +137,7 @@ export default async function PlayerPage({ params, searchParams }: PageProps<'/[
       </div>
 
       <Page>
+        {susp && <SuspensionBanner s={susp} gameHref={gameHref} vs={vs} suspensionsHref={href(site, '/suspensions')} />}
         {(sk || gl) && d.current && (
           <Card className="mb-8">
             <CardHeader title={`${d.current.seasonName} season`} subtitle="Regular season" />
@@ -178,6 +196,11 @@ export default async function PlayerPage({ params, searchParams }: PageProps<'/[
               )}
               {d.log.length ? <GameLog d={d} gameHref={gameHref} /> : <Empty title="No games yet">{d.logSeason ? `No ${d.type === 'playoff' ? 'playoff' : ''} games in ${d.logSeason.seasonName} yet.` : 'No games yet.'}</Empty>}
             </section>
+
+            {discipline.length > 0 && (
+              <DisciplineTable list={discipline} gameHref={gameHref} vs={vs} suspensionsHref={href(site, '/suspensions')}
+                teamLabel={tid => { const t = teamMap.get(tid); return t ? <TeamCell team={t} href={teamHref(t.slug)} size={20} /> : '—'; }} />
+            )}
           </div>
 
           <aside className="min-w-0 space-y-6">
@@ -203,6 +226,14 @@ export default async function PlayerPage({ params, searchParams }: PageProps<'/[
                 </ul>
               </Card>
             )}
+            {milestones.length > 0 && (
+              <Card>
+                <CardHeader title="Milestones" />
+                <MilestoneList items={milestones} playerHref={pid => href(site, `/players/${pid}`)} gameHref={gameHref} showPlayer={false} showGame />
+              </Card>
+            )}
+            <MovementCard m={movement} teams={teamMap} listHref={slug => href(site, `/lists/${slug}`)} teamHref={teamHref}
+              transactionsHref={sid => href(site, `/transactions${qs({ season: sid })}`)} />
             {d.splits.map(g => (
               <Card key={g.title}>
                 <CardHeader title={g.title} subtitle={d.logSeason ? `${d.logSeason.seasonName}${d.type === 'playoff' ? ' playoffs' : ''}` : undefined} />

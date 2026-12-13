@@ -43,6 +43,13 @@
       "when": 1797151492932,
       "tag": "0005_console",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797197126528,
+      "tag": "0006_public",
+      "breakpoints": true
     }
   ]
 }

@@ -9,6 +9,8 @@ import { daysBetween, localParts } from '@/lib/dates';
 import { gameDetail, type GameRow, type PlayerRef } from '@/lib/hockey/queries';
 import { periodLengthSec } from '@/lib/hockey/settings';
 import type { League } from '@/lib/leagues';
+import { milestonePhrase } from '@/lib/hockey/milestones';
+import { gameMilestones } from '@/lib/site/milestones';
 import type { RecapFacts, RecapNext, RecapPlayer, RecapRecord, RecapSeries, RecapTeam, Side } from './write';
 
 type GameOrder = Pick<GameRow, 'id' | 'date' | 'time'>;
@@ -123,6 +125,9 @@ export async function recapFacts(league: League, gameId: number, madeAt: number 
     nextGame(g, g.awayTeamId),
   ]);
   const ago = daysBetween(g.date, localParts(madeAt, league.timezone).date);
+  const milestones = (await gameMilestones(league, d)).map(m => ({
+    player: { id: m.player.id, name: m.player.name, last: m.player.lastName }, side: side(m.teamId), kind: m.kind, label: m.label, phrase: milestonePhrase(m, m.type),
+  }));
 
   return {
     id: g.id, type: g.gameType, final: (g.finalType as RecapFacts['final']) || 'REG',
@@ -137,5 +142,7 @@ export async function recapFacts(league: League, gameId: number, madeAt: number 
     series,
     next: { home: nextHome, away: nextAway },
     league: league.shortName || league.name,
+    // only when there are some, so the facts of other games (and their hash) stay as they were
+    ...(milestones.length ? { milestones } : {}),
   };
 }

@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { Star } from 'lucide-react';
 import { TeamLogo } from '@/components/hockey/TeamLogo';
+import { SuspTag } from '@/components/site/Discipline';
 import { Avatar } from '@/components/ui/Avatar';
 import { Card, CardHeader } from '@/components/ui/Card';
 import { cx } from '@/lib/cx';
@@ -10,6 +11,10 @@ import { pct, plusMinus, toi } from '@/lib/hockey/format';
 import type { GameDetail, PlayerRef, TeamLite } from '@/lib/hockey/queries';
 
 type Href = (id: number) => string;
+/** The published suspension a penalty led to (event id, player id), for the SUSP tag. */
+type PenaltySusp = (eventId: number, playerId: number | null) => { lengthText: string; kind: string; games: number | null } | null;
+/** Someone of a team serving a suspension in the game. */
+type Sitting = { id: number; playerId: number | null; staff: boolean; name: string; role: string | null; reason: string; note: string };
 
 const playerName = (p: PlayerRef | null | undefined) => (p ? `${p.firstName} ${p.lastName}` : '');
 
@@ -191,7 +196,7 @@ export function ScoringSummary({ d, playerHref }: { d: GameDetail; playerHref: H
   );
 }
 
-export function PenaltySummary({ d, playerHref }: { d: GameDetail; playerHref: Href }) {
+export function PenaltySummary({ d, playerHref, susp }: { d: GameDetail; playerHref: Href; susp?: PenaltySusp }) {
   if (!d.penalties.length) {
     return (
       <Card>
@@ -215,6 +220,10 @@ export function PenaltySummary({ d, playerHref }: { d: GameDetail; playerHref: H
               <p>
                 {x.player ? <Who p={x.player} href={playerHref} /> : <span className="font-medium text-slate-900">Bench</span>}
                 <span className="text-slate-600"> · {x.infraction || 'Penalty'}{x.lengthNote ? ` (${x.lengthNote})` : ''}</span>
+                {(() => {
+                  const s = susp?.(x.id, x.player?.id ?? null);
+                  return s ? <SuspTag className="ml-1.5" title={`Suspended: ${s.lengthText}`}>SUSP{s.kind === 'games' && s.games ? ` ${s.games} GP` : ''}</SuspTag> : null;
+                })()}
               </p>
               {x.servedBy && <p className="text-xs text-slate-500">Served by <Who p={x.servedBy} href={playerHref} short /></p>}
             </div>
@@ -270,7 +279,7 @@ export function GoalieTable({ d, playerHref }: { d: GameDetail; playerHref: Href
   );
 }
 
-export function Lineup({ d, team, playerHref }: { d: GameDetail; team: TeamLite; playerHref: Href }) {
+export function Lineup({ d, team, playerHref, sitting = [] }: { d: GameDetail; team: TeamLite; playerHref: Href; sitting?: Sitting[] }) {
   const rows = (d.lineups[team.id] || []).filter(r => r.position !== 'G');
   const goalies = (d.lineups[team.id] || []).filter(r => r.position === 'G');
   if (!rows.length && !goalies.length) return null;
@@ -316,9 +325,27 @@ export function Lineup({ d, team, playerHref }: { d: GameDetail; team: TeamLite;
                 {t && <td className="num !pr-4">{toi(r.toi)}</td>}
               </tr>
             ))}
+            {sitting.filter(x => x.playerId).map(x => (
+              <tr key={`s${x.id}`} className="[&>td]:bg-red-50/60">
+                <td className="sticky-col !pl-4">
+                  <span className="flex items-center gap-1.5">
+                    <span className="w-8 shrink-0" />
+                    <Link href={playerHref(x.playerId!)} className="font-medium text-slate-900 hover:text-brand hover:underline">{x.name}</Link>
+                    <SuspTag />
+                  </span>
+                </td>
+                <td colSpan={20} className="text-xs text-red-800">Suspended · {x.note} · {x.reason}</td>
+              </tr>
+            ))}
           </tbody>
         </table>
       </div>
+      {sitting.some(x => !x.playerId) && (
+        <p className="border-t border-slate-100 px-5 py-2.5 text-sm text-red-800">
+          <span className="font-semibold">Suspended staff: </span>
+          {sitting.filter(x => !x.playerId).map(x => `${x.role ? `${x.role} ` : ''}${x.name} (${x.note})`).join(' · ')}
+        </p>
+      )}
       {goalies.length > 0 && (
         <p className="border-t border-slate-100 px-5 py-2.5 text-sm text-slate-600">
           <span className="font-semibold text-slate-800">Goalies: </span>

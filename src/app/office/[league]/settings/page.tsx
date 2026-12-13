@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import { ExternalLink } from 'lucide-react';
-import { CheckField, FormFooter, SelectField, StateForm, TextField } from '@/components/people/form';
+import { CheckField, FormFooter, SelectField, StateForm, TextAreaField, TextField } from '@/components/people/form';
 import { MarkdownField } from '@/components/people/MarkdownField';
 import { SectionTabs } from '@/components/people/SectionTabs';
 import { ButtonLink } from '@/components/ui/Button';
@@ -68,6 +68,8 @@ export default async function SettingsPage({ params }: PageProps<'/office/[leagu
           <CardHeader title="Contact & social" subtitle="Shown in the footer of every page of the league's site." />
           <CardBody className="grid gap-5 sm:grid-cols-2">
             <TextField name="contactEmail" type="email" label="Contact email" value={league.contactEmail} maxLength={254} hint="Also the reply-to address of the league's emails." />
+            <TextField name="contactPhone" type="tel" label="Phone" value={league.contactPhone} maxLength={40} />
+            <TextAreaField name="mailingAddress" label="Mailing address" value={league.mailingAddress} rows={3} maxLength={300} />
             <TextField name="websiteUrl" label="Another website" value={league.websiteUrl} maxLength={300} placeholder="https://" />
             {SOCIAL.map(([k, label, ph]) => (
               <TextField key={k} name={`social_${k}`} label={label} value={social[k]} maxLength={300} placeholder={ph} />
@@ -91,6 +93,10 @@ export default async function SettingsPage({ params }: PageProps<'/office/[leagu
             />
             <div className="pt-7">
               <CheckField name="listed" checked={league.listed} label="List the league in the platform's directory" hint="People find it on the Leagues page and with the packages that include it." />
+            </div>
+            <div className="sm:col-span-2">
+              <CheckField name="historyComplete" checked={league.settings.historyComplete === true} label="The site has every game"
+                hint="Turn this on once every season of the league's history is entered. Career milestones (a first goal, a 100th point) and big nights (a hat trick) then show on game pages, recaps, player pages and the record book." />
             </div>
           </CardBody>
         </Card>

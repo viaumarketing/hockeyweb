@@ -25,6 +25,8 @@ export interface LeagueSettings {
   recaps?: { mode?: 'draft' | 'publish' | 'off'; writer?: 'template' | 'claude' };
   /** Default puck-drop time for new games (HH:MM, league time). */
   defaultGameTime?: string;
+  /** Every game of the league's history is on the site: career milestones and big nights show. */
+  historyComplete?: boolean;
   /** Waiver rule (see the waivers module). */
   waivers?: Record<string, unknown>;
   /** Free-form extras a module keeps for itself. */

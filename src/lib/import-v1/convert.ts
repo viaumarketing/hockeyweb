@@ -265,6 +265,8 @@ export interface LeagueFromV1 {
   secondaryColor: string;
   timezone: string;
   contactEmail: string | null;
+  contactPhone: string | null;
+  mailingAddress: string | null;
   social: SocialLinks;
   settings: LeagueSettings;
   /** V1's pass prices (cents; null: not sold) for the league's own package */
@@ -383,8 +385,6 @@ export function leagueFromSettings(raw: Record<string, string | null>, nameOverr
 
   // the rest, in V1's terms, for the modules that use them
   const extras: Record<string, unknown> = {};
-  if (has('contact_phone')) extras.contactPhone = s.contact_phone;
-  if (has('address')) extras.address = s.address;
   const alertsOn = s.alerts_on !== '0';
   const gamedayHour = Number(s.alerts_gameday_hour);
   if (!alertsOn || (Number.isFinite(gamedayHour) && gamedayHour !== 9)) extras.alerts = { on: alertsOn, gamedayHour: Number.isFinite(gamedayHour) ? gamedayHour : 9 };
@@ -429,6 +429,8 @@ export function leagueFromSettings(raw: Record<string, string | null>, nameOverr
     secondaryColor: color(s.accent_color, '#c8102e'),
     timezone,
     contactEmail: email(s.contact_email),
+    contactPhone: has('contact_phone') ? s.contact_phone.trim().slice(0, 40) || null : null,
+    mailingAddress: has('address') ? s.address.trim().slice(0, 300) || null : null,
     social: social({ facebook: s.facebook, instagram: s.instagram, twitter: s.twitter, youtube: s.youtube }),
     settings,
     passes: { month: cents(s.pass_month), season: cents(s.pass_season), currency, sold: access === 'package' },

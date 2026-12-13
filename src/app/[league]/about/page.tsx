@@ -2,7 +2,7 @@
 // the league office, and its partners.
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { Globe, Mail, MapPin } from 'lucide-react';
+import { Globe, Mail, MapPin, Phone } from 'lucide-react';
 import { TeamLogo } from '@/components/hockey/TeamLogo';
 import { Page, SectionTitle } from '@/components/site/Section';
 import { SOCIAL_LABEL } from '@/components/site/SeasonSelect';
@@ -134,7 +134,7 @@ export default async function AboutPage({ params }: PageProps<'/[league]/about'>
         </div>
 
         <aside className="space-y-6">
-          {(league.contactEmail || website || social.length > 0) && (
+          {(league.contactEmail || league.contactPhone || league.mailingAddress || website || social.length > 0) && (
             <Card>
               <CardHeader title="Contact the league" />
               <CardBody className="space-y-3 text-sm">
@@ -142,6 +142,16 @@ export default async function AboutPage({ params }: PageProps<'/[league]/about'>
                   <a href={`mailto:${league.contactEmail}`} className="flex items-center gap-2.5 font-medium text-slate-800 hover:text-brand">
                     <Mail className="size-4 shrink-0 text-slate-400" aria-hidden />{league.contactEmail}
                   </a>
+                )}
+                {league.contactPhone && (
+                  <a href={`tel:${league.contactPhone.replace(/[^\d+]/g, '')}`} className="flex items-center gap-2.5 font-medium text-slate-800 hover:text-brand">
+                    <Phone className="size-4 shrink-0 text-slate-400" aria-hidden />{league.contactPhone}
+                  </a>
+                )}
+                {league.mailingAddress && (
+                  <address className="flex items-start gap-2.5 whitespace-pre-line font-medium not-italic text-slate-800">
+                    <MapPin className="mt-0.5 size-4 shrink-0 text-slate-400" aria-hidden />{league.mailingAddress}
+                  </address>
                 )}
                 {website && (
                   <a href={website} target="_blank" rel="noopener" className="flex items-center gap-2.5 font-medium text-slate-800 hover:text-brand">
