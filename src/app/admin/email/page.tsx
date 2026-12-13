@@ -5,6 +5,7 @@ import { Badge, type Tone } from '@/components/ui/Badge';
 import { Card } from '@/components/ui/Card';
 import { Input, Select } from '@/components/ui/Field';
 import { Notice } from '@/components/ui/Notice';
+import { SubmitButton } from '@/components/ui/SubmitButton';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { PillLinks } from '@/components/ui/Tabs';
 import { requirePlatformAdmin } from '@/lib/auth/viewer';
@@ -13,6 +14,7 @@ import { getGeneralSettings } from '@/lib/commerce/settings';
 import { localParts } from '@/lib/dates';
 import { mailConfigured } from '@/lib/mail';
 import { shortDate } from '@/lib/commerce/pricing';
+import { testEmailAction } from './actions';
 
 export const metadata = { title: 'Email' };
 
@@ -26,7 +28,7 @@ const EMAIL_STATUS: Record<string, { label: string; tone: Tone }> = {
 
 
 export default async function EmailAdmin({ searchParams }: PageProps<'/admin/email'>) {
-  await requirePlatformAdmin();
+  const viewer = await requirePlatformAdmin();
   const sp = await searchParams;
   const one = (k: string) => (typeof sp[k] === 'string' ? (sp[k] as string).slice(0, 100) : '');
   const q = one('q');
@@ -47,7 +49,13 @@ export default async function EmailAdmin({ searchParams }: PageProps<'/admin/ema
   const all = Object.values(counts).reduce((a, n) => a + n, 0);
   return (
     <>
-      <PageHeader title="Email" subtitle="Every message the platform and the leagues sent: receipts, sign-in links, staff invitations, alerts." />
+      <PageHeader title="Email" subtitle="Every message the platform and the leagues sent: receipts, sign-in links, staff invitations, alerts."
+        actions={
+          <form action={testEmailAction} className="flex flex-wrap items-center gap-2">
+            <Input name="to" type="email" defaultValue={viewer.email} aria-label="Send a test email to" className="h-9 w-56" />
+            <SubmitButton variant="secondary" size="sm" pendingText="Sending…">Send a test email</SubmitButton>
+          </form>
+        } />
       {!mailConfigured() && (
         <Notice tone="info" className="mb-4" title="Email isn't connected">
           Messages wait in the outbox. Set RESEND_API_KEY and MAIL_FROM on Railway to send them; anything new then goes out at once.
