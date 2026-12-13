@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { AccountMenu } from '@/components/layout/AccountMenu';
 import { officeLeaguesFor } from '@/lib/auth/office';
 import { getViewer } from '@/lib/auth/viewer';
+import { hasPublicDraft } from '@/lib/draft/read';
 import { href, type Site } from '@/lib/leagues';
 import { LeagueMark } from './LeagueMark';
 import { LeagueNav } from './LeagueNav';
@@ -11,6 +12,7 @@ export async function LeagueHeader({ site, hasPlayoffs, hasVideo, hasMoves = fal
   // custom domains don't share the platform's sign-in cookie
   const viewer = site.mode === 'domain' ? null : await getViewer();
   const office = await officeLeaguesFor(viewer);
+  const hasDraft = await hasPublicDraft(league.id);
   const nav = [
     { href: href(site, '/'), label: 'Home', exact: true },
     { href: href(site, '/scores'), label: 'Scores' },
@@ -20,6 +22,7 @@ export async function LeagueHeader({ site, hasPlayoffs, hasVideo, hasMoves = fal
     ...(hasPlayoffs ? [{ href: href(site, '/playoffs'), label: 'Playoffs' }] : []),
     { href: href(site, '/news'), label: 'News' },
     ...(hasMoves ? [{ href: href(site, '/transactions'), label: 'Transactions' }] : []),
+    ...(hasDraft ? [{ href: href(site, '/draft'), label: 'Draft' }] : []),
     ...(hasVideo ? [{ href: href(site, '/watch'), label: 'Watch' }] : []),
   ];
   return (
