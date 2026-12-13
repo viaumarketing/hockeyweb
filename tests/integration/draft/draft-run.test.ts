@@ -214,4 +214,27 @@ describe.skipIf(!ok)('a draft from setup to the last pick', async () => {
     const summaries = await read.leagueDrafts(admin.league.id, { publicOnly: true });
     expect(summaries.map(s => [s.id, s.picks, s.made])).toEqual([[draftId, 8, 3]]);
   });
+  it('answers in the public API, without birth dates, and only for public drafts', async () => {
+    const ctx = <P,>(p: P) => ({ params: Promise.resolve(p) });
+    const req = (path: string) => new Request(`http://localhost/api/v2/leagues/draftl${path}`);
+    const { GET: list } = await import('@/app/api/v2/leagues/[slug]/drafts/route');
+    const { GET: one } = await import('@/app/api/v2/leagues/[slug]/drafts/[draft]/route');
+    const { GET: status } = await import('@/app/api/v2/leagues/[slug]/drafts/[draft]/status/route');
+    const all = await (await list(req('/drafts'), ctx({ slug: 'draftl' }))).json();
+    expect(all.drafts).toEqual([expect.objectContaining({ id: draftId, slug: 'bantam-draft-2026', status: 'complete', picks: 8, made: 3 })]);
+    const res = await one(req('/drafts/bantam-draft-2026'), ctx({ slug: 'draftl', draft: 'bantam-draft-2026' }));
+    const body = await res.json();
+    expect(res.headers.get('cache-control')).toMatch(/max-age=300/);
+    expect(body.picks).toHaveLength(8);
+    expect(body.picks[0]).toMatchObject({ overall: 1, team: { slug: 'dundas' }, player: { id: samId, name: 'Sam Reid', currentTeam: 'Kingston' }, passed: false });
+    expect(body.picks[7]).toMatchObject({ overall: 8, team: { slug: 'brant' }, fromTeam: { slug: 'dundas' }, player: null, passed: true });
+    expect(body.onTheClock).toBeNull();
+    expect(JSON.stringify(body)).not.toContain('2010-03-04');
+    const st = await (await status(req(`/drafts/${draftId}/status`), ctx({ slug: 'draftl', draft: String(draftId) }))).json();
+    expect(st).toMatchObject({ id: draftId, status: 'complete', onTheClock: null, picks: 8, made: 3, passed: 5 });
+    await db.update(S.drafts).set({ public: false }).where(eq(S.drafts.id, draftId));
+    expect((await one(req('/drafts/bantam-draft-2026'), ctx({ slug: 'draftl', draft: 'bantam-draft-2026' }))).status).toBe(404);
+    invalidateLeague(admin.league.id);
+    expect(await read.hasPublicDraft(admin.league.id)).toBe(false);
+  });
 });

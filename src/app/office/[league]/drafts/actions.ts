@@ -158,7 +158,7 @@ export async function controlAction(slug: string, id: number, fd: FormData): Pro
   const o = await officeAdmin(slug);
   const what = field(fd, 'do', 10);
   const r = what === 'skip' ? await D.skipPick(o, id, toId(fd.get('pickId')))
-    : what in CONTROLS ? await CONTROLS[what as keyof typeof CONTROLS](o, id)
+    : Object.hasOwn(CONTROLS, what) ? await CONTROLS[what as keyof typeof CONTROLS](o, id)
       : { error: 'Unknown button.' };
   back(roomPath(o, id), r);
 }
