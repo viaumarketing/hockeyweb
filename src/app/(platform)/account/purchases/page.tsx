@@ -119,7 +119,7 @@ export default async function PurchasesPage() {
             <Card>
               <CardHeader title={<span id="payments">Payments &amp; receipts</span>} subtitle={billing ? 'Invoices and the card on file are also on the billing page.' : undefined} />
               {payments.length ? (
-                <div className="overflow-x-auto">
+                <div className="relative overflow-x-auto">
                   <table className="data-table">
                     <thead>
                       <tr><th>Date</th><th>For</th><th className="num">Amount</th><th><span className="sr-only">Receipt</span></th></tr>

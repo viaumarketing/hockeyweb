@@ -26,7 +26,8 @@ export default async function PackagePage({ params, searchParams }: PageProps<'/
   const [{ slug }, sp] = await Promise.all([params, searchParams]);
   const pkg = await packageBySlug(slug);
   if (!pkg) notFound();
-  const { timezone } = await getGeneralSettings();
+  const { timezone, termsText, name } = await getGeneralSettings();
+  const brand = name || env.platformName;
   const viewer = await getViewer();
   const prices = pkg.prices.filter(p => priceOnSale(p, timezone));
   const onSale = prices.length > 0 && (pkg.allLeagues || pkg.leagues.some(l => l.status === 'active'));
@@ -67,7 +68,7 @@ export default async function PackagePage({ params, searchParams }: PageProps<'/
 
           <section aria-labelledby="leagues">
             <h2 id="leagues" className="font-display text-xl font-extrabold uppercase tracking-tight">
-              {pkg.allLeagues ? 'Every league on ' + env.platformName : `${pkg.leagues.length} ${pkg.leagues.length === 1 ? 'league' : 'leagues'} covered`}
+              {pkg.allLeagues ? 'Every league on ' + brand : `${pkg.leagues.length} ${pkg.leagues.length === 1 ? 'league' : 'leagues'} covered`}
             </h2>
             {pkg.allLeagues && <p className="mt-1 text-sm text-slate-600">Including every league that joins later, at no extra cost.</p>}
             <ul className="mt-3 grid gap-3 sm:grid-cols-2">
@@ -180,6 +181,12 @@ export default async function PackagePage({ params, searchParams }: PageProps<'/
                       ? 'Demo store: no card is needed and nothing is charged.'
                       : 'You pay on Stripe’s secure page. Subscriptions renew until you cancel; cancel any time from your account.'}
                   </p>
+                  {termsText && (
+                    <details className="text-xs text-slate-500">
+                      <summary className="cursor-pointer font-medium text-slate-600 hover:text-slate-900">Terms of sale</summary>
+                      <div className="mt-2 max-h-48 space-y-2 overflow-y-auto pr-1">{termsText.split(/\n{2,}/).map((t, i) => <p key={i}>{t}</p>)}</div>
+                    </details>
+                  )}
                 </form>
               )}
             </div>

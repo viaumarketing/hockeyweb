@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { and, asc, desc, eq, ilike, inArray, isNotNull, isNull, or, sql, type SQL } from 'drizzle-orm';
 import { db } from '@/db';
 import { withActor, type Actor } from '@/db/actor';
-import { emailLog, leagueMembers, leagues, packages, purchases, seasons, sessions, users } from '@/db/schema';
+import { emailLog, games, leagueMembers, leagues, packages, payments, purchases, seasons, sessions, stripeEvents, teams, users } from '@/db/schema';
 import { displayName, type Viewer } from '@/lib/auth/permissions';
 import { invalidate, invalidateLeague, scopes } from '@/lib/cache';
 import { env } from '@/lib/env';
@@ -309,8 +309,21 @@ export interface SaleRow {
   refunded: number;
 }
 
-/** Purchases, newest first. leagueId: the ones whose money goes to that league, or that cover it (scope 'covers'). */
-export async function salesList(f: SalesFilter, opts: { leagueScope?: 'money' | 'covers' } = {}): Promise<{ rows: SaleRow[]; total: number }> {
+/** A sales filter from a page's query string (the list and its CSV share it). */
+export function salesFilterFrom(sp: Record<string, string | string[] | undefined>): SalesFilter {
+  const one = (k: string) => (typeof sp[k] === 'string' ? (sp[k] as string).trim().slice(0, 100) : '');
+  const id = (k: string) => {
+    const v = Number(one(k));
+    return Number.isInteger(v) && v > 0 ? v : undefined;
+  };
+  const day = (k: string) => (/^\d{4}-\d{2}-\d{2}$/.test(one(k)) ? one(k) : undefined);
+  return {
+    q: one('q') || undefined, status: one('status') || undefined, kind: one('kind') || undefined, source: one('source') || undefined,
+    packageId: id('packageId'), leagueId: id('leagueId'), from: day('from'), to: day('to'), page: Math.max(1, Number(one('page')) || 1),
+  };
+}
+
+function salesWhere(f: SalesFilter, opts: { leagueScope?: 'money' | 'covers' }): SQL | undefined {
   const conds: SQL[] = [];
   if (f.status) conds.push(eq(purchases.status, f.status));
   else conds.push(sql`${purchases.status} <> 'pending'`);
@@ -324,15 +337,24 @@ export async function salesList(f: SalesFilter, opts: { leagueScope?: 'money' | 
           union select package_id from package_leagues where league_id = ${f.leagueId}))`
       : sql`(${purchases.leagueId} = ${f.leagueId} or ${purchases.packageId} in (select id from packages where owner_league_id = ${f.leagueId}))`);
   }
-  if (f.from && /^\d{4}-\d{2}-\d{2}$/.test(f.from)) conds.push(sql`${purchases.createdAt} >= ${f.from}::date`);
-  if (f.to && /^\d{4}-\d{2}-\d{2}$/.test(f.to)) conds.push(sql`${purchases.createdAt} < ${f.to}::date + 1`);
+  if (f.from && /^\d{4}-\d{2}-\d{2}$/.test(f.from)) conds.push(sql`${purchases.startsAt} >= ${f.from}::date`);
+  if (f.to && /^\d{4}-\d{2}-\d{2}$/.test(f.to)) conds.push(sql`${purchases.startsAt} < ${f.to}::date + 1`);
   const q = (f.q || '').trim();
   if (q) {
     const like = `%${q.replace(/[%_\\]/g, m => `\\${m}`)}%`;
     conds.push(or(ilike(purchases.email, like), ilike(purchases.label, like), ilike(purchases.promoCode, like))!);
   }
-  const where = and(...conds);
+  return and(...conds);
+}
+
+/**
+ * Purchases, newest first. leagueId: the ones whose money goes to that league, or that cover it
+ * (scope 'covers'). `limit` reads past one page (the CSV).
+ */
+export async function salesList(f: SalesFilter, opts: { leagueScope?: 'money' | 'covers'; limit?: number } = {}): Promise<{ rows: SaleRow[]; total: number }> {
+  const where = salesWhere(f, opts);
   const page = Math.max(1, f.page || 1);
+  const size = opts.limit ?? PAGE_SIZE;
   const [rows, [{ total }]] = await Promise.all([
     db.select({
       id: purchases.id, userId: purchases.userId, email: purchases.email, label: purchases.label, kind: purchases.kind, status: purchases.status,
@@ -344,10 +366,56 @@ export async function salesList(f: SalesFilter, opts: { leagueScope?: 'money' | 
     }).from(purchases)
       .leftJoin(packages, eq(packages.id, purchases.packageId))
       .leftJoin(leagues, eq(leagues.id, purchases.leagueId))
-      .where(where).orderBy(desc(purchases.createdAt), desc(purchases.id)).limit(PAGE_SIZE).offset((page - 1) * PAGE_SIZE),
+      .where(where).orderBy(desc(purchases.startsAt), desc(purchases.id)).limit(size).offset(opts.limit ? 0 : (page - 1) * size),
     db.select({ total: sql<number>`count(*)::int` }).from(purchases).where(where),
   ]);
   return { rows, total };
+}
+
+/** What the matching purchases brought in: charges and refunds, by currency. */
+export async function salesTotals(f: SalesFilter, opts: { leagueScope?: 'money' | 'covers' } = {}): Promise<{ currency: string; paid: number; refunded: number }[]> {
+  const where = salesWhere(f, opts);
+  const rows = await db.select({
+    currency: payments.currency,
+    paid: sql<number>`coalesce(sum(case when ${payments.kind} = 'charge' then ${payments.amount} else 0 end), 0)::int`,
+    refunded: sql<number>`coalesce(sum(case when ${payments.kind} = 'refund' then ${payments.amount} else 0 end), 0)::int`,
+  }).from(payments).innerJoin(purchases, eq(purchases.id, payments.purchaseId)).where(where).groupBy(payments.currency);
+  return rows.sort((a, b) => b.paid - a.paid);
+}
+
+/** One purchase with everything the console shows about it. */
+export async function saleDetail(id: number) {
+  if (!Number.isInteger(id) || id <= 0) return null;
+  const [row] = await db.select({
+    p: purchases, packageName: packages.name, packageSlug: packages.slug, packageOwner: packages.ownerLeagueId,
+    leagueName: leagues.name, leagueSlug: leagues.slug,
+  }).from(purchases)
+    .leftJoin(packages, eq(packages.id, purchases.packageId))
+    .leftJoin(leagues, eq(leagues.id, purchases.leagueId))
+    .where(eq(purchases.id, id)).limit(1);
+  if (!row) return null;
+  const p = row.p;
+  const [pays, [creator], [buyer], [game]] = await Promise.all([
+    db.select().from(payments).where(eq(payments.purchaseId, id)).orderBy(asc(payments.occurredAt), asc(payments.id)),
+    p.createdBy ? db.select({ email: users.email, name: users.name }).from(users).where(eq(users.id, p.createdBy)).limit(1) : Promise.resolve([]),
+    p.userId ? db.select({ id: users.id, email: users.email, name: users.name }).from(users).where(eq(users.id, p.userId)).limit(1) : Promise.resolve([]),
+    p.gameId
+      ? db.execute<{ date: string; away: string; home: string }>(sql`
+          select g.date::text as date, a.abbr as away, h.abbr as home from ${games} g
+          join ${teams} a on a.id = g.away_team_id join ${teams} h on h.id = g.home_team_id where g.id = ${p.gameId}`).then(r => r.rows)
+      : Promise.resolve([]),
+  ]);
+  return { ...row, payments: pays, creator: creator ?? null, buyer: buyer ?? null, game: game ?? null };
+}
+
+/** A line in a purchase's note (who refunded or ended it, and why), kept in the change history. */
+export async function noteOnSale(id: number, line: string, viewer: Viewer, opts: { replace?: boolean } = {}): Promise<void> {
+  await withActor(consoleActor(viewer, `console: sales/${id}`), async tx => {
+    const [cur] = await tx.select({ note: purchases.note }).from(purchases).where(eq(purchases.id, id)).limit(1);
+    if (!cur) return;
+    const keep = cur.note && !/^trial:\d+$/.test(cur.note) && !opts.replace ? `${cur.note}\n` : '';
+    await tx.update(purchases).set({ note: `${keep}${line}`.slice(0, 2000) || null, updatedAt: new Date() }).where(eq(purchases.id, id));
+  });
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -457,4 +525,9 @@ export async function systemStatus() {
     owners: await db.select({ email: users.email }).from(users).where(and(eq(users.platformRole, 'owner'), isNull(users.disabledAt))).then(r => r.map(x => x.email)),
     leagues: await db.select({ c: sql<number>`count(*)::int` }).from(leagues).where(inArray(leagues.status, ['active', 'hidden'])).then(r => r[0]?.c ?? 0),
   };
+}
+
+/** Stripe notices that failed or are still waiting, newest first (the system page). */
+export async function stripeEventProblems(limit = 10) {
+  return db.select().from(stripeEvents).where(isNull(stripeEvents.processedAt)).orderBy(desc(stripeEvents.receivedAt)).limit(limit);
 }

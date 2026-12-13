@@ -58,7 +58,7 @@ export default async function UserAdmin({ params }: PageProps<'/admin/users/[id]
         <Fact label="At Stripe">{stripeCustomer ?? '—'}</Fact>
       </dl>
 
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="space-y-6">
           <Card>
             <CardHeader title="Purchases" action={<Link href={`/admin/sales?q=${encodeURIComponent(u.email)}`} className="link text-sm">In sales</Link>} />

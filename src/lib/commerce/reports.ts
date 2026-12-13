@@ -278,3 +278,32 @@ export function monthLabel(m: string, long = false): string {
   const name = new Date(Date.UTC(y, mo - 1, 1)).toLocaleString('en-CA', { month: long ? 'long' : 'short', timeZone: 'UTC' });
   return `${name} ${y}`;
 }
+
+export interface LeagueStoreNumbers {
+  currency: string;
+  /** the league's own sales (its packages, its game passes), refunds taken off */
+  sales30: number;
+  salesPrev30: number;
+  /** people watching with one of its own packages, passes or gifts */
+  activeBuyers: number;
+  passes30: number;
+  gifts: number;
+}
+
+/** The numbers at the top of a league's store page. */
+export async function leagueStoreNumbers(leagueId: number): Promise<LeagueStoreNumbers> {
+  const { currency } = await getStoreSettings();
+  const [r] = await rows<Record<string, string>>(sql`
+    select
+      (select coalesce(sum(case when kind = 'refund' then -amount else amount end), 0) from payments
+        where league_id = ${leagueId} and currency = ${currency} and occurred_at >= now() - interval '30 days') as sales30,
+      (select coalesce(sum(case when kind = 'refund' then -amount else amount end), 0) from payments
+        where league_id = ${leagueId} and currency = ${currency} and occurred_at >= now() - interval '60 days' and occurred_at < now() - interval '30 days') as prev30,
+      (select count(distinct p.user_id) from purchases p
+        where (p.league_id = ${leagueId} or p.package_id in (select id from packages where owner_league_id = ${leagueId}))
+          and p.status in ('active', 'trialing', 'past_due', 'canceled') and (p.access_until is null or p.access_until > now())) as buyers,
+      (select count(*) from purchases where league_id = ${leagueId} and kind = 'game_pass' and status <> 'pending' and created_at >= now() - interval '30 days') as passes30,
+      (select count(*) from purchases p where p.kind = 'comp' and p.status = 'active' and (p.access_until is null or p.access_until > now())
+        and (p.league_id = ${leagueId} or p.package_id in (select id from packages where owner_league_id = ${leagueId}))) as gifts`);
+  return { currency, sales30: n(r?.sales30), salesPrev30: n(r?.prev30), activeBuyers: n(r?.buyers), passes30: n(r?.passes30), gifts: n(r?.gifts) };
+}

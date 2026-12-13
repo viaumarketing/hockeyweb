@@ -31,7 +31,7 @@ type SaleLike = {
   source?: string;
   amount: number;
   currency: string;
-  createdAt: Date;
+  startsAt: Date;
   accessUntil: Date | null;
   currentPeriodEnd: Date | null;
   cancelAtPeriodEnd: boolean;
@@ -50,13 +50,14 @@ export function SalesList({ rows, tz, href, empty = 'No sales match.' }: { rows:
           <>
             <div className="min-w-0 flex-1">
               <p className="truncate font-medium text-slate-900">{r.label}</p>
-              <p className="truncate text-xs text-slate-500">{r.email} · {PURCHASE_KINDS[r.kind] ?? r.kind} · {shortDate(r.createdAt, tz)}</p>
+              <p className="truncate text-xs text-slate-500">{r.email} · {PURCHASE_KINDS[r.kind] ?? r.kind} · {shortDate(r.startsAt, tz)}</p>
+              <span className="mt-1 block sm:hidden"><Badge tone={st.tone}>{st.label}</Badge></span>
             </div>
-            <div className="flex shrink-0 flex-col items-end gap-1">
+            <div className="flex shrink-0 flex-col items-end gap-1 self-start sm:self-center">
               <span className="text-sm font-semibold tabular-nums text-slate-900">
                 {r.paid != null ? formatMoney(r.paid - (r.refunded ?? 0), r.currency) : formatMoney(r.amount, r.currency)}
               </span>
-              <Badge tone={st.tone}>{st.label}</Badge>
+              <span className="hidden sm:block"><Badge tone={st.tone}>{st.label}</Badge></span>
             </div>
           </>
         );

@@ -7,6 +7,7 @@ import { payments } from '@/db/schema';
 import { PrintButton } from '@/components/commerce/PrintButton';
 import { PlatformMark } from '@/components/layout/PlatformMark';
 import { buttonClass } from '@/components/ui/Button';
+import { isPlatformAdmin } from '@/lib/auth/permissions';
 import { requireViewer } from '@/lib/auth/viewer';
 import { purchaseById } from '@/lib/commerce/purchases';
 import { getGeneralSettings } from '@/lib/commerce/settings';
@@ -22,8 +23,10 @@ export default async function ReceiptPage({ params }: PageProps<'/account/purcha
   const viewer = await requireViewer(`/account/purchases/receipt/${id}`);
   const [pay] = Number.isInteger(id) && id > 0 ? await db.select().from(payments).where(eq(payments.id, id)).limit(1) : [];
   const p = pay?.purchaseId ? await purchaseById(pay.purchaseId) : null;
-  if (!pay || (pay.userId !== viewer.id && p?.userId !== viewer.id)) notFound();
-  const [{ timezone, supportEmail }, stripeUrl] = await Promise.all([getGeneralSettings(), stripeReceiptUrl(pay.stripeRef)]);
+  // the buyer, or the platform team (from a sale in the console)
+  if (!pay || (pay.userId !== viewer.id && p?.userId !== viewer.id && !isPlatformAdmin(viewer))) notFound();
+  const [{ timezone, supportEmail, name }, stripeUrl] = await Promise.all([getGeneralSettings(), stripeReceiptUrl(pay.stripeRef)]);
+  const brand = name || env.platformName;
   const refund = pay.kind === 'refund';
 
   return (
@@ -44,7 +47,7 @@ export default async function ReceiptPage({ params }: PageProps<'/account/purcha
           <div className="flex items-center gap-2.5">
             <PlatformMark size={32} />
             <div>
-              <p className="font-display text-lg font-extrabold uppercase leading-tight">{env.platformName}</p>
+              <p className="font-display text-lg font-extrabold uppercase leading-tight">{brand}</p>
               {supportEmail && <p className="text-xs text-slate-500">{supportEmail}</p>}
             </div>
           </div>
@@ -78,7 +81,7 @@ export default async function ReceiptPage({ params }: PageProps<'/account/purcha
             </tr>
           </tfoot>
         </table>
-        <p className="mt-8 text-xs text-slate-500">Thank you for supporting the leagues on {env.platformName}.</p>
+        <p className="mt-8 text-xs text-slate-500">Thank you for supporting the leagues on {brand}.</p>
       </article>
     </div>
   );

@@ -48,7 +48,7 @@ export function PackageForm({ action, pkg, leagues, ownerName, cancelHref, store
   const status = pkg?.status ?? 'draft';
   return (
     <ActionForm action={action} className="space-y-6" aria-label={pkg ? `Edit ${pkg.name}` : 'New package'}>
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <section className="card space-y-5 p-5" aria-labelledby="pkg-about">
           <h2 id="pkg-about" className="font-display text-lg font-bold uppercase tracking-wide text-slate-900">What it is</h2>
           <FormField name="name" label="Name">

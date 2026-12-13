@@ -71,7 +71,7 @@ export default async function AdminDashboard() {
         <StatTile label="Leagues" value={d.leagues.active} icon={<Building2 />} hint={d.leagues.total > d.leagues.active ? `${d.leagues.total - d.leagues.active} more set up or archived` : 'All active'} />
       </div>
 
-      <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
+      <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
         <Card>
           <CardHeader title="Revenue by month" subtitle={`Net of refunds, in ${cur.toUpperCase()}, by where the money comes from`} action={<Link href="/admin/revenue" className="link text-sm">Revenue share</Link>} />
           <div className="p-5">

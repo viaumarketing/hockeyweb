@@ -62,7 +62,7 @@ export default async function LeagueAdmin({ params }: PageProps<'/admin/leagues/
         <Fact label="Watched, 30 days">{hoursLabel(league.watched30)}</Fact>
       </dl>
 
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
         <Card>
           <CardHeader title="Admins and staff" subtitle="Admins run the league office. Other roles are given from the office." />
           {members.length ? (

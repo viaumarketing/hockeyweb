@@ -54,7 +54,7 @@ export default async function PackagesPage({ searchParams }: PageProps<'/package
           <p className="mt-4 max-w-2xl text-base text-white/75 sm:text-lg">
             {focus
               ? `Every package below covers the ${focus.name}. Pick the one that fits: some cover other leagues too.`
-              : `Live games and full replays from ${leagues.length || 'every'} ${leagues.length === 1 ? 'league' : 'leagues'} on ${env.platformName}, on any screen. Cancel whenever you like.`}
+              : `Live games and full replays from ${leagues.length || 'every'} ${leagues.length === 1 ? 'league' : 'leagues'} on ${general.name || env.platformName}, on any screen. Cancel whenever you like.`}
           </p>
           <ul className="mt-6 flex flex-wrap gap-x-6 gap-y-2 text-sm text-white/80">
             <li className="flex items-center gap-2"><Layers className="size-4 text-[#fb7185]" aria-hidden /> One account for every league</li>
@@ -68,7 +68,7 @@ export default async function PackagesPage({ searchParams }: PageProps<'/package
         {store.storeNotice && <Notice tone="info" className="mb-6">{store.storeNotice}</Notice>}
 
         {leagues.length > 1 && (
-          <nav aria-label="Filter by league" className="no-scrollbar -mx-4 mb-8 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:px-0">
+          <nav aria-label="Filter by league" className="relative no-scrollbar -mx-4 mb-8 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:px-0">
             <FilterPill href="/packages" active={!focus}>All leagues</FilterPill>
             {leagues.map(l => (
               <FilterPill key={l.id} href={`/packages?league=${encodeURIComponent(l.slug)}`} active={focus?.id === l.id}>

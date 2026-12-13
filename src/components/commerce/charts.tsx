@@ -171,7 +171,7 @@ export function ColumnChart({ columns, series, unit, currency, height = 220, cap
                     : <rect key={s.si} x={cx0} y={s.y1 + gap} width={barW} height={h} fill={colored[s.si].color} />;
                 })}
                 {hover === i && <rect x={padL + band * i + 1} y={padT - 2} width={band - 2} height={plotH + 4} fill="none" stroke="#94a3b8" strokeWidth={1} rx={4} />}
-                {(i % every === 0 || i === last) && (
+                {(i === last || (i % every === 0 && last - i >= every)) && (
                   <text x={padL + band * i + band / 2} y={height - 6} textAnchor="middle" fontSize={11} fill={TEXT_2}>{c.label}</text>
                 )}
               </g>
@@ -205,7 +205,7 @@ export function ColumnChart({ columns, series, unit, currency, height = 220, cap
       </div>
       <details className="mt-3 text-sm">
         <summary className="cursor-pointer text-xs font-medium text-slate-500 hover:text-slate-800">Show the numbers</summary>
-        <div className="mt-2 overflow-x-auto">
+        <div className="relative mt-2 overflow-x-auto">
           <table id={tableId} className="data-table">
             <caption className="sr-only">{caption}</caption>
             <thead>
@@ -236,7 +236,10 @@ export interface BarRow {
   href?: string;
 }
 
-/** Ranked horizontal bars, one series, the value at each bar's tip. */
+/**
+ * Ranked horizontal bars, one series: each row's name and value on one line, its bar beneath, so
+ * long names get the card's whole width instead of being cut short.
+ */
 export function BarList({ rows, unit, currency, caption, color = SERIES[0], empty = 'Nothing to show yet.' }: {
   rows: BarRow[];
   unit: Unit;
@@ -245,45 +248,33 @@ export function BarList({ rows, unit, currency, caption, color = SERIES[0], empt
   color?: string;
   empty?: string;
 }) {
-  const [hover, setHover] = useState<number | null>(null);
   const max = Math.max(0, ...rows.map(r => r.value));
   if (!rows.length) return <p className="py-6 text-center text-sm text-slate-500">{empty}</p>;
   return (
-    <table className="w-full border-collapse text-sm">
-      <caption className="sr-only">{caption}</caption>
-      <tbody>
-        {rows.map((r, i) => {
-          const pct = max > 0 ? Math.max(0, r.value) / max : 0;
-          const label = r.href ? <a href={r.href} className="hover:underline">{r.label}</a> : r.label;
-          return (
-            <tr
-              key={r.key}
-              tabIndex={0}
-              onPointerEnter={() => setHover(i)}
-              onPointerLeave={() => setHover(null)}
-              onFocus={() => setHover(i)}
-              onBlur={() => setHover(null)}
-              className={cx('group outline-none', hover != null && hover !== i && 'opacity-60')}
-              title={r.note ? `${r.label}: ${formatValue(r.value, unit, currency)} · ${r.note}` : undefined}
-            >
-              <th scope="row" className="w-[38%] max-w-0 truncate py-1.5 pr-3 text-left font-medium text-slate-700">{label}</th>
-              <td className="py-1.5">
-                <div className="flex items-center gap-2">
-                  <div className="h-2.5 min-w-0 flex-1">
-                    <div
-                      className="h-full rounded-r-[4px] transition-[filter] group-hover:brightness-110 group-focus:ring-2 group-focus:ring-slate-300"
-                      style={{ width: `${Math.max(pct * 100, r.value > 0 ? 1.5 : 0)}%`, background: color }}
-                    />
-                  </div>
-                  <span className="w-20 shrink-0 text-right font-semibold tabular-nums text-slate-900">{formatValue(r.value, unit, currency)}</span>
-                </div>
-                {hover === i && r.note && <p className="mt-0.5 text-xs text-slate-500">{r.note}</p>}
-              </td>
-            </tr>
-          );
-        })}
-      </tbody>
-    </table>
+    <ol aria-label={caption} className="space-y-3 text-sm">
+      {rows.map(r => {
+        const pct = max > 0 ? Math.max(0, r.value) / max : 0;
+        return (
+          <li key={r.key} className="group" title={`${r.label}: ${formatValue(r.value, unit, currency)}${r.note ? ` · ${r.note}` : ''}`}>
+            <div className="flex items-baseline justify-between gap-3">
+              <span className="min-w-0 truncate font-medium text-slate-700">
+                {r.href ? <a href={r.href} className="hover:text-brand hover:underline">{r.label}</a> : r.label}
+              </span>
+              <span className="shrink-0 tabular-nums">
+                {r.note && <span className="mr-2 text-xs text-slate-500">{r.note}</span>}
+                <span className="font-semibold text-slate-900">{formatValue(r.value, unit, currency)}</span>
+              </span>
+            </div>
+            <div aria-hidden className="mt-1 h-2 rounded-r-[4px] bg-slate-100">
+              <div
+                className="h-full rounded-r-[4px] transition-[filter] group-hover:brightness-110"
+                style={{ width: `${Math.max(pct * 100, r.value > 0 ? 1.5 : 0)}%`, background: color }}
+              />
+            </div>
+          </li>
+        );
+      })}
+    </ol>
   );
 }
 
