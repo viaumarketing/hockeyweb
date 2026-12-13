@@ -42,6 +42,7 @@ const StoreSchema = z.object({
   leagueSharePct: pct('the share'),
   platformFeePct: pct('the fee'),
   storeNotice: f.optional(200),
+  planGraceDays: z.coerce.number({ message: 'Give the grace period in days' }).int('Whole days').min(0, '0 to 90 days').max(90, '0 to 90 days'),
 });
 
 export async function saveStoreAction(_prev: FormState, fd: FormData): Promise<FormState> {

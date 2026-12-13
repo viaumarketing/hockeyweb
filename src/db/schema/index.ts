@@ -2,6 +2,7 @@ export * from './platform';
 export * from './leagues';
 export * from './hockey';
 export * from './commerce';
+export * from './billing';
 export * from './video';
 export * from './movement';
 export * from './discipline';

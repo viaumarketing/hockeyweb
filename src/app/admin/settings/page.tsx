@@ -66,6 +66,12 @@ export default async function SettingsAdmin() {
             <FormField name="storeNotice" label="Store notice" hint="One line above the packages: “Playoff prices end Friday”. Empty for none.">
               <Input id="storeNotice" name="storeNotice" maxLength={200} defaultValue={s.storeNotice ?? ''} />
             </FormField>
+            <FormField name="planGraceDays" label="Grace period for league plans" hint="How long a league's site and office stay open after its plan runs out unpaid. Then the office opens only to billing and the site is paused.">
+              <div className="flex items-center gap-2">
+                <Input id="planGraceDays" name="planGraceDays" type="number" min={0} max={90} step="1" defaultValue={s.planGraceDays} className="w-24 tabular-nums" />
+                <span className="text-sm text-slate-500">days</span>
+              </div>
+            </FormField>
             <div className="flex justify-end"><SubmitButton pendingText="Saving…">Save</SubmitButton></div>
           </ActionForm>
         </Card>

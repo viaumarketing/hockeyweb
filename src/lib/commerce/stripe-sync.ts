@@ -198,6 +198,7 @@ export async function applyCheckoutSession(idOrSession: string | Stripe.Checkout
     ? (/^cs_[A-Za-z0-9_]{6,250}$/.test(idOrSession) ? await client().checkout.sessions.retrieve(idOrSession) : null)
     : idOrSession;
   if (!s || s.metadata?.app !== 'hockeyweb') return null; // not ours (the account may sell other things)
+  if (s.metadata?.kind === 'league_plan') return null; // a league's plan: src/lib/billing/stripe.ts
   let [p]: (PurchaseRow | null)[] = await db.select().from(purchases).where(eq(purchases.stripeCheckoutId, s.id)).limit(1);
   if (!p) {
     const pid = Number(s.metadata?.purchaseId);
@@ -309,31 +310,40 @@ export async function applyRefund(ch: Stripe.Charge): Promise<PurchaseRow | null
 
 /** Handle one verified notice. Unknown kinds are ignored. */
 export async function handleStripeEvent(ev: Stripe.Event): Promise<void> {
+  // league plans (what leagues pay the platform) share the webhook: src/lib/billing/stripe.ts
+  const plans = await import('@/lib/billing/stripe');
   switch (ev.type) {
     case 'checkout.session.completed':
     case 'checkout.session.async_payment_succeeded':
       // asked again rather than trusted as sent: the latest state, the subscription included
-      await applyCheckoutSession(ev.data.object.id);
+      if (plans.isLeaguePlan(ev.data.object.metadata)) await plans.applyLeagueCheckout(ev.data.object.id);
+      else await applyCheckoutSession(ev.data.object.id);
       return;
     case 'checkout.session.async_payment_failed':
-      await applyCheckoutSession(ev.data.object, { failed: true });
+      if (!plans.isLeaguePlan(ev.data.object.metadata)) await applyCheckoutSession(ev.data.object, { failed: true });
       return;
     case 'checkout.session.expired':
-      if (ev.data.object.metadata?.app === 'hockeyweb') await expireCheckout(ev.data.object);
+      if (ev.data.object.metadata?.app === 'hockeyweb' && !plans.isLeaguePlan(ev.data.object.metadata)) await expireCheckout(ev.data.object);
       return;
     case 'customer.subscription.created':
     case 'customer.subscription.updated':
-    case 'customer.subscription.deleted':
-      await syncSubscription(ev.type === 'customer.subscription.deleted' ? ev.data.object : ev.data.object.id);
+    case 'customer.subscription.deleted': {
+      const sub = ev.data.object;
+      if (plans.isLeaguePlan(sub.metadata) || await plans.isLeagueSubscription(sub.id)) {
+        await plans.syncLeagueSubscription(ev.type === 'customer.subscription.deleted' ? sub : sub.id);
+        return;
+      }
+      await syncSubscription(ev.type === 'customer.subscription.deleted' ? sub : sub.id);
       return;
+    }
     case 'invoice.paid':
-      await applyInvoice(ev.data.object);
+      if (!(await plans.applyLeagueInvoice(ev.data.object))) await applyInvoice(ev.data.object);
       return;
     case 'invoice.payment_failed':
-      await applyInvoice(ev.data.object, { failed: true });
+      if (!(await plans.applyLeagueInvoice(ev.data.object, { failed: true }))) await applyInvoice(ev.data.object, { failed: true });
       return;
     case 'charge.refunded':
-      await applyRefund(ev.data.object);
+      if (!(await applyRefund(ev.data.object))) await plans.applyLeagueRefund(ev.data.object);
       return;
     default:
   }

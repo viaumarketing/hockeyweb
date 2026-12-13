@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { and, asc, desc, eq, ilike, inArray, isNotNull, isNull, or, sql, type SQL } from 'drizzle-orm';
 import { db } from '@/db';
 import { withActor, type Actor } from '@/db/actor';
+import type { Tx } from '@/db';
 import { emailLog, games, leagueMembers, leagues, packages, payments, purchases, seasons, sessions, stripeEvents, teams, users } from '@/db/schema';
 import { displayName, type Viewer } from '@/lib/auth/permissions';
 import { invalidate, invalidateLeague, scopes } from '@/lib/cache';
@@ -97,6 +98,19 @@ export async function leagueSlugProblem(slug: string, exceptId?: number): Promis
   return slugProblem(slug) ?? ((await slugTaken(slug, exceptId)) ? 'Another league already has that address.' : null);
 }
 
+/** The league row with what every league starts with: the standard penalties and a current season. */
+export async function insertLeague(tx: Tx, input: Omit<NewLeague, 'adminEmails'>): Promise<typeof leagues.$inferSelect> {
+  const [{ next }] = (await tx.execute<{ next: number }>(sql`select coalesce(max(sort_order), -1) + 1 as next from leagues`)).rows;
+  const [league] = await tx.insert(leagues).values({
+    slug: input.slug, name: input.name, shortName: input.shortName, abbreviation: input.abbreviation, level: input.level,
+    region: input.region, country: input.country, timezone: input.timezone, status: input.status, listed: input.listed,
+    sortOrder: Number(next) || 0,
+  }).returning();
+  await createDefaultPenalties(tx, league.id);
+  await tx.insert(seasons).values({ leagueId: league.id, name: input.seasonName, startDate: input.seasonStart, isCurrent: true });
+  return league;
+}
+
 /**
  * A new league, ready for its office: the standard penalty list, a current season, and its
  * admins (accounts are made for addresses that don't have one yet, and each admin is emailed).
@@ -106,14 +120,7 @@ export async function createLeague(input: NewLeague, viewer: Viewer): Promise<{ 
   if (slugWhy) return { error: slugWhy, field: 'slug' };
   const emails = [...new Set(input.adminEmails.map(normalizeEmail).filter(Boolean))];
   const made = await withActor(consoleActor(viewer), async tx => {
-    const [{ next }] = (await tx.execute<{ next: number }>(sql`select coalesce(max(sort_order), -1) + 1 as next from leagues`)).rows;
-    const [league] = await tx.insert(leagues).values({
-      slug: input.slug, name: input.name, shortName: input.shortName, abbreviation: input.abbreviation, level: input.level,
-      region: input.region, country: input.country, timezone: input.timezone, status: input.status, listed: input.listed,
-      sortOrder: Number(next) || 0,
-    }).returning();
-    await createDefaultPenalties(tx, league.id);
-    await tx.insert(seasons).values({ leagueId: league.id, name: input.seasonName, startDate: input.seasonStart, isCurrent: true });
+    const league = await insertLeague(tx, input);
     const admins: { email: string; isNew: boolean }[] = [];
     for (const email of emails) {
       let [u] = await tx.select({ id: users.id }).from(users).where(eq(users.email, email)).limit(1);

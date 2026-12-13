@@ -82,3 +82,10 @@ export interface CameraIngest {
 
 /** What a package gives the people who buy it. */
 export type PackageFeature = 'live' | 'replays' | 'premium_stats' | 'ad_free' | 'downloads';
+
+/**
+ * What a league plan unlocks for the league (Platform console → League plans).
+ * video: cameras, live games and replays | store: the league's own packages and game passes |
+ * domains: the league's own web addresses and team sites | ai_recaps: recaps written by Claude.
+ */
+export type PlanFeature = 'video' | 'store' | 'domains' | 'ai_recaps';

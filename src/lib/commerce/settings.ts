@@ -31,10 +31,12 @@ export interface StoreSettings {
   platformFeePct: number;
   /** a line shown above the packages ("Playoff pricing ends Friday") */
   storeNotice: string | null;
+  /** league plans: days a league keeps its office and site after its plan ends */
+  planGraceDays: number;
 }
 
 export const DEFAULT_GENERAL: GeneralSettings = { name: null, supportEmail: null, timezone: 'America/Toronto', termsText: null, privacyText: null };
-export const DEFAULT_STORE: StoreSettings = { currency: 'cad', leagueSharePct: 50, platformFeePct: 10, storeNotice: null };
+export const DEFAULT_STORE: StoreSettings = { currency: 'cad', leagueSharePct: 50, platformFeePct: 10, storeNotice: null, planGraceDays: 14 };
 
 const pct = (v: unknown, d: number) => {
   const n = Number(v);
@@ -71,7 +73,13 @@ export function resolveStore(v: unknown): StoreSettings {
     leagueSharePct: pct(x.leagueSharePct, DEFAULT_STORE.leagueSharePct),
     platformFeePct: pct(x.platformFeePct, DEFAULT_STORE.platformFeePct),
     storeNotice: str(x.storeNotice, 200),
+    planGraceDays: graceDays(x.planGraceDays),
   };
+}
+
+function graceDays(v: unknown): number {
+  const n = Number(v);
+  return v !== null && v !== undefined && v !== '' && Number.isInteger(n) && n >= 0 && n <= 90 ? n : DEFAULT_STORE.planGraceDays;
 }
 
 async function read(key: string): Promise<unknown> {

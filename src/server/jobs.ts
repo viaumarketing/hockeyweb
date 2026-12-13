@@ -11,6 +11,7 @@ import '@/lib/mail';
 import '@/lib/game-events';
 // each module's jobs and game-event listeners
 import './tasks/accounts';
+import './tasks/billing';
 import './tasks/commerce';
 import './tasks/office';
 import './tasks/people';
