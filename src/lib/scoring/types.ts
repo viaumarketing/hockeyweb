@@ -1,0 +1,220 @@
+// The game sheet as the scoring console sees it: the game, its events, shots, lineups and
+// sign-offs, plus the rules and rosters it is checked against. Plain data (numbers for times), so
+// the same shapes travel to the browser, sit in its offline queue and come back. Nothing here
+// touches the database: see server.ts for that.
+
+export type EventType = 'goal' | 'penalty' | 'goalie' | 'timeout';
+export type Strength = 'EV' | 'PP' | 'SH' | 'EN' | 'PS';
+export type FinalType = 'REG' | 'OT' | 'SO';
+export type ClockMode = 'run' | 'arena';
+export type SignSide = 'away' | 'home' | 'referee';
+
+export const STRENGTHS: Strength[] = ['EV', 'PP', 'SH', 'EN', 'PS'];
+export const STRENGTH_LABEL: Record<Strength, string> = {
+  EV: 'Even strength', PP: 'Power play', SH: 'Short-handed', EN: 'Empty net', PS: 'Penalty shot',
+};
+
+export interface SheetGame {
+  id: number;
+  leagueId: number;
+  seasonId: number;
+  gameType: string;
+  status: string; // scheduled | live | final | postponed | cancelled
+  period: number;
+  intermission: boolean;
+  clockMode: ClockMode;
+  clockRemainingMs: number | null;
+  clockRunning: boolean;
+  /** ms since the epoch */
+  clockStartedAt: number | null;
+  homeTeamId: number;
+  awayTeamId: number;
+  homeScore: number;
+  awayScore: number;
+  finalType: FinalType | null;
+  soWinnerTeamId: number | null;
+  attendance: number | null;
+  notes: string | null;
+  star1Id: number | null;
+  star2Id: number | null;
+  star3Id: number | null;
+  /** the referee signed the sheet (ms since the epoch) */
+  officialAt: number | null;
+  version: number;
+}
+
+export interface SheetEvent {
+  /** negative: not saved yet (the console's optimistic copy, or a row about to be inserted) */
+  id: number;
+  type: EventType;
+  teamId: number;
+  period: number;
+  /** seconds into the period */
+  elapsed: number;
+  playerId: number | null;
+  assist1Id: number | null;
+  assist2Id: number | null;
+  strength: Strength | null;
+  penaltyClassId: number | null;
+  infraction: string | null;
+  pim: number | null;
+  servedById: number | null;
+  note: string | null;
+}
+
+export interface OnIceRow {
+  eventId: number;
+  teamId: number;
+  playerId: number;
+}
+
+export interface ShotRow {
+  teamId: number;
+  period: number;
+  shots: number;
+}
+
+export interface LineupRow {
+  teamId: number;
+  playerId: number;
+  /** the number worn in this game */
+  number: string | null;
+  starter: boolean;
+}
+
+export interface PlayerStatRow {
+  playerId: number;
+  teamId: number;
+  shots: number | null;
+  toiSeconds: number | null;
+}
+
+export interface ShootoutRow {
+  id: number;
+  teamId: number;
+  /** 1, 2, 3... for each team */
+  round: number;
+  shooterId: number | null;
+  goalieId: number | null;
+  scored: boolean;
+}
+
+export interface SignoffRow {
+  side: SignSide;
+  name: string;
+  title: string | null;
+  /** SVG path data drawn on the screen; empty: a typed name */
+  signature: string | null;
+  signedAt: number;
+}
+
+export interface Sheet {
+  game: SheetGame;
+  events: SheetEvent[];
+  onIce: OnIceRow[];
+  shots: ShotRow[];
+  lineup: LineupRow[];
+  pstats: PlayerStatRow[];
+  shootout: ShootoutRow[];
+  signoffs: SignoffRow[];
+}
+
+/** A player on either team's roster for the game's season. */
+export interface RosterPlayer {
+  playerId: number;
+  teamId: number;
+  firstName: string;
+  lastName: string;
+  /** the roster number (the lineup can override it for one game) */
+  number: string | null;
+  position: string;
+  status: string; // active | ap | injured | suspended | inactive | released | traded
+  letter: string | null;
+  /** serving a suspension in this game */
+  suspended: boolean;
+}
+
+export interface PenaltyClassLite {
+  id: number;
+  name: string;
+  minutes: number;
+  powerPlay: boolean;
+  review: boolean;
+  active: boolean;
+}
+
+export interface PenaltyTypeLite {
+  name: string;
+  classId: number | null;
+  active: boolean;
+}
+
+/** What the sheet is checked against; the same on the server and in the console. */
+export interface SheetRules {
+  /** regulation periods */
+  regulation: number;
+  /** seconds in each period: index 1 is the first period (index 0 unused) */
+  periodLengths: number[];
+  /** ties are decided by a shootout in this game (never in the playoffs) */
+  shootout: boolean;
+  classes: PenaltyClassLite[];
+  types: PenaltyTypeLite[];
+}
+
+export interface ConsoleTeam {
+  id: number;
+  city: string;
+  name: string;
+  abbr: string;
+  primaryColor: string;
+  secondaryColor: string;
+  logoKey: string | null;
+}
+
+export interface ConsolePerms {
+  /** full: scores the game | signoff: a team manager signing the final game sheet */
+  mode: 'full' | 'signoff';
+  /** may reopen a final game */
+  reopen: boolean;
+  /** the league office (league admin or platform admin) */
+  office: boolean;
+  /** may add players to each team for this game */
+  roster: Record<number, boolean>;
+}
+
+/** Everything the console page needs, as the server last saw it. */
+export interface ConsoleState {
+  sheet: Sheet;
+  rules: SheetRules;
+  roster: RosterPlayer[];
+  /** the goalie who starts unless the scorekeeper picks another */
+  defaultStarters: Record<number, number | null>;
+  home: ConsoleTeam;
+  away: ConsoleTeam;
+  league: { id: number; slug: string; name: string; shortName: string | null; abbreviation: string; timezone: string };
+  info: { date: string; time: string | null; venueName: string | null; gameNumber: string | null; seasonName: string };
+  crew: { officialId: number; name: string; role: string; number: string | null }[];
+  perms: ConsolePerms;
+  /** the server's clock when it sent this (ms), to line the console's clock up with it */
+  serverNow: number;
+}
+
+/** What the reducer needs besides the sheet: rules, rosters, the time, new ids. */
+export interface ReduceContext {
+  rules: SheetRules;
+  roster: RosterPlayer[];
+  defaultStarters: Record<number, number | null>;
+  /** ms since the epoch */
+  now: number;
+  /** an id for a new row (negative until it is saved) */
+  newId: () => number;
+}
+
+/** What a command did, for the live pages, alerts and recaps. */
+export interface Effect {
+  kind: 'start' | 'goal' | 'penalty' | 'period_end' | 'final' | 'unfinal' | 'edit';
+  eventId?: number | null;
+}
+
+/** How a change shows on scoreboards: score | clock | event | status | shots | edit */
+export type ChangeKind = 'score' | 'clock' | 'event' | 'status' | 'shots' | 'edit';
