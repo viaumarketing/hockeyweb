@@ -9,7 +9,7 @@
 // platform's own address, so a custom domain sends those there.
 import { NextResponse, type NextRequest } from 'next/server';
 
-const PLATFORM_ONLY = /^\/(login|logout|signup|forgot|reset|verify|account|my|packages|checkout|office|admin|score|two-step|setup|magic|invite|unsubscribe)(\/|$)/;
+const PLATFORM_ONLY = /^\/(login|logout|signup|forgot|reset|verify|account|my|packages|checkout|office|admin|score|two-step|setup|magic|invite|unsubscribe|terms|privacy)(\/|$)/;
 const SHARED = /^\/(_next|api|media|embed|brand|fonts|favicon\.ico|icon|apple-icon|robots\.txt|sitemap\.xml|manifest\.webmanifest|sw\.js)(\/|$|\.)/;
 
 function hostOf(req: NextRequest): string {
