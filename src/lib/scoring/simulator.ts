@@ -30,6 +30,8 @@ export interface SimOptions {
   intermissionMs?: number;
   /** puck drop (ms), for a game not started yet */
   startsAt?: number | null;
+  /** start the game whatever its puck drop (a demo game left behind is played out at once) */
+  force?: boolean;
   /** who signs the game sheet at the end; nobody signs without a referee */
   signers?: { away?: SimPerson | null; home?: SimPerson | null; referee?: SimPerson | null };
 }
@@ -69,8 +71,8 @@ export function simulateStep(sheet: Sheet, rules: SheetRules, roster: RosterPlay
 
   // --- before puck drop ---
   if (g.status === 'scheduled') {
-    if (o.startsAt == null || o.now < o.startsAt || o.now - o.startsAt > START_WINDOW_MS) return [];
-    return [{ type: 'game.start', clockMode: 'run' }, { type: 'clock', action: 'start' }];
+    const due = o.force || (o.startsAt != null && o.now >= o.startsAt && o.now - o.startsAt <= START_WINDOW_MS);
+    return due ? [{ type: 'game.start', clockMode: 'run' }, { type: 'clock', action: 'start' }] : [];
   }
   if (g.status !== 'live') return [];
   if (g.clockMode === 'arena') return [{ type: 'meta', clockMode: 'run' }];
@@ -167,7 +169,7 @@ export function simulateStep(sheet: Sheet, rules: SheetRules, roster: RosterPlay
   for (const teamId of [g.awayTeamId, g.homeTeamId]) {
     const behind = goals(other(teamId)) - goals(teamId);
     const inNet = currentGoalie(sheet, teamId);
-    if (inNet && g.period === rules.regulation && behind >= 1 && behind <= 2 && rem <= 80_000 && r() < 0.6) {
+    if (inNet && g.period === rules.regulation && behind >= 1 && behind <= 2 && rem > 0 && rem <= 80_000 && r() < 0.6) {
       out.push({ type: 'goalie.set', teamId, period: g.period, elapsed, playerId: null });
       pending.push(fakeEvent('goalie', teamId, g.period, elapsed, null));
     } else if (inNet === null && behind <= 0) {
@@ -179,12 +181,16 @@ export function simulateStep(sheet: Sheet, rules: SheetRules, roster: RosterPlay
     }
   }
 
-  // the game time this step covers, in slices of at most 10 seconds (a fast demo covers minutes)
-  const slices = Math.max(1, Math.ceil(step / 10));
-  const dt = step / slices;
+  // the game time this step covers (no more than was left in the period), in slices of at most
+  // 10 seconds: a fast demo covers minutes
+  const covered = Math.max(1, Math.min(step, o.tickSec + left / 1000));
+  const slices = Math.max(1, Math.ceil(covered / 10));
+  const dt = covered / slices;
   const k = dt / 1200; // the part of a 20-minute period in a slice
+  const from = elapsed - covered;
   for (let j = 0; j < slices; j++) {
-    const at = Math.max(0, Math.min(len, Math.floor(elapsed - (slices - 1 - j) * dt)));
+    // a moment in the slice, so the times are not all on the ten seconds
+    const at = Math.max(0, Math.min(elapsed, Math.floor(from + (j + r()) * dt)));
     for (const teamId of [g.homeTeamId, g.awayTeamId]) {
       const home = teamId === g.homeTeamId;
       const sk = skaters(teamId);

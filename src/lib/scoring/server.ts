@@ -547,6 +547,8 @@ export interface RunOptions {
   ip?: string | null;
   /** the time the command takes effect (tests and the simulator); default now */
   now?: number;
+  /** no game events but 'final' (a demo game played out at once: no goal alerts in a burst) */
+  quiet?: boolean;
 }
 
 export interface RunOutcome {
@@ -612,7 +614,8 @@ export async function runCommand(o: RunOptions): Promise<RunOutcome> {
   const out = actor ? await withActor(actor, work) : await inTx(work);
   if (!out.repeat) {
     await announce({
-      gameId: o.gameId, leagueId: out.row.leagueId, change: out.change ?? 'edit', effects: out.effects,
+      gameId: o.gameId, leagueId: out.row.leagueId, change: out.change ?? 'edit',
+      effects: o.quiet ? out.effects.filter(e => e.kind === 'final') : out.effects,
       results: out.before.status === 'final' || out.sheet.game.status === 'final' || !!out.roster, actorId: o.viewer?.id ?? null,
     });
   }
