@@ -8,7 +8,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import { useLive } from '@/components/live/useLive';
 import { type Command, referencedIds, withIds } from '@/lib/scoring/commands';
 import { applyCommand, CommandError } from '@/lib/scoring/reducer';
-import type { ConsoleState, ReduceContext, RosterPlayer, Sheet } from '@/lib/scoring/types';
+import type { ConsoleReport, ConsoleState, ReduceContext, RosterPlayer, Sheet } from '@/lib/scoring/types';
 
 export interface QueueItem {
   requestId: string;
@@ -59,6 +59,9 @@ export interface SendResult {
 }
 
 const RETRY_MS = [1000, 2000, 4000, 8000, 15000];
+/** the games whose last game sheet this device keeps (to open offline) */
+const KEPT = 'hw-score-bases';
+const KEEP_GAMES = 5;
 
 function requestId(): string {
   const bytes = new Uint8Array(12);
@@ -98,11 +101,16 @@ export class ConsoleStore {
   private toastSeq = 0;
   private recent = new Map<string, QueueItem>();
   private started = false;
+  private saveTimer: ReturnType<typeof setTimeout> | null = null;
+  /** the latest version another console announced (another device scoring the same game) */
+  private seenVersion = 0;
   private readonly key: string;
+  private readonly baseKey: string;
   private readonly url: string;
 
   constructor(initial: ConsoleState) {
     this.key = `hw-score-q-${initial.sheet.game.id}`;
+    this.baseKey = `hw-score-base-${initial.sheet.game.id}`;
     this.url = `/api/score/${initial.sheet.game.id}`;
     this.snap = {
       base: initial, sheet: initial.sheet, queue: [], sync: 'synced', toasts: [], inFlight: null,
@@ -119,8 +127,49 @@ export class ConsoleStore {
   get = () => this.snap;
 
   private set(patch: Partial<Snapshot>) {
+    const baseChanged = patch.base && patch.base !== this.snap.base;
     this.snap = { ...this.snap, ...patch };
     for (const fn of this.listeners) fn();
+    if (baseChanged) this.keepBase();
+  }
+
+  /**
+   * Keep the latest game sheet from the server on the device: a console page opened offline (an
+   * older copy kept by the service worker) starts from it instead.
+   */
+  private keepBase() {
+    if (this.saveTimer || typeof window === 'undefined') return;
+    this.saveTimer = setTimeout(() => {
+      this.saveTimer = null;
+      try {
+        localStorage.setItem(this.baseKey, JSON.stringify({ v: 1, base: this.snap.base, offset: this.snap.offset }));
+        const id = this.snap.base.sheet.game.id;
+        const kept = (JSON.parse(localStorage.getItem(KEPT) || '[]') as number[]).filter(x => x !== id);
+        kept.push(id);
+        for (const old of kept.splice(0, Math.max(0, kept.length - KEEP_GAMES))) localStorage.removeItem(`hw-score-base-${old}`);
+        localStorage.setItem(KEPT, JSON.stringify(kept));
+      } catch {
+        /* storage full or blocked: the page itself still has the sheet */
+      }
+    }, 1500);
+  }
+
+  /** The kept game sheet, when it is newer than the one this page came with (an offline copy of the page). */
+  private restoreBase() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(this.baseKey) || 'null') as { v: number; base: ConsoleState; offset: number } | null;
+      const initial = this.snap.base;
+      // a page more than two minutes old came from the device's copy: its server time is stale
+      const stale = Math.abs(initial.serverNow - Date.now()) > 120_000;
+      if (saved?.v === 1 && saved.base?.sheet?.game?.id === initial.sheet.game.id && saved.base.sheet.game.version > initial.sheet.game.version) {
+        this.set({ base: { ...initial, ...saved.base }, sheet: saved.base.sheet, offset: stale ? Number(saved.offset) || 0 : this.snap.offset });
+        return true;
+      }
+      if (stale) this.set({ offset: saved?.v === 1 ? Number(saved.offset) || 0 : 0 });
+      return stale;
+    } catch {
+      return false;
+    }
   }
 
   /** Now, on the server's clock. */
@@ -130,6 +179,7 @@ export class ConsoleStore {
   start() {
     if (this.started) return;
     this.started = true;
+    const old = this.restoreBase();
     try {
       const saved = JSON.parse(localStorage.getItem(this.key) || 'null');
       if (saved?.v === 1 && Array.isArray(saved.queue)) {
@@ -147,6 +197,8 @@ export class ConsoleStore {
     window.addEventListener('offline', this.onOffline);
     document.addEventListener('visibilitychange', this.onVisible);
     if (this.snap.queue.length) this.kick();
+    // opened from the device's copy: catch up with the server as soon as it answers
+    if (old) void this.refresh();
   }
 
   stop() {
@@ -156,6 +208,8 @@ export class ConsoleStore {
     document.removeEventListener('visibilitychange', this.onVisible);
     if (this.retryTimer) clearTimeout(this.retryTimer);
     if (this.refreshTimer) clearTimeout(this.refreshTimer);
+    if (this.saveTimer) clearTimeout(this.saveTimer);
+    this.saveTimer = null;
   }
 
   private onOnline = () => {
@@ -176,7 +230,8 @@ export class ConsoleStore {
 
   /** A live message about this game. */
   onLive = (event: string, data: Record<string, unknown>) => {
-    if (this.snap.inFlight) return; // its answer carries the latest sheet
+    if (event === 'game') this.seenVersion = Math.max(this.seenVersion, Number(data.version) || 0);
+    if (this.snap.inFlight) return; // its answer carries the latest sheet (or a newer one is loaded then)
     if (event === 'resync') return this.refreshSoon();
     if (event === 'game' && Number(data.version) > this.snap.base.sheet.game.version) this.refreshSoon();
   };
@@ -344,14 +399,16 @@ export class ConsoleStore {
           res = null;
         }
         if (res?.ok) {
-          const data = (await res.json()) as { createdId: number | null; sheet: Sheet; roster: RosterPlayer[] | null; serverNow: number };
+          const data = (await res.json()) as { createdId: number | null; sheet: Sheet; roster: RosterPlayer[] | null; reports?: ConsoleReport[] | null; serverNow: number };
           if (item.created != null && data.createdId) this.idMap.set(item.created, data.createdId);
           this.recent.set(item.requestId, item);
           if (this.recent.size > 30) this.recent.delete(this.recent.keys().next().value!);
-          const base = { ...this.snap.base, sheet: data.sheet, roster: data.roster ?? this.snap.base.roster };
+          const base = { ...this.snap.base, sheet: data.sheet, roster: data.roster ?? this.snap.base.roster, reports: data.reports ?? this.snap.base.reports };
           this.set({ base, queue: this.snap.queue.filter(q => q.requestId !== item.requestId), offset: data.serverNow - Date.now(), lastSync: Date.now() });
           this.rebuild();
           this.persist();
+          // another device saved a change while this one was on its way
+          if (this.seenVersion > data.sheet.game.version) this.refreshSoon();
           continue;
         }
         if (res?.status === 401) {
