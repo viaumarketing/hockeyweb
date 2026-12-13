@@ -1,5 +1,5 @@
 // The signed-in person's menu (or Sign in), shown in every header.
-import { ChevronDown, CreditCard, House, LayoutDashboard, LogOut, Settings, Shield, Star, User } from 'lucide-react';
+import { ChevronDown, CreditCard, House, LayoutDashboard, LogOut, Settings, Shield, Star, Timer, User } from 'lucide-react';
 import Link from 'next/link';
 import { Avatar } from '@/components/ui/Avatar';
 import { Menu, MenuDivider, MenuItem, MenuLabel } from '@/components/ui/Menu';
@@ -29,6 +29,7 @@ export function AccountMenu({ viewer, officeLeagues = [], absolute = false, tone
     );
   }
   const name = displayName(viewer);
+  const scores = isPlatformAdmin(viewer) || viewer.memberships.some(m => m.role === 'admin' || m.role === 'scorekeeper' || m.role === 'team');
   return (
     <Menu
       buttonClassName={cx('py-1 pl-1 pr-2', tone === 'dark' ? 'text-white hover:bg-white/10' : 'text-slate-800 hover:bg-slate-100')}
@@ -51,13 +52,14 @@ export function AccountMenu({ viewer, officeLeagues = [], absolute = false, tone
         <MenuItem href={app('/account/purchases', absolute)} icon={<CreditCard />}>Packages &amp; passes</MenuItem>
         <MenuItem href={app('/account/security', absolute)} icon={<Settings />}>Sign-in &amp; security</MenuItem>
       </div>
-      {(officeLeagues.length > 0 || isPlatformAdmin(viewer)) && (
+      {(officeLeagues.length > 0 || isPlatformAdmin(viewer) || scores) && (
         <>
           <MenuDivider />
           {officeLeagues.length > 0 && <MenuLabel>League office</MenuLabel>}
           {officeLeagues.slice(0, 6).map(l => (
             <MenuItem key={l.slug} href={app(`/office/${l.slug}`, absolute)} icon={<LayoutDashboard />}>{l.name}</MenuItem>
           ))}
+          {scores && <MenuItem href={app('/score', absolute)} icon={<Timer />}>Score games</MenuItem>}
           {isPlatformAdmin(viewer) && <MenuItem href={app('/admin', absolute)} icon={<Shield />}>Platform console</MenuItem>}
         </>
       )}
