@@ -10,8 +10,10 @@ import { listEntries, playerLists, seasons, users, waiverClaims, waivers } from 
 import { todayIn } from '@/lib/dates';
 import { standingsFor } from '@/lib/hockey/queries';
 import type { League } from '@/lib/leagues';
+import { audited, type Office as PeopleOffice } from './context';
+import { getList, listSize } from './lists';
 import { OPEN_WAIVER } from './movement-text';
-import { orderClaims, waiverRule, type WaiverRule, type WaiverSettings } from './waiver-rule';
+import { orderClaims, waiverRule, whenText, type WaiverRule, type WaiverSettings } from './waiver-rule';
 
 export type WaiverRow = typeof waivers.$inferSelect;
 export type ClaimRow = typeof waiverClaims.$inferSelect;
@@ -130,4 +132,48 @@ export async function waiverCounts(leagueId: number): Promise<{ on: number; deci
     .where(and(eq(waivers.leagueId, leagueId), inArray(waivers.status, OPEN_WAIVER))).groupBy(waivers.status);
   const m = Object.fromEntries(rows.map(r => [r.status, r.n]));
   return { on: m.on ?? 0, decide: m.decide ?? 0 };
+}
+
+// ---- Claims ----
+// A team claims a player on waivers while claims are open: its manager, or the office recording what
+// the team told it. A team may take its claim back until the league decides it.
+
+export interface WaiverOffice extends PeopleOffice {
+  isAdmin: boolean;
+  teamIds: number[];
+}
+
+export type ClaimResult = { ok: string } | { error: string };
+
+/** Claim a player off waivers for a team. */
+export async function claimOffWaivers(o: WaiverOffice, waiverId: number, teamId: number, note: string | null, teamName: (id: number) => string): Promise<ClaimResult> {
+  if (!o.isAdmin && !o.teamIds.includes(teamId)) return { error: 'You can only claim for your own team.' };
+  const w = await getWaiver(o.league.id, waiverId);
+  if (!w) return { error: 'Those waivers are gone.' };
+  if (w.status !== 'on' || w.clearsAt.getTime() <= Date.now()) return { error: `Claims for ${w.name} are closed.` };
+  if (w.teamId === teamId) return { error: `The ${teamName(teamId)} released ${w.name}, so they can’t claim the player.` };
+  const list = w.listId ? await getList(o.league.id, w.listId) : null;
+  if (list?.maxSize && (await listSize(db, list.id, teamId)) >= list.maxSize) {
+    return { error: `The ${teamName(teamId)} ${list.name} is full (${list.maxSize} players): release someone first.` };
+  }
+  const old = w.claims.find(c => c.teamId === teamId);
+  if (old?.status === 'pending') return { error: `The ${teamName(teamId)} have claimed ${w.name} already.` };
+  if (old?.status === 'rejected') return { error: `The league turned down the ${teamName(teamId)}’ claim.` };
+  const row = { status: 'pending', note, createdAt: new Date(), createdBy: o.viewer.id, decidedAt: null, decidedBy: null, leagueNote: null };
+  await audited(o, `movement/waivers/${w.id}`, tx => (old
+    ? tx.update(waiverClaims).set(row).where(eq(waiverClaims.id, old.id))
+    : tx.insert(waiverClaims).values({ waiverId: w.id, teamId, ...row })));
+  return { ok: o.isAdmin ? `Claim recorded for the ${teamName(teamId)}.` : `Claim made. Claims close ${whenText(w.clearsAt, o.league.timezone)}: the league decides them then.` };
+}
+
+/** Take back a claim not decided yet: the team that made it, or the league. */
+export async function withdrawWaiverClaim(o: WaiverOffice, waiverId: number, claimId: number): Promise<ClaimResult> {
+  const w = await getWaiver(o.league.id, waiverId);
+  const c = w?.claims.find(x => x.id === claimId);
+  if (!w || !c) return { error: 'That claim is gone.' };
+  if (!o.isAdmin && !o.teamIds.includes(c.teamId)) return { error: 'You can only withdraw your own team’s claim.' };
+  if (c.status !== 'pending') return { error: 'That claim has been decided already.' };
+  await audited(o, `movement/waivers/${w.id}`, tx => tx.update(waiverClaims).set({ status: 'withdrawn', decidedAt: new Date(), decidedBy: o.viewer.id })
+    .where(and(eq(waiverClaims.id, c.id), eq(waiverClaims.status, 'pending'))));
+  return { ok: 'Claim withdrawn.' };
 }

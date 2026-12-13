@@ -10,9 +10,9 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { SubmitButton } from '@/components/ui/SubmitButton';
 import { formatDay, formatStamp, todayIn } from '@/lib/dates';
 import { leagueTeams } from '@/lib/hockey/queries';
-import { adminOffice, idOf } from '@/lib/people/context';
+import { idOf, runsTeam, teamsOffice } from '@/lib/people/context';
 import { ANSWER_TEXT, TRADE_STATUS, TRADE_TONE } from '@/lib/people/movement-text';
-import { getTrade, readExecuted } from '@/lib/people/trades';
+import { getTrade, readExecuted, seesTrade } from '@/lib/people/trades';
 import { answerTrade, approveTrade, rejectTrade, undoTrade, withdrawTrade } from '../../actions';
 
 export async function generateMetadata({ params }: PageProps<'/office/[league]/movement/trades/[id]'>): Promise<Metadata> {
@@ -21,10 +21,10 @@ export async function generateMetadata({ params }: PageProps<'/office/[league]/m
 
 export default async function TradePage({ params }: PageProps<'/office/[league]/movement/trades/[id]'>) {
   const p = await params;
-  const o = await adminOffice(p.league);
+  const o = await teamsOffice(p.league);
   const id = idOf(p.id);
   const t = id ? await getTrade(o.league.id, id) : null;
-  if (!t) notFound();
+  if (!t || !seesTrade(o, t)) notFound();
   const teams = await leagueTeams(o.league.id);
   const teamIds = t.teams.map(x => x.teamId);
   const full = (tid: number) => { const x = teams.get(tid); return x ? `${x.city} ${x.name}`.trim() : 'A team since deleted'; };
@@ -33,6 +33,9 @@ export default async function TradePage({ params }: PageProps<'/office/[league]/
   const tz = o.league.timezone;
   const slug = o.league.slug;
   const base = `${o.base}/movement`;
+  // the sides this person answers: every team for the league, their own for a team manager
+  const answers = t.teams.filter(x => runsTeam(o, x.teamId));
+  const proposer = !o.isAdmin && !!t.proposedByTeamId && runsTeam(o, t.proposedByTeamId);
 
   return (
     <>
@@ -75,11 +78,14 @@ export default async function TradePage({ params }: PageProps<'/office/[league]/
         </div>
 
         <div className="grid min-w-0 grid-cols-1 content-start gap-6">
-          {t.status === 'pending' && t.teams.some(x => x.status === 'pending') && (
+          {t.status === 'pending' && answers.some(x => x.status === 'pending') && (
             <Card>
-              <CardHeader title="The teams’ answers" subtitle="Record what a team told the league. Once every team accepts, the trade waits for the league." />
+              <CardHeader
+                title={o.isAdmin ? 'The teams’ answers' : 'Your answer'}
+                subtitle={o.isAdmin ? 'Record what a team told the league. Once every team accepts, the trade waits for the league.' : 'Once every team accepts, the trade goes to the league for approval.'}
+              />
               <ul className="divide-y divide-slate-100">
-                {t.teams.map(x => (
+                {answers.map(x => (
                   <li key={x.teamId} className="flex flex-wrap items-center gap-2 px-4 py-3 sm:px-5">
                     <div className="min-w-40 flex-1">
                       <p className="font-medium text-slate-900">{full(x.teamId)}</p>
@@ -88,10 +94,11 @@ export default async function TradePage({ params }: PageProps<'/office/[league]/
                     {x.status === 'pending' && (
                       <div className="flex shrink-0 gap-2">
                         <form action={answerTrade.bind(null, slug, t.id, x.teamId, true)}>
-                          <SubmitButton size="sm" variant="secondary" icon={<CheckCircle2 className="size-3.5" />}>Accepted</SubmitButton>
+                          <SubmitButton size="sm" variant="secondary" icon={<CheckCircle2 className="size-3.5" />}>{o.isAdmin ? 'Accepted' : 'Accept'}</SubmitButton>
                         </form>
                         <form action={answerTrade.bind(null, slug, t.id, x.teamId, false)}>
-                          <SubmitButton size="sm" variant="ghost" icon={<XCircle className="size-3.5" />} confirm={`Record that the ${full(x.teamId)} turned the trade down? That ends it.`}>Turned down</SubmitButton>
+                          <SubmitButton size="sm" variant="ghost" icon={<XCircle className="size-3.5" />}
+                            confirm={o.isAdmin ? `Record that the ${full(x.teamId)} turned the trade down? That ends it.` : 'Turn the trade down? That ends it.'}>{o.isAdmin ? 'Turned down' : 'Turn down'}</SubmitButton>
                         </form>
                       </div>
                     )}
@@ -101,7 +108,21 @@ export default async function TradePage({ params }: PageProps<'/office/[league]/
             </Card>
           )}
 
-          {open && (
+          {open && !o.isAdmin && (
+            <Card>
+              <CardHeader title="What happens next" />
+              <CardBody className="grid gap-3 text-sm text-slate-700">
+                <p>{t.status === 'league' ? 'Every team accepted: the league approves the trade or turns it down.' : 'The trade waits for every team’s answer, then for the league’s approval.'}</p>
+                {proposer && (
+                  <form action={withdrawTrade.bind(null, slug, t.id)}>
+                    <SubmitButton variant="ghost" size="sm" icon={<Ban className="size-3.5" />} confirm="Withdraw this trade? The other teams can’t accept it any more.">Withdraw the trade</SubmitButton>
+                  </form>
+                )}
+              </CardBody>
+            </Card>
+          )}
+
+          {open && o.isAdmin && (
             <Card>
               <CardHeader title="The league’s decision" subtitle={t.status === 'pending' ? 'Approving now records every team’s agreement.' : 'Every team accepted.'} />
               <CardBody className="grid gap-5">
@@ -132,7 +153,7 @@ export default async function TradePage({ params }: PageProps<'/office/[league]/
             </Card>
           )}
 
-          {t.status === 'approved' && (
+          {t.status === 'approved' && o.isAdmin && (
             <Card>
               <CardHeader title="Undo" subtitle="Puts every player, pick and right back where it was, and removes the trade’s roster moves. Possible while nothing in the trade has moved since." />
               <CardBody>

@@ -14,7 +14,7 @@ import { db } from '@/db';
 import { gameEvents, games } from '@/db/schema';
 import { formatDay, formatStamp, formatTime } from '@/lib/dates';
 import { mmss, periodLabel } from '@/lib/hockey/format';
-import { adminOffice, idOf } from '@/lib/people/context';
+import { idOf, teamsOffice } from '@/lib/people/context';
 import { getSuspension, leagueTeams, teamAbbr, teamFormOptions, teamLabel } from '@/lib/people/discipline';
 import { historyPage, NO_FILTER } from '@/lib/people/history';
 import { STATE_LABEL } from '@/lib/people/suspensions';
@@ -27,10 +27,11 @@ const TONE = { active: 'red', upcoming: 'amber', served: 'green', lifted: 'blue'
 
 export default async function SuspensionPage({ params }: PageProps<'/office/[league]/discipline/suspensions/[id]'>) {
   const { league: slug, id: raw } = await params;
-  const o = await adminOffice(slug);
+  const o = await teamsOffice(slug);
   const id = idOf(raw);
   const s = id ? await getSuspension(o.league.id, id) : null;
-  if (!s) notFound();
+  // team managers read their own teams' suspensions; only the league changes them
+  if (!s || (!o.isAdmin && !o.teamIds.includes(s.teamId) && !o.teamIds.includes(s.servingTeamId))) notFound();
   const teamMap = await leagueTeams(o.league.id);
   const abbr = (tid: number) => teamAbbr(teamMap.get(tid));
   const gameIds = [...new Set([...(s.gameId ? [s.gameId] : []), ...s.covered.map(g => g.id)])];
@@ -56,7 +57,7 @@ export default async function SuspensionPage({ params }: PageProps<'/office/[lea
       <PageHeader
         eyebrow="Suspension"
         title={s.who}
-        crumbs={[{ label: 'Discipline', href: b }, { label: 'Suspensions', href: `${b}/suspensions` }, { label: s.personName }]}
+        crumbs={[...(o.isAdmin ? [{ label: 'Discipline', href: b }] : []), { label: 'Suspensions', href: `${b}/suspensions` }, { label: s.personName }]}
         subtitle={`${teamLabel(teamMap.get(s.teamId))} · ${s.infraction}`}
       />
       {s.state === 'rescinded' && <Notice tone="warning" className="mb-4">Rescinded: it doesn’t count, and the site doesn’t show it.{s.endNote ? ` “${s.endNote}”` : ''}</Notice>}
@@ -123,7 +124,7 @@ export default async function SuspensionPage({ params }: PageProps<'/office/[lea
             )}
           </Card>
 
-          <Card>
+          {o.isAdmin && <Card>
             <details>
               <summary className="cursor-pointer px-5 py-4 font-display text-sm font-bold uppercase tracking-wide text-slate-900">Change the suspension</summary>
               <div className="border-t border-slate-100 p-5">
@@ -142,11 +143,11 @@ export default async function SuspensionPage({ params }: PageProps<'/office/[lea
                 />
               </div>
             </details>
-          </Card>
+          </Card>}
         </div>
 
         <div className="grid min-w-0 grid-cols-1 content-start gap-6">
-          <Card>
+          {o.isAdmin && <Card>
             <CardHeader title="End it" />
             <CardBody className="grid gap-4">
               {s.status === 'active' ? (
@@ -177,12 +178,12 @@ export default async function SuspensionPage({ params }: PageProps<'/office/[lea
                 <SubmitButton variant="danger" size="sm" icon={<Trash2 className="size-4" />} confirm={`Delete ${s.personName}’s suspension? This can’t be undone.`}>Delete</SubmitButton>
               </form>
             </CardBody>
-          </Card>
+          </Card>}
 
-          <Card className="overflow-hidden">
+          {o.isAdmin && <Card className="overflow-hidden">
             <CardHeader title="Its history" action={<Link href={`${o.base}/history?thing=suspensions:${s.id}`} className="text-sm font-medium text-brand hover:underline">Everything</Link>} />
             {log.saves.length ? <HistoryList saves={log.saves} tz={o.league.timezone} compact /> : <p className="px-5 py-4 text-sm text-slate-600">No changes recorded yet.</p>}
-          </Card>
+          </Card>}
         </div>
       </div>
     </>

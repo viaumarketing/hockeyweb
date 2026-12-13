@@ -9,7 +9,7 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { SubmitButton } from '@/components/ui/SubmitButton';
 import { todayIn } from '@/lib/dates';
 import { leagueTeams } from '@/lib/hockey/queries';
-import { adminOffice, idOf } from '@/lib/people/context';
+import { idOf, teamsOffice } from '@/lib/people/context';
 import { currentSeasonId, teamAssets, type Assets } from '@/lib/people/trades';
 import { createTrade } from '../../actions';
 
@@ -80,12 +80,14 @@ function TeamSide({ team, assets, others, two }: { team: T; assets: Assets; othe
 }
 
 export default async function NewTradePage({ params, searchParams }: PageProps<'/office/[league]/movement/trades/new'>) {
-  const o = await adminOffice((await params).league);
+  const o = await teamsOffice((await params).league);
   const sp = await searchParams;
   const all = await leagueTeams(o.league.id);
   const asked = (Array.isArray(sp.team) ? sp.team : sp.team ? [sp.team] : []).map(idOf).filter((x): x is number => !!x && all.has(x));
-  const chosen = [...new Set(asked)];
-  const ok = chosen.length >= 2 && chosen.length <= 4;
+  // a team manager's own team is always in their trade
+  const chosen = [...new Set(o.isAdmin || asked.some(t => o.teamIds.includes(t)) ? asked : [...o.teamIds.slice(0, 1), ...asked])];
+  const mine = chosen.filter(t => o.teamIds.includes(t));
+  const ok = chosen.length >= 2 && chosen.length <= 4 && (o.isAdmin || mine.length > 0);
   const seasonId = await currentSeasonId(o.league.id);
   const chosenTeams = chosen.map(id => all.get(id)!) as T[];
   const assets = ok ? await teamAssets(o.league.id, seasonId, chosen, id => { const t = all.get(id); return t ? t.abbr || t.name : '?'; }) : null;
@@ -95,12 +97,14 @@ export default async function NewTradePage({ params, searchParams }: PageProps<'
   return (
     <>
       <PageHeader
-        title="New trade"
-        crumbs={[{ href: base, label: 'Trades, waivers & lists' }, { href: `${base}/trades`, label: 'Trades' }, { label: 'New trade' }]}
-        subtitle="Pick the teams, then what each one gives. Approving it moves the players to their new rosters, with their list rights and the rest of any suspension."
+        title={o.isAdmin ? 'New trade' : 'Propose a trade'}
+        crumbs={[{ href: base, label: 'Trades, waivers & lists' }, { href: `${base}/trades`, label: 'Trades' }, { label: o.isAdmin ? 'New trade' : 'Propose a trade' }]}
+        subtitle={o.isAdmin
+          ? 'Pick the teams, then what each one gives. Approving it moves the players to their new rosters, with their list rights and the rest of any suspension.'
+          : 'Pick the team you’re trading with, then what each team gives. The other team accepts or turns it down, then the league approves it.'}
       />
       <Card className="mb-6">
-        <CardHeader title="1. The teams" subtitle="Two to four teams." />
+        <CardHeader title="1. The teams" subtitle={o.isAdmin ? 'Two to four teams.' : 'Your team and one to three others.'} />
         <CardBody>
           <form method="get" className="flex flex-wrap items-center gap-2">
             {listed.map(t => (
@@ -114,6 +118,7 @@ export default async function NewTradePage({ params, searchParams }: PageProps<'
           </form>
           {chosen.length === 1 && <Notice tone="warning" className="mt-3">A trade needs at least two teams.</Notice>}
           {chosen.length > 4 && <Notice tone="warning" className="mt-3">A trade can have four teams at most.</Notice>}
+          {!o.isAdmin && chosen.length >= 2 && !mine.length && <Notice tone="warning" className="mt-3">Tick your own team too.</Notice>}
         </CardBody>
       </Card>
 
@@ -131,22 +136,37 @@ export default async function NewTradePage({ params, searchParams }: PageProps<'
               ))}
             </div>
           </div>
-          <Card>
-            <CardHeader title="3. Approve it or send it" />
-            <CardBody className="grid gap-4">
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <SelectField name="mode" label="The trade" value="approve" options={[
-                  { value: 'approve', label: 'The teams agreed: approve it now' },
-                  { value: 'send', label: 'Send it to the teams to answer' },
-                ]} />
-                <TextField name="effectiveDate" type="date" label="Effective" value={todayIn(o.league.timezone)} hint="The day the players join their new teams (approving now)." />
-              </div>
-              <TextAreaField name="notes" label="Notes" rows={3} maxLength={2000} hint="For the league’s file: conditions, who negotiated it…" />
-              <FormFooter className="mt-0">
-                <SubmitButton pendingText="Saving…">Save the trade</SubmitButton>
-              </FormFooter>
-            </CardBody>
-          </Card>
+          {o.isAdmin ? (
+            <Card>
+              <CardHeader title="3. Approve it or send it" />
+              <CardBody className="grid gap-4">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <SelectField name="mode" label="The trade" value="approve" options={[
+                    { value: 'approve', label: 'The teams agreed: approve it now' },
+                    { value: 'send', label: 'Send it to the teams to answer' },
+                  ]} />
+                  <TextField name="effectiveDate" type="date" label="Effective" value={todayIn(o.league.timezone)} hint="The day the players join their new teams (approving now)." />
+                </div>
+                <TextAreaField name="notes" label="Notes" rows={3} maxLength={2000} hint="For the league’s file: conditions, who negotiated it…" />
+                <FormFooter className="mt-0">
+                  <SubmitButton pendingText="Saving…">Save the trade</SubmitButton>
+                </FormFooter>
+              </CardBody>
+            </Card>
+          ) : (
+            <Card>
+              <CardHeader title="3. Send it" subtitle="Your team accepts it as you send it. The other teams answer, then the league decides." />
+              <CardBody className="grid gap-4">
+                {mine.length > 1
+                  ? <SelectField name="byTeam" label="Proposed by" value={mine[0]} options={mine.map(t => ({ value: t, label: `${all.get(t)!.city} ${all.get(t)!.name}` }))} />
+                  : <input type="hidden" name="byTeam" value={mine[0]} />}
+                <TextAreaField name="notes" label="Notes" rows={3} maxLength={2000} hint="For the other teams and the league: conditions, anything agreed by phone…" />
+                <FormFooter className="mt-0">
+                  <SubmitButton pendingText="Sending…">Send the trade</SubmitButton>
+                </FormFooter>
+              </CardBody>
+            </Card>
+          )}
         </StateForm>
       )}
     </>

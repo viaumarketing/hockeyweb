@@ -32,6 +32,32 @@ export async function adminOffice(slug: string): Promise<Office> {
   return office(league, await requireLeagueAdmin(league.id));
 }
 
+export interface TeamsOffice extends Office {
+  /** the league's admins (and the platform's): every team */
+  isAdmin: boolean;
+  /** the teams a team manager runs (empty for admins, who run them all) */
+  teamIds: number[];
+}
+
+/** Trades, waivers, player lists, suspensions, home dates: the league's admins, and team managers for their own teams. */
+export async function teamsOffice(slug: string): Promise<TeamsOffice> {
+  const league = await officeLeague(slug);
+  const viewer = await requireViewer();
+  const isAdmin = isLeagueAdmin(viewer, league.id);
+  const teamIds = isAdmin ? [] : managedTeamIds(viewer, league.id);
+  if (!isAdmin && !teamIds.length) forbidden();
+  return { ...office(league, viewer), isAdmin, teamIds };
+}
+
+/** May this person act for the team (the league's admins for every team)? */
+export const runsTeam = (o: Pick<TeamsOffice, 'isAdmin' | 'teamIds'>, teamId: number | null | undefined): boolean =>
+  !!teamId && (o.isAdmin || o.teamIds.includes(teamId));
+
+/** The league's admins only, on a page or action team managers also open. */
+export function adminsOnly(o: Pick<TeamsOffice, 'isAdmin'>): void {
+  if (!o.isAdmin) forbidden();
+}
+
 /** Sponsors and the media library: admins and editors. */
 export async function contentOffice(slug: string): Promise<Office> {
   const league = await officeLeague(slug);

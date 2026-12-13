@@ -1,6 +1,7 @@
 import Link from 'next/link';
+import { forbidden } from 'next/navigation';
 import { and, asc, eq } from 'drizzle-orm';
-import { CalendarDays, CalendarPlus, Eye, Trash2 } from 'lucide-react';
+import { AlertTriangle, CalendarDays, CalendarPlus, Download, Eye, Pencil, Trash2 } from 'lucide-react';
 import { db } from '@/db';
 import { games, venues } from '@/db/schema';
 import { ActionForm } from '@/components/office/ActionForm';
@@ -17,10 +18,11 @@ import { SubmitButton } from '@/components/ui/SubmitButton';
 import { DAYS_LONG, formatDay, formatTime } from '@/lib/dates';
 import { seasonTeamList } from '@/lib/hockey/queries';
 import { listSeasons } from '@/lib/leagues';
-import { officeAdmin, officeSeason, toId } from '@/lib/office/context';
+import { office, officeSeason, toId } from '@/lib/office/context';
+import { crowdedDays } from '@/lib/office/home-dates';
 import { homeDatesFor, homeDateSummary } from '@/lib/office/schedule';
 import { normalizeMatchups, type Matchups } from '@/lib/office/schedule-gen';
-import { addHomeDatesAction, clearHomeDates, importHomeDates, removeHomeDates } from '../actions';
+import { addHomeDatesAction, clearHomeDates, importHomeDates, removeHomeDates, saveHomeDate } from '../actions';
 
 export const metadata = { title: 'Home dates' };
 
@@ -34,13 +36,20 @@ const STATE = {
 export default async function HomeDatesPage({ params, searchParams }: PageProps<'/office/[league]/schedule/home-dates'>) {
   const slug = (await params).league;
   const sp = await searchParams;
-  const o = await officeAdmin(slug);
+  // the league's admins keep every team's home dates; a team manager keeps their own team's
+  const o = await office(slug);
+  if (!o.isAdmin && !o.teamIds.length) forbidden();
   const b = o.base;
   const [season, seasons] = await Promise.all([officeSeason(o, sp.season), listSeasons(o.league.id)]);
-  const header = (
+  const header = o.isAdmin ? (
     <PageHeader
       title="Schedule builder"
       subtitle="Home dates are the ice times each team has booked. The generator gives each one a visitor, keeping home and away even."
+    />
+  ) : (
+    <PageHeader
+      title="Home dates"
+      subtitle="The ice times your team has booked for home games. The league builds the schedule from them, giving each date a visitor."
     />
   );
   if (!season) {
@@ -61,9 +70,13 @@ export default async function HomeDatesPage({ params, searchParams }: PageProps<
   ]);
   const tm = new Map(teamList.map(t => [t.id, t]));
   const want = toId(sp.team);
-  const team = want ? tm.get(want) ?? null : null;
+  const mine = (id: number) => o.isAdmin || o.teamIds.includes(id);
+  const team = want && mine(want) ? tm.get(want) ?? null : o.isAdmin ? null : tm.get(o.teamIds.find(id => tm.has(id)) ?? 0) ?? null;
+  const editing = toId(sp.edit) ? dates.find(d => d.id === toId(sp.edit) && mine(d.teamId)) ?? null : null;
+  const active = teamList.filter(t => t.active);
+  const crowded = crowdedDays(dates.filter(d => tm.get(d.teamId)?.active), active.length);
   const matchups = normalizeMatchups(o.league.settings.scheduleMatchups as Partial<Record<keyof Matchups, unknown>> | undefined);
-  const summary = homeDateSummary(teamList.filter(t => t.active).map(t => ({ id: t.id, divisionId: t.divisionId })), dates, matchups);
+  const summary = homeDateSummary(active.map(t => ({ id: t.id, divisionId: t.divisionId })), dates, matchups).filter(x => mine(x.teamId));
   const shown = team ? dates.filter(d => d.teamId === team.id) : dates;
   const gameOn = new Map<string, (typeof booked)[number]>();
   for (const g of booked) if (g.status !== 'cancelled') gameOn.set(`${g.date}:${g.homeTeamId}`, g);
@@ -72,7 +85,7 @@ export default async function HomeDatesPage({ params, searchParams }: PageProps<
   return (
     <>
       {header}
-      <ScheduleTabs base={b} seasonId={season.isCurrent ? null : season.id} active="home-dates" />
+      {o.isAdmin && <ScheduleTabs base={b} seasonId={season.isCurrent ? null : season.id} active="home-dates" />}
       <div className="mb-4"><SeasonSelect seasons={seasons} value={season.id} /></div>
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
@@ -105,7 +118,14 @@ export default async function HomeDatesPage({ params, searchParams }: PageProps<
             <CardHeader
               title={team ? `${team.city} ${team.name}` : 'Every home date'}
               subtitle={`${shown.length} date${shown.length === 1 ? '' : 's'}`}
-              action={team ? <Link href={`${b}/schedule/home-dates${season.isCurrent ? '' : `?season=${season.id}`}`} className="text-sm font-medium text-brand hover:underline">All teams</Link> : undefined}
+              action={(
+                <span className="flex items-center gap-3">
+                  <a href={`${b}/schedule/home-dates.csv?season=${season.id}${team ? `&team=${team.id}` : ''}`} className="inline-flex items-center gap-1 text-sm font-medium text-brand hover:underline">
+                    <Download className="size-3.5" aria-hidden /> CSV
+                  </a>
+                  {team && o.isAdmin && <Link href={`${b}/schedule/home-dates${season.isCurrent ? '' : `?season=${season.id}`}`} className="text-sm font-medium text-brand hover:underline">All teams</Link>}
+                </span>
+              )}
             />
             {shown.length ? (
               <form action={removeHomeDates.bind(null, slug, season.id)}>
@@ -115,7 +135,7 @@ export default async function HomeDatesPage({ params, searchParams }: PageProps<
                     <thead className="sticky top-0 z-10">
                       <tr>
                         <th className="w-8"><CheckAll prefix="hd" label="Select all" hideLabel /></th>
-                        <th>Date</th>{!team && <th>Team</th>}<th>Time</th><th>Venue</th><th>Game</th>
+                        <th>Date</th>{!team && <th>Team</th>}<th>Time</th><th>Venue</th><th>Game</th><th className="w-8"><span className="sr-only">Change</span></th>
                       </tr>
                     </thead>
                     <tbody>
@@ -133,6 +153,11 @@ export default async function HomeDatesPage({ params, searchParams }: PageProps<
                                 : d.opponentId ? <Badge tone="blue">wants {tm.get(d.opponentId)?.abbr ?? '?'}</Badge>
                                   : <span className="text-xs text-slate-400">Open</span>}
                               {d.notes && <span className="ml-2 text-xs text-slate-500">{d.notes}</span>}
+                            </td>
+                            <td>
+                              <Link href={`${b}/schedule/home-dates?${seasonQ}team=${d.teamId}&edit=${d.id}`} aria-label={`Change ${formatDay(d.date, 'medium')}`} className="text-slate-400 hover:text-brand">
+                                <Pencil className="size-4" aria-hidden />
+                              </Link>
                             </td>
                           </tr>
                         );
@@ -177,13 +202,50 @@ export default async function HomeDatesPage({ params, searchParams }: PageProps<
           </Card>
         </div>
 
-        <Card className="self-start">
+        <div className="space-y-6 self-start">
+        {editing && (
+          <Card>
+            <CardHeader title={`Change ${formatDay(editing.date, 'medium')}`} subtitle={`${tm.get(editing.teamId)?.city ?? ''} ${tm.get(editing.teamId)?.name ?? ''}`} />
+            <CardBody>
+              <ActionForm action={saveHomeDate.bind(null, slug, season.id, editing.id)}>
+                <TextField name="time" label="Start time" type="time" defaultValue={editing.time ?? ''} />
+                <TextField name="venueName" label="Venue" list="league-venues" maxLength={120} defaultValue={editing.venueName ?? ''} placeholder="Home venue" />
+                <SelectField name="opponentId" label="Opponent agreed" defaultValue={editing.opponentId ?? ''} hint="Leave it open for the schedule builder to choose.">
+                  <option value="">Open</option>
+                  {active.filter(t => t.id !== editing.teamId).map(t => <option key={t.id} value={t.id}>{t.city} {t.name}</option>)}
+                </SelectField>
+                <TextField name="notes" label="Notes" maxLength={200} defaultValue={editing.notes ?? ''} />
+                <div className="flex flex-wrap items-center gap-3">
+                  <SubmitButton>Save the date</SubmitButton>
+                  <Link href={`${b}/schedule/home-dates?${seasonQ}team=${editing.teamId}`} className="text-sm font-medium text-slate-600 hover:underline">Cancel</Link>
+                </div>
+              </ActionForm>
+            </CardBody>
+          </Card>
+        )}
+        {crowded.length > 0 && (
+          <Card>
+            <CardHeader title="Dates to check" subtitle={`More than half the teams are at home: with ${active.length} teams, only ${Math.floor(active.length / 2)} games fit in a day.`} />
+            <ul className="divide-y divide-slate-100">
+              {crowded.slice(0, 30).map(c => (
+                <li key={c.date} className="flex items-start gap-2 px-5 py-2 text-sm">
+                  <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-600" aria-hidden />
+                  <span className="min-w-0">
+                    <span className="font-medium text-slate-900">{formatDay(c.date, 'medium')}</span>
+                    <span className="text-slate-600"> · {c.teamIds.length} teams at home{o.isAdmin || c.teamIds.some(mine) ? `: ${c.teamIds.map(id => tm.get(id)?.abbr ?? '?').join(', ')}` : ''}</span>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </Card>
+        )}
+        <Card>
           <CardHeader title="Add home dates" />
           <CardBody>
             <ActionForm action={addHomeDatesAction.bind(null, slug, season.id)}>
               <SelectField name="teamId" label="Team" defaultValue={team?.id ?? ''} required>
                 <option value="">Pick a team…</option>
-                {teamList.filter(t => t.active).map(t => <option key={t.id} value={t.id}>{t.city} {t.name}</option>)}
+                {active.filter(t => mine(t.id)).map(t => <option key={t.id} value={t.id}>{t.city} {t.name}</option>)}
               </SelectField>
               <fieldset className="space-y-3 rounded-xl border border-slate-200 p-3">
                 <legend className="px-1 text-sm font-medium text-slate-800">Every week</legend>
@@ -210,6 +272,7 @@ export default async function HomeDatesPage({ params, searchParams }: PageProps<
             </ActionForm>
           </CardBody>
         </Card>
+        </div>
       </div>
     </>
   );

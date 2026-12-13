@@ -10,7 +10,7 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { invalidateLeague } from '@/lib/cache';
 import { formatStamp } from '@/lib/dates';
 import { leagueTeams } from '@/lib/hockey/queries';
-import { adminOffice } from '@/lib/people/context';
+import { teamsOffice } from '@/lib/people/context';
 import { OPEN_WAIVER, WAIVER_STATUS, WAIVER_TONE } from '@/lib/people/movement-text';
 import { tradeCounts } from '@/lib/people/trades';
 import { describeRule, whenText } from '@/lib/people/waiver-rule';
@@ -20,7 +20,7 @@ import { movementTabs } from '../tabs';
 export const metadata: Metadata = { title: 'Waivers' };
 
 export default async function WaiversPage({ params }: PageProps<'/office/[league]/movement/waivers'>) {
-  const o = await adminOffice((await params).league);
+  const o = await teamsOffice((await params).league);
   const { league } = o;
   if ((await settleWaivers(league.id)).length) invalidateLeague(league.id);
   const [rule, open, past, teams, tc] = await Promise.all([
@@ -41,7 +41,7 @@ export default async function WaiversPage({ params }: PageProps<'/office/[league
       <PageHeader
         title="Waivers"
         crumbs={[{ href: `${o.base}/movement`, label: 'Trades, waivers & lists' }, { label: 'Waivers' }]}
-        actions={<ButtonLink href={`${base}/rule`} variant="secondary" icon={<Settings2 className="size-4" />}>The rule</ButtonLink>}
+        actions={o.isAdmin ? <ButtonLink href={`${base}/rule`} variant="secondary" icon={<Settings2 className="size-4" />}>The rule</ButtonLink> : undefined}
       />
       <SectionTabs tabs={movementTabs(o.base, { trades: (tc.pending ?? 0) + (tc.league ?? 0), waivers: open.length })} active="waivers" />
 
@@ -51,7 +51,7 @@ export default async function WaiversPage({ params }: PageProps<'/office/[league
           <p className="min-w-0 flex-1 text-sm text-slate-700">
             {describeRule(rule)} {rule.on && (rule.order === 'standings' ? 'The team lowest in the standings gets the first claim.' : 'The first claim made comes first.')}
           </p>
-          <Link href={`${base}/rule`} className="shrink-0 text-sm font-medium text-brand hover:underline">Change it</Link>
+          {o.isAdmin && <Link href={`${base}/rule`} className="shrink-0 text-sm font-medium text-brand hover:underline">Change it</Link>}
         </CardBody>
       </Card>
 

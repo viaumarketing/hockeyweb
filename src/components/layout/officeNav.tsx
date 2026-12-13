@@ -27,6 +27,12 @@ export function officeNav(slug: string, roles: { admin: boolean; editor: boolean
         { href: `${b}/discipline`, label: 'Discipline', icon: <Gavel /> },
         { href: `${b}/awards`, label: 'Awards', icon: <Award /> },
       ] : []),
+      // team managers: their own team's trades, claims, lists, suspensions and home dates
+      ...(!roles.admin && roles.team ? [
+        { href: `${b}/movement`, label: 'Trades, waivers & lists', icon: <Repeat /> },
+        { href: `${b}/discipline/suspensions`, label: 'Suspensions', icon: <Gavel /> },
+        { href: `${b}/schedule/home-dates`, label: 'Home dates', icon: <CalendarDays /> },
+      ] : []),
     ] });
   }
   if (roles.admin || roles.editor || roles.team) {
