@@ -5,6 +5,7 @@
 // Colours are the validated categorical slots (see the dataviz notes): identity never rides on
 // colour alone, since every chart with two or more series has a legend and a table.
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { BRAND } from '@/lib/brand';
 import { cx } from '@/lib/cx';
 import { formatMoney } from '@/lib/money';
 
@@ -334,8 +335,8 @@ export function Sparkline({ values, width = 120, height = 32, label }: { values:
   return (
     <svg width={width} height={height} role="img" aria-label={label} className="overflow-visible">
       <path d={d} fill="none" stroke="#cbd5e1" strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
-      <path d={`M${x(n - 1)},${y(values[n - 1])}L${x(n)},${y(values[n])}`} fill="none" stroke="#e11d48" strokeWidth={2} strokeLinecap="round" />
-      <circle cx={x(n)} cy={y(values[n])} r={4} fill="#e11d48" stroke="#fff" strokeWidth={2} />
+      <path d={`M${x(n - 1)},${y(values[n - 1])}L${x(n)},${y(values[n])}`} fill="none" stroke={BRAND.red} strokeWidth={2} strokeLinecap="round" />
+      <circle cx={x(n)} cy={y(values[n])} r={4} fill={BRAND.red} stroke="#fff" strokeWidth={2} />
     </svg>
   );
 }

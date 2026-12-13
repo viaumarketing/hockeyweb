@@ -3,7 +3,7 @@ import { getViewer } from '@/lib/auth/viewer';
 import { officeLeaguesFor } from '@/lib/auth/office';
 import { platformName } from '@/lib/commerce/settings';
 import { AccountMenu } from './AccountMenu';
-import { PlatformMark } from './PlatformMark';
+import { BrandLogo } from './BrandLogo';
 
 const NAV = [
   { href: '/scores', label: 'Scores' },
@@ -16,11 +16,10 @@ export async function PlatformHeader() {
   const viewer = await getViewer();
   const office = await officeLeaguesFor(viewer);
   return (
-    <header className="sticky top-0 z-30 border-b border-white/10 bg-[#0b1f3a]/95 text-white backdrop-blur">
+    <header className="sticky top-0 z-30 border-b border-white/10 bg-brand/95 text-white backdrop-blur">
       <div className="mx-auto flex h-16 max-w-7xl items-center gap-6 px-4 sm:px-6">
-        <Link href="/" className="flex items-center gap-2.5">
-          <PlatformMark />
-          <span className="font-display text-xl font-extrabold uppercase tracking-wide">{await platformName()}</span>
+        <Link href="/" className="flex shrink-0 items-center">
+          <BrandLogo name={await platformName()} />
         </Link>
         <nav className="hidden items-center gap-1 md:flex">
           {NAV.map(n => (

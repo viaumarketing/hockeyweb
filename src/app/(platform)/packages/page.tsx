@@ -37,8 +37,8 @@ export default async function PackagesPage({ searchParams }: PageProps<'/package
 
   return (
     <main>
-      <section className="relative overflow-hidden bg-[#0b1f3a] text-white">
-        <div className="absolute inset-0 opacity-30 [background:radial-gradient(50rem_26rem_at_85%_-20%,#e11d48_0%,transparent_60%),radial-gradient(36rem_22rem_at_-5%_120%,#2563eb_0%,transparent_60%)]" />
+      <section className="relative overflow-hidden bg-brand text-white">
+        <div aria-hidden className="hero-glow pointer-events-none absolute inset-0" />
         <div className="relative mx-auto max-w-7xl px-4 py-12 sm:px-6 sm:py-16">
           {focus ? (
             <div className="flex items-center gap-3">
@@ -49,7 +49,7 @@ export default async function PackagesPage({ searchParams }: PageProps<'/package
             <p className="eyebrow !text-white/60">Packages</p>
           )}
           <h1 className="mt-3 max-w-3xl font-display text-4xl font-extrabold uppercase leading-[0.95] tracking-tight sm:text-6xl">
-            {focus ? <>Watch the {focus.shortName || focus.name} <span className="text-[#fb7185]">live</span></> : <>One pass. <span className="text-[#fb7185]">Every league</span> you follow.</>}
+            {focus ? <>Watch the {focus.shortName || focus.name} <span className="text-logo-red">live</span></> : <>One pass. <span className="text-logo-red">Every league</span> you follow.</>}
           </h1>
           <p className="mt-4 max-w-2xl text-base text-white/75 sm:text-lg">
             {focus
@@ -57,9 +57,9 @@ export default async function PackagesPage({ searchParams }: PageProps<'/package
               : `Live games and full replays from ${leagues.length || 'every'} ${leagues.length === 1 ? 'league' : 'leagues'} on ${general.name || env.platformName}, on any screen. Cancel whenever you like.`}
           </p>
           <ul className="mt-6 flex flex-wrap gap-x-6 gap-y-2 text-sm text-white/80">
-            <li className="flex items-center gap-2"><Layers className="size-4 text-[#fb7185]" aria-hidden /> One account for every league</li>
-            <li className="flex items-center gap-2"><CalendarCheck2 className="size-4 text-[#fb7185]" aria-hidden /> Cancel any time, keep what you paid for</li>
-            <li className="flex items-center gap-2"><ShieldCheck className="size-4 text-[#fb7185]" aria-hidden /> Secure checkout by Stripe</li>
+            <li className="flex items-center gap-2"><Layers className="size-4 text-logo-red" aria-hidden /> One account for every league</li>
+            <li className="flex items-center gap-2"><CalendarCheck2 className="size-4 text-logo-red" aria-hidden /> Cancel any time, keep what you paid for</li>
+            <li className="flex items-center gap-2"><ShieldCheck className="size-4 text-logo-red" aria-hidden /> Secure checkout by Stripe</li>
           </ul>
         </div>
       </section>

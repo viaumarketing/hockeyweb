@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from 'next';
 import { Suspense } from 'react';
 import { Flash } from '@/components/ui/Flash';
+import { BRAND } from '@/lib/brand';
 import { platformName } from '@/lib/commerce/settings';
 import { env } from '@/lib/env';
 import { barlow, inter } from './fonts';
@@ -16,11 +17,19 @@ export async function generateMetadata(): Promise<Metadata> {
     title: { default: name, template: `%s · ${name}` },
     description: 'Live scores, stats, standings and video for hockey leagues.',
     applicationName: name,
+    // The Sportnex icon (public/brand). A league with a logo uses its own ([league]/layout.tsx).
+    icons: {
+      icon: [
+        { url: '/favicon.ico', sizes: '48x48' },
+        { url: '/brand/icon-192.png', type: 'image/png', sizes: '192x192' },
+      ],
+      apple: [{ url: '/brand/apple-touch-icon.png', sizes: '180x180' }],
+    },
   };
 }
 
 export const viewport: Viewport = {
-  themeColor: '#0b1f3a',
+  themeColor: BRAND.black,
   width: 'device-width',
   initialScale: 1,
 };

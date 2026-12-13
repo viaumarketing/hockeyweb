@@ -161,7 +161,7 @@ export class Uploads {
   }
 
   private async fetch(url: string): Promise<Buffer | null> {
-    const res = await fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(20_000), headers: { 'user-agent': 'HockeyWeb-V1-import' } });
+    const res = await fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(20_000), headers: { 'user-agent': 'Sportnex-V1-import' } });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const len = Number(res.headers.get('content-length') || 0);
     if (len > MAX_BYTES) throw new Error('over 10 MB');

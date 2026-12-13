@@ -59,7 +59,7 @@ function summary(g: CalendarGame): string {
 
 export function buildCalendar(o: { name: string; games: CalendarGame[]; tz: string; gameUrl: (id: number) => string; host: string; now?: number }): string {
   const lines = [
-    'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//HockeyWeb//League Schedule//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH',
+    'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Sportnex//League Schedule//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH',
     `X-WR-CALNAME:${icsEscape(o.name)}`, `X-WR-TIMEZONE:${o.tz}`, 'REFRESH-INTERVAL;VALUE=DURATION:PT6H', 'X-PUBLISHED-TTL:PT6H',
   ];
   const stamp = utc(o.now ?? Date.now());

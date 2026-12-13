@@ -1,4 +1,4 @@
-# HockeyWeb V2 on Railway (or any Docker host). Three stages: install, build, run.
+# Sportnex on Railway (or any Docker host). Three stages: install, build, run.
 # The image runs the Next.js standalone server; it migrates the database on start
 # (MIGRATE_ON_START) and runs background jobs unless RUN_WORKER=false.
 

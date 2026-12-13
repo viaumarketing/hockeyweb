@@ -19,7 +19,8 @@ export async function generateMetadata({ params }: LayoutProps<'/[league]'>): Pr
   return {
     title: { default: l.name, template: `%s · ${l.shortName || l.name}` },
     description: l.tagline || `Scores, standings, stats and news from the ${l.name}.`,
-    icons: logo ? { icon: logo } : undefined,
+    // without a logo the platform's icon stays (an undefined key would remove it)
+    ...(logo ? { icons: { icon: logo } } : {}),
     openGraph: { siteName: l.name, images: logo ? [logo] : undefined },
   };
 }

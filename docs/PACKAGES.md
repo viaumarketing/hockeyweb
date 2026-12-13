@@ -1,6 +1,6 @@
 # Packages: selling access to many leagues
 
-HockeyWeb sells fans access to leagues' games. The platform owner creates **packages**; each one
+Sportnex sells fans access to leagues' games. The platform owner creates **packages**; each one
 unlocks features in a set of leagues, and people buy it at one of its **prices**. Leagues can also
 sell their own packages and **single-game passes**.
 
@@ -36,7 +36,7 @@ ask it, so a rule changes in one place.
 1. **Packages** (`/packages`, filtered with `?league=<slug>`) lists what is on sale; each
    package has its own page.
 2. The fan picks a price and signs in (or creates an account).
-3. HockeyWeb opens **Stripe Checkout** (cards, and whatever wallets Stripe turns on), with promo
+3. Sportnex opens **Stripe Checkout** (cards, and whatever wallets Stripe turns on), with promo
    codes allowed.
 4. Back on `/checkout/success`, access starts at once. Stripe's notices (the webhook) confirm it
    and keep it up to date: renewals, failed payments, cancellations and refunds.
@@ -60,7 +60,7 @@ What each status means for access:
 **Platform console** (`/admin`):
 
 - **Packages**: create and edit packages and prices, the leagues they cover and their status.
-  HockeyWeb creates the matching product in Stripe itself (separately for test and live
+  Sportnex creates the matching product in Stripe itself (separately for test and live
   mode), so prices are never managed in Stripe's dashboard.
 - **Promo codes**: percent or amount off, once / for N months / forever, a redemption limit,
   an expiry date, and the packages they apply to. Kept in step with Stripe coupons.

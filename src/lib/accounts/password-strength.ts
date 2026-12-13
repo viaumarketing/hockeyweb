@@ -13,6 +13,7 @@ const COMMON = new Set([
   'football', 'baseball', 'basketball', 'superman', 'trustno1', 'whatever', 'letmein1', 'welcome1', 'welcome123', 'changeme',
   'hockey12', 'hockey123', 'hockey1234', 'hockeyhockey', 'goalie123', 'icehockey', 'stanleycup', 'canadiens', 'mapleleafs', 'leafsnation',
   'oilers97', 'canucks1', 'bruins77', 'penguins', 'blackhawks', 'redwings', 'flames123', 'senators', 'hockeyweb', 'hockeyweb1',
+  'sportnex', 'sportnex1', 'sportnex12', 'sportnex123',
 ]);
 
 export interface Strength {

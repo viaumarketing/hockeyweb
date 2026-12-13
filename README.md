@@ -1,4 +1,6 @@
-# HockeyWeb V2
+<img src="public/brand/icon-192.png" width="88" alt="Sportnex">
+
+# Sportnex
 
 A platform for hockey leagues: many leagues on one site, live scoring, stats, game video, and
 **packages** that sell fans access to several leagues at once.
@@ -76,7 +78,7 @@ On an empty database, `DEMO_DATA=true` loads three demo leagues:
 - seasons with results up to today and games playing live;
 - video, news, and four packages on sale.
 
-Every demo account uses the password `hockeyweb-demo`:
+Every demo account uses the password `sportnex-demo`:
 
 | Sign in as | Can do |
 | --- | --- |
@@ -112,3 +114,12 @@ step-by-step guide is [docs/DEPLOY-RAILWAY.md](docs/DEPLOY-RAILWAY.md).
 - [Moving a league from V1](docs/MIGRATING-FROM-V1.md).
 - [Architecture](docs/ARCHITECTURE.md): how the code is organized, for developers.
 - [Roadmap](docs/ROADMAP.md): what is planned next.
+
+## Brand
+
+The platform is called **Sportnex**. The logo and icon are in `public/brand` (the sizes the site
+uses: header, footer, emails, favicon, phone icons) and `assets/brand` (full-size masters); the
+sharing card is `src/app/(platform)/opengraph-image.png`. The colours are black `#0b0b0d`, the
+logo's red `#fc0c0e`, and `#e00a0d` for buttons and links (a shade deeper, so text stays
+readable). League sites wear their own league's colours. The name shown in text can be changed
+in Platform console → Settings; the logo appears while the name is Sportnex.

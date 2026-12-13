@@ -1,4 +1,4 @@
-# How HockeyWeb V2 is built
+# How Sportnex is built
 
 One Next.js app, one PostgreSQL database and one file bucket. The same app serves every league's
 website, the league offices, the scoring console, the store and the platform console. A second copy
@@ -38,13 +38,14 @@ in the console), Cloudflare Stream (no video) and the Claude API (template recap
 | `drizzle` | SQL migrations (`0000_…`, `0001_…`), applied in order at start-up. |
 | `scripts` | `migrate`, `seed`, `reset`, `worker` and `import-v1`. |
 | `tests` | Vitest: `unit` (no database) and `integration` (a real PostgreSQL test database). |
+| `public/brand`, `assets/brand` | The Sportnex logo and icon: the sizes the site serves (header, favicon, phone icons, emails), and the full-size masters they were cut from. Colours and the file list are in `src/lib/brand.ts`. |
 
 ## Leagues and addresses
 
 Every league-owned row carries a `league_id`. A league's site is found from its address:
 
-- `hockeyweb.app/tjhl/…`: the path, always available.
-- `tjhl.hockeyweb.app/…`: a subdomain, when `BASE_DOMAIN` is set.
+- `sportnex.example.com/tjhl/…`: the path, always available.
+- `tjhl.sportnex.example.com/…`: a subdomain, when `BASE_DOMAIN` is set.
 - `www.tjhl.ca/…`: a custom domain from `league_domains`. A domain can also point at one team,
   which gives that team its own site.
 

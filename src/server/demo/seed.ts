@@ -24,7 +24,7 @@ import * as scoringDemo from './modules/scoring';
 import * as siteDemo from './modules/site';
 import * as videoDemo from './modules/video';
 
-export const DEMO_PASSWORD = 'hockeyweb-demo';
+export const DEMO_PASSWORD = 'sportnex-demo';
 
 // a small seeded random number generator, so every demo looks the same
 function rng(seed: number) {

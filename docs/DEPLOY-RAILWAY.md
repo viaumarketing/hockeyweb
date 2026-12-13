@@ -1,18 +1,18 @@
-# Deploying HockeyWeb V2 on Railway
+# Deploying Sportnex on Railway
 
-HockeyWeb runs as one Docker service on Railway, next to a **PostgreSQL** database and a
+Sportnex runs as one Docker service on Railway, next to a **PostgreSQL** database and a
 **Railway Bucket** (S3-compatible object storage, like Cloudflare R2) for logos, photos and news
 images. Everything else (email, payments, video) is optional and switched on by adding keys.
 
 ```
 ┌──────────── Railway project ────────────────────────────────────────────┐
 │                                                                          │
-│   hockeyweb (web)  ──private network──►  Postgres                        │
+│   sportnex (web)   ──private network──►  Postgres                        │
 │   Dockerfile, /api/health                 data, jobs (pg-boss), live bus │
 │        │                                                                 │
 │        └──────── S3 API ──────────────►  Bucket                          │
 │                                          logos, photos, media            │
-│   hockeyweb-worker (optional, same repo, RUN_WORKER=true)                │
+│   sportnex-worker (optional, same repo, RUN_WORKER=true)                 │
 └──────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -29,7 +29,7 @@ images. Everything else (email, payments, video) is optional and switched on by 
 | Variable | Value | Notes |
 | --- | --- | --- |
 | `DATABASE_URL` | `${{Postgres.DATABASE_URL}}` | The private network address. No TLS is needed there; the public proxy address (`*.proxy.rlwy.net`) gets TLS automatically. Override with `DATABASE_SSL=disable\|require\|verify`. |
-| Bucket credentials | Add them from the Bucket with the **AWS SDK** preset | The preset sets `AWS_ENDPOINT_URL`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_S3_BUCKET_NAME`, `AWS_DEFAULT_REGION` and `AWS_S3_URL_STYLE`, which HockeyWeb reads as they are. You can instead set `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_ENDPOINT` (`https://storage.railway.app`) and `S3_REGION` from the Bucket's Credentials tab. |
+| Bucket credentials | Add them from the Bucket with the **AWS SDK** preset | The preset sets `AWS_ENDPOINT_URL`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_S3_BUCKET_NAME`, `AWS_DEFAULT_REGION` and `AWS_S3_URL_STYLE`, which Sportnex reads as they are. You can instead set `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_ENDPOINT` (`https://storage.railway.app`) and `S3_REGION` from the Bucket's Credentials tab. |
 | `APP_URL` | `https://hockey.example.com` | The platform's address, used in emails and payment pages. Defaults to the service's Railway domain. |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | your email, a long password | Creates the platform owner on first start. Without them the deploy log prints a one-time `/setup?code=…` link instead. Remove them after the first start. |
 | `BASE_DOMAIN` | `hockey.example.com` | Optional. Gives every league `<slug>.hockey.example.com` (see §5). |
@@ -43,7 +43,7 @@ listed in [`.env.example`](../.env.example).
 | --- | --- | --- |
 | Payments (Stripe) | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | In Stripe, add a webhook endpoint `https://<APP_URL>/api/stripe/webhook` (events: `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, `checkout.session.expired`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.paid`, `invoice.payment_failed`, `charge.refunded`). Use test keys first: the console shows the mode. |
 | Email (Resend) | `RESEND_API_KEY`, `MAIL_FROM` | Verify the sending domain in Resend. Until then, mail waits in Platform console → Email. |
-| Video (Cloudflare Stream) | `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_STREAM_TOKEN` (an API token with Stream edit rights) | HockeyWeb sets up Stream's webhook (`/api/video/webhook`) and a playback signing key itself; use **Recheck** under Cameras & video after adding the keys. League offices then connect cameras there. |
+| Video (Cloudflare Stream) | `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_STREAM_TOKEN` (an API token with Stream edit rights) | Sportnex sets up Stream's webhook (`/api/video/webhook`) and a playback signing key itself; use **Recheck** under Cameras & video after adding the keys. League offices then connect cameras there. |
 | Recaps written by Claude | `ANTHROPIC_API_KEY` | Leagues choose the writer under Rules & standings. |
 
 Without Stripe keys outside production (or with `DEMO_DATA=true`), checkout runs in demo mode and no
@@ -66,7 +66,7 @@ Then sign in at `/login` with the owner account and open the **Platform console*
 ## 4. Scaling
 
 One service does everything by default. To run more web instances, add a second service from the
-same repository named `hockeyweb-worker` with `RUN_WORKER=true` and no public domain, and set
+same repository named `sportnex-worker` with `RUN_WORKER=true` and no public domain, and set
 `RUN_WORKER=false` on the web service before raising its replicas. Live updates reach every
 instance through PostgreSQL `LISTEN/NOTIFY`, and jobs run once whichever instance picks them up.
 

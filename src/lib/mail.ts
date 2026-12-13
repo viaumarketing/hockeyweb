@@ -4,6 +4,7 @@
 import { eq, lt } from 'drizzle-orm';
 import { db } from '@/db';
 import { emailLog, leagues } from '@/db/schema';
+import { BRAND, isSportnex } from '@/lib/brand';
 import { platformName } from '@/lib/commerce/settings';
 import { env } from '@/lib/env';
 import { defineJob, enqueue } from '@/lib/jobs';
@@ -16,10 +17,16 @@ export interface Brand {
   primary: string;
   accent: string;
   contact?: string | null;
+  /** an image for the top band (absolute address; drawn on `primary`), instead of the name */
+  logo?: string | null;
 }
 
 export async function platformBrand(): Promise<Brand> {
-  return { name: await platformName(), primary: '#0b1f3a', accent: '#c8102e', contact: null };
+  const name = await platformName();
+  return {
+    name, primary: BRAND.black, accent: BRAND.red, contact: null,
+    logo: isSportnex(name) ? `${env.appUrl}${BRAND.logo.src}` : null,
+  };
 }
 
 export async function leagueBrand(leagueId: number | null | undefined): Promise<Brand> {
@@ -40,6 +47,10 @@ export interface MessageParts {
   unsubscribe?: string | null;
 }
 
+/** The logo in the top band: 40 pixels tall. */
+const LOGO_H = 40;
+const LOGO_W = Math.round((LOGO_H * BRAND.logo.width) / BRAND.logo.height);
+
 /** One plain layout for every message. Values are escaped here; pass plain text. */
 export function compose(brand: Brand, m: MessageParts): { html: string; text: string } {
   const { heading, lines = [], sections = [], button, after = [], unsubscribe } = m;
@@ -50,7 +61,9 @@ export function compose(brand: Brand, m: MessageParts): { html: string; text: st
   const html = `<!doctype html><html><body style="margin:0;background:#f1f5f9;font-family:Arial,Helvetica,sans-serif">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f1f5f9;padding:24px 12px"><tr><td align="center">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;background:#ffffff;border-radius:12px;overflow:hidden">
-<tr><td style="background:${brand.primary};color:#ffffff;padding:16px 24px;font-size:16px;font-weight:bold">${esc(brand.name)}</td></tr>
+<tr><td style="background:${brand.primary};color:#ffffff;padding:${brand.logo ? '14px 24px' : '16px 24px'};font-size:16px;font-weight:bold">${brand.logo
+    ? `<img src="${esc(brand.logo)}" width="${LOGO_W}" height="${LOGO_H}" alt="${esc(brand.name)}" style="display:block;border:0;width:${LOGO_W}px;height:${LOGO_H}px;color:#ffffff">`
+    : esc(brand.name)}</td></tr>
 <tr><td style="padding:26px 24px 10px">
 <h1 style="margin:0 0 16px;font-size:22px;color:#0f172a">${esc(heading)}</h1>
 ${lines.map(p).join('\n')}

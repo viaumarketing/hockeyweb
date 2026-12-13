@@ -35,12 +35,12 @@ export default async function PlatformHome() {
 
   return (
     <main>
-      <section className="relative overflow-hidden bg-[#0b1f3a] text-white">
-        <div className="absolute inset-0 opacity-30 [background:radial-gradient(60rem_30rem_at_80%_-10%,#e11d48_0%,transparent_60%),radial-gradient(40rem_25rem_at_0%_120%,#2563eb_0%,transparent_60%)]" />
+      <section className="relative overflow-hidden bg-brand text-white">
+        <div aria-hidden className="hero-glow pointer-events-none absolute inset-0" />
         <div className="relative mx-auto max-w-7xl px-4 py-16 sm:px-6 sm:py-24">
           <p className="eyebrow !text-white/60">{plural(leagues.length, 'league')} · {plural(teamTotal, 'team')} · one account</p>
           <h1 className="mt-3 max-w-3xl font-display text-5xl font-extrabold uppercase leading-[0.95] tracking-tight sm:text-7xl">
-            Every league. Every game. <span className="text-[#fb7185]">Live.</span>
+            Every league. Every game. <span className="text-logo-red">Live.</span>
           </h1>
           <p className="mt-5 max-w-2xl text-lg text-white/75">
             Live scores, stats, standings and video from {leagues.length > 1 ? `${leagues.length} hockey leagues` : 'hockey leagues'}, with one pass that unlocks them all.

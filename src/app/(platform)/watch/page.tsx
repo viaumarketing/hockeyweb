@@ -60,15 +60,15 @@ export default async function PlatformWatchPage() {
   const platformTz = withVideo[0]?.timezone ?? 'America/Toronto';
 
   return (
-    <main className="min-h-[70vh] bg-slate-950 text-white">
+    <main data-tone="dark" className="min-h-[70vh] bg-brand text-white">
       <VideoRefresh topics={['live']} fallbackSec={180} />
       <section className="relative isolate overflow-hidden border-b border-white/10">
-        <div aria-hidden className="absolute inset-0 -z-10 opacity-40 [background:radial-gradient(60rem_30rem_at_85%_-15%,#e11d48_0%,transparent_60%),radial-gradient(40rem_25rem_at_0%_120%,#2563eb_0%,transparent_60%)]" />
+        <div aria-hidden className="hero-glow absolute inset-0 -z-10" />
         <div className="mx-auto grid max-w-7xl gap-8 px-4 py-12 sm:px-6 sm:py-16 lg:grid-cols-[minmax(0,1fr)_24rem] lg:items-end">
           <div>
             <p className="text-[0.6875rem] font-bold uppercase tracking-[0.16em] text-white/55">{await platformName()} · Video</p>
             <h1 className="mt-2 font-display text-5xl font-extrabold uppercase leading-[0.95] tracking-tight sm:text-7xl">
-              Every league.<br /><span className="text-[#fb7185]">On your screen.</span>
+              Every league.<br /><span className="text-logo-red">On your screen.</span>
             </h1>
             <p className="mt-4 max-w-2xl text-lg text-white/70">
               Live games from {withVideo.length === 1 ? 'the league' : `${withVideo.length || 'every'} leagues`}, with every replay a few minutes after the final horn. One pass covers them all.

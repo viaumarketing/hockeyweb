@@ -40,7 +40,7 @@ export function PackageForm({ action, pkg, leagues, ownerName, cancelHref, store
   /** a league's own package: that league's name */
   ownerName?: string | null;
   cancelHref: string;
-  /** shown before the address: "hockeyweb.ca/packages/" */
+  /** shown before the address: "sportnex.example/packages/" */
   storeHost: string;
 }) {
   const platform = !ownerName && !pkg?.ownerLeagueId;

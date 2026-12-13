@@ -16,7 +16,7 @@ export function stripe(): Stripe | null {
       stripe: new Stripe(key, {
         maxNetworkRetries: 2,
         timeout: 20_000,
-        appInfo: { name: 'HockeyWeb', version: '2.0.0' },
+        appInfo: { name: 'Sportnex', version: '2.0.0' },
         ...(base ? { host: base.hostname, port: base.port || (base.protocol === 'https:' ? 443 : 80), protocol: base.protocol.replace(':', '') as 'http' | 'https' } : {}),
       }),
     };

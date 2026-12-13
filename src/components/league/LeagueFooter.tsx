@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { and, asc, eq, isNull } from 'drizzle-orm';
+import { PlatformMark } from '@/components/layout/PlatformMark';
 import { db } from '@/db';
 import { sponsors } from '@/db/schema';
 import { platformName } from '@/lib/commerce/settings';
@@ -46,7 +47,10 @@ export async function LeagueFooter({ site }: { site: Site }) {
           {social.map(([k, v]) => <a key={k} href={v} target="_blank" rel="noopener noreferrer" className="capitalize hover:text-slate-800">{k}</a>)}
         </nav>
         <p className="sm:text-right">
-          Powered by <a href={env.appUrl} className="font-semibold text-slate-700 hover:underline">{await platformName()}</a>
+          Powered by{' '}
+          <a href={env.appUrl} className="inline-flex items-center gap-1.5 align-middle font-semibold text-slate-700 hover:underline">
+            <PlatformMark size={18} lazy />{await platformName()}
+          </a>
         </p>
       </div>
     </footer>

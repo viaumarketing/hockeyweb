@@ -6,6 +6,7 @@ import { and, asc, eq, gte, inArray, lte, ne, or } from 'drizzle-orm';
 import { ClipboardList, Radio } from 'lucide-react';
 import { db } from '@/db';
 import { games, leagues } from '@/db/schema';
+import { BrandLogo } from '@/components/layout/BrandLogo';
 import { TeamLogo } from '@/components/hockey/TeamLogo';
 import { canScoreGame, isPlatformAdmin, rolesIn } from '@/lib/auth/permissions';
 import { requireViewer } from '@/lib/auth/viewer';
@@ -67,7 +68,10 @@ export default async function ScoreIndexPage() {
     <div className="mx-auto max-w-3xl px-4 py-6 sm:py-10">
       <header className="mb-8 flex items-start justify-between gap-4">
         <div>
-          <p className="text-xs font-bold uppercase tracking-[0.18em] text-slate-400">{brand} · Scoring</p>
+          <p className="flex items-center gap-3">
+            <BrandLogo name={brand} height={28} />
+            <span className="text-xs font-bold uppercase tracking-[0.18em] text-slate-400">Scoring</span>
+          </p>
           <h1 className="mt-1 font-display text-4xl font-extrabold uppercase tracking-wide">Your games</h1>
           <p className="mt-1 text-sm text-slate-400">
             {admin ? 'Every league on the platform.'

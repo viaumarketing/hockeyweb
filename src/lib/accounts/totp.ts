@@ -86,7 +86,7 @@ export const grouped = (secret: string) => String(secret).replace(/(.{4})(?=.)/g
 
 /** What the QR code holds: the app lists the account under the issuer's name. */
 export function otpauthUrl(secret: string, account: string, issuer: string): string {
-  const iss = String(issuer || 'HockeyWeb').replace(/:/g, '').trim() || 'HockeyWeb';
+  const iss = String(issuer || 'Sportnex').replace(/:/g, '').trim() || 'Sportnex';
   // SHA-1, six digits and 30 seconds are every app's defaults, so they are left out: a shorter
   // link makes a smaller QR code, easier to scan
   return `otpauth://totp/${encodeURIComponent(iss)}:${encodeURIComponent(account)}?secret=${secret}&issuer=${encodeURIComponent(iss)}`;

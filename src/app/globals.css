@@ -6,9 +6,11 @@
   The platform's own pages use the defaults below.
 */
 :root {
-  --brand: #0b1f3a;
+  /* Sportnex: black, white and the logo's red (#fc0c0e). The accent is a shade deeper, so white
+     text on it and red text on the page both stay readable (4.5:1 or better). */
+  --brand: #0b0b0d;
   --brand-contrast: #ffffff;
-  --accent: #e11d48;
+  --accent: #e00a0d;
   --accent-contrast: #ffffff;
   --ice: #f4f7fb;
   --live: #ef4444;
@@ -25,6 +27,8 @@
   --color-accent-soft: color-mix(in oklab, var(--accent) 12%, white);
   --color-ice: var(--ice);
   --color-live: var(--live);
+  /* the logo's own red, for highlights on the platform's black bands */
+  --color-logo-red: #fc0c0e;
   --font-sans: var(--font-inter), ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --font-display: var(--font-barlow), var(--font-inter), ui-sans-serif, system-ui, sans-serif;
   --radius-card: var(--radius);
@@ -72,6 +76,12 @@
 }
 
 @layer components {
+  /* the platform's black bands: the logo's red glowing in from the corners */
+  .hero-glow {
+    background:
+      radial-gradient(60rem 30rem at 85% -15%, rgb(252 12 14 / 0.42), transparent 60%),
+      radial-gradient(40rem 25rem at 0% 120%, rgb(252 12 14 / 0.16), transparent 60%);
+  }
   /* the score font: condensed, heavy, tabular */
   .score {
     @apply font-display font-extrabold tabular-nums leading-none tracking-tight;

@@ -49,8 +49,8 @@ export default async function MyHockeyPage({ searchParams }: PageProps<'/my'>) {
 
   return (
     <>
-      <section className="relative overflow-hidden bg-[#0b1f3a] text-white">
-        <div aria-hidden className="pointer-events-none absolute inset-0 opacity-40 [background:radial-gradient(60rem_20rem_at_85%_-10%,rgba(200,16,46,0.45),transparent_60%),radial-gradient(40rem_18rem_at_0%_120%,rgba(56,189,248,0.25),transparent_60%)]" />
+      <section className="relative overflow-hidden bg-brand text-white">
+        <div aria-hidden className="hero-glow pointer-events-none absolute inset-0" />
         <div className="relative mx-auto max-w-7xl px-4 py-8 sm:px-6 sm:py-10">
           <div className="flex flex-wrap items-end justify-between gap-6">
             <div className="min-w-0">
@@ -184,8 +184,9 @@ async function Onboarding({ hello, welcome, verified, league, userId }: { hello:
   const [teams, mine] = await Promise.all([pick ? teamsToPick(pick.id) : Promise.resolve([]), followedTeamIds(userId)]);
   return (
     <>
-      <section className="bg-[#0b1f3a] text-white">
-        <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6">
+      <section className="relative overflow-hidden bg-brand text-white">
+        <div aria-hidden className="hero-glow pointer-events-none absolute inset-0" />
+        <div className="relative mx-auto max-w-7xl px-4 py-10 sm:px-6">
           <p className="text-xs font-bold uppercase tracking-[0.2em] text-white/60">My Hockey</p>
           <h1 className="mt-1 font-display text-4xl font-extrabold uppercase tracking-tight sm:text-5xl">{hello}</h1>
           <p className="mt-2 max-w-2xl text-white/80">Follow your teams and this page fills up with their live games, schedules, standings and news, from every league on {await platformName()}.</p>

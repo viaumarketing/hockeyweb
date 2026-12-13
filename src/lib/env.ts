@@ -36,7 +36,7 @@ export const env = {
     return first('BASE_DOMAIN')?.toLowerCase().replace(/^\.+/, '');
   },
   get platformName() {
-    return first('PLATFORM_NAME') || 'HockeyWeb';
+    return first('PLATFORM_NAME') || 'Sportnex';
   },
   get nodeEnv() {
     return process.env.NODE_ENV || 'development';

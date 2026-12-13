@@ -2,6 +2,7 @@
 // signed link. Only called for someone who may watch (the caller checks), so a link never
 // reaches anyone else.
 import 'server-only';
+import { BRAND } from '@/lib/brand';
 import { safeColor } from '@/lib/text';
 import { signStreamToken } from './signing';
 import { getVideoSecret } from './secrets';
@@ -37,7 +38,7 @@ export async function cloudflarePlayerUrl(sub: string, opts: { live?: boolean; p
     q.set('autoplay', 'true');
     q.set('muted', 'true');
   }
-  q.set('primaryColor', safeColor(opts.color, '#e11d48'));
+  q.set('primaryColor', safeColor(opts.color, BRAND.red));
   q.set('letterboxColor', 'transparent');
   if (opts.poster) q.set('poster', opts.poster);
   const host = await streamHost();
