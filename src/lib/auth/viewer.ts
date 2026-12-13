@@ -57,7 +57,17 @@ async function currentPath(): Promise<string> {
 export async function requireViewer(next?: string): Promise<Viewer> {
   const v = await getViewer();
   if (!v) redirect(`/login?next=${encodeURIComponent(next || (await currentPath()))}`);
+  if (!v.twoStepOn && !v.impersonatorId) await twoStepGate(v);
   return v;
+}
+
+/** The offices and the console first send someone a two-step rule covers, who hasn't set it up, to set it up. */
+async function twoStepGate(v: Viewer): Promise<void> {
+  const path = await currentPath();
+  if (!/^\/(office|admin)(\/|\?|$)/.test(path)) return;
+  // loaded only here: the rule reads leagues and settings, which load this module
+  const { twoStepNeededFor, twoStepSetupPath } = await import('@/lib/accounts/twostep-rule');
+  if (await twoStepNeededFor(v, path)) redirect(twoStepSetupPath(path));
 }
 
 export async function requirePlatformAdmin(): Promise<Viewer> {

@@ -40,7 +40,7 @@ const ConfirmContext = createContext<{ state: ConfirmState; action: (fd: FormDat
  * device out and gives this browser a new session cookie, so the page re-renders as "on": the
  * new backup codes live here, outside the setup card, so they stay on screen until saved.
  */
-export function TwoStepFlow({ issuer, account, children }: { issuer: string; account: string; children: React.ReactNode }) {
+export function TwoStepFlow({ issuer, account, doneHref = '/account/security', children }: { issuer: string; account: string; doneHref?: string; children: React.ReactNode }) {
   const [state, action] = useActionState<ConfirmState, FormData>(confirmSetupAction, {});
   if (state.ok && state.data) {
     return (
@@ -49,7 +49,7 @@ export function TwoStepFlow({ issuer, account, children }: { issuer: string; acc
         <CardBody className="space-y-4">
           <Notice tone="success" title={state.message}>Each code signs you in once if your phone is lost, broken or out of battery. Keep them somewhere safe, away from your phone.</Notice>
           <BackupCodes codes={state.data.codes} issuer={issuer} account={account} />
-          <ButtonLink href="/account/security" className="w-full sm:w-auto">I’ve saved my codes</ButtonLink>
+          <ButtonLink href={doneHref} className="w-full sm:w-auto">I’ve saved my codes</ButtonLink>
         </CardBody>
       </Card>
     );

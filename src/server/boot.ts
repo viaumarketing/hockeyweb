@@ -23,6 +23,11 @@ async function run() {
     await runMigrations();
   }
   await ensureOwner();
+  // TWO_STEP_OFF: two-step sign-in off, once, for the accounts it names (an owner locked out)
+  if (process.env.TWO_STEP_OFF) {
+    const { applyTwoStepOff } = await import('@/lib/accounts/lockout');
+    await applyTwoStepOff().catch(err => console.error('[boot] TWO_STEP_OFF:', (err as Error).message));
+  }
   if (env.demoData) {
     const [{ n }] = await db.select({ n: sql<number>`count(*)::int` }).from(leagues);
     if (n === 0) {

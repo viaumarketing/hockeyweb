@@ -4,6 +4,7 @@ import { sendMagicLink } from '@/lib/accounts/emails';
 import { within } from '@/lib/accounts/limits';
 import { signIn } from '@/lib/accounts/sessions';
 import { twoStepOn } from '@/lib/accounts/twostep';
+import { afterSignIn } from '@/lib/accounts/twostep-rule';
 import { markVerified, userById, userByEmail } from '@/lib/accounts/users';
 import { safeNext } from '@/lib/auth/next-path';
 import { consumeUserToken } from '@/lib/auth/user-tokens';
@@ -36,5 +37,5 @@ export async function signInWithLinkAction(token: string): Promise<void> {
     redirect(`/two-step?next=${encodeURIComponent(next)}`);
   }
   await signIn(user.id);
-  redirect(next);
+  redirect(await afterSignIn(user.id, next));
 }

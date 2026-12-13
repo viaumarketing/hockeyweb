@@ -4,10 +4,13 @@ import { ArrowLeft, ExternalLink, KeyRound, ShieldCheck, Smartphone } from 'luci
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { Badge } from '@/components/ui/Badge';
+import { ButtonLink } from '@/components/ui/Button';
 import { Card, CardBody, CardHeader } from '@/components/ui/Card';
+import { Notice } from '@/components/ui/Notice';
 import { SubmitButton } from '@/components/ui/SubmitButton';
 import { setupInfo, twoStepStatus } from '@/lib/accounts/twostep';
 import { userById } from '@/lib/accounts/users';
+import { safeNext } from '@/lib/auth/next-path';
 import { requireViewer } from '@/lib/auth/viewer';
 import { platformName } from '@/lib/commerce/settings';
 import { formatDay } from '@/lib/dates';
@@ -31,8 +34,12 @@ function Step({ n, title, children }: { n: number; title: string; children: Reac
   );
 }
 
-export default async function TwoStepSettingsPage() {
-  const viewer = await requireViewer('/account/security/two-step');
+export default async function TwoStepSettingsPage({ searchParams }: PageProps<'/account/security/two-step'>) {
+  const sp = await searchParams;
+  // sent here by a rule (a league's, or the platform's): back to where they were going once it's on
+  const next = safeNext(typeof sp.next === 'string' ? sp.next : '', '');
+  const required = sp.required === '1';
+  const viewer = await requireViewer(`/account/security/two-step${next ? `?${new URLSearchParams({ ...(required ? { required: '1' } : {}), next })}` : ''}`);
   const user = await userById(viewer.id);
   if (!user) redirect('/login');
   const st = twoStepStatus(user);
@@ -49,7 +56,18 @@ export default async function TwoStepSettingsPage() {
         {st.on ? <Badge tone="green">Two-step sign-in is on</Badge> : <Badge>Two-step sign-in is off</Badge>}
       </div>
 
-      <TwoStepFlow issuer={issuer} account={user.email}>
+      {required && !st.on && (
+        <Notice tone="warning" title="Two-step sign-in is required">
+          {next.startsWith('/admin') ? 'The platform asks its admins' : 'Your league asks the people who run it'} to sign in with a code from their phone as well as
+          their password. Set it up below (about two minutes), then carry on where you were going.
+        </Notice>
+      )}
+      {required && st.on && next && !setup && (
+        <Notice tone="success" title="Two-step sign-in is on">
+          <ButtonLink href={next} size="sm" className="mt-2">Continue</ButtonLink>
+        </Notice>
+      )}
+      <TwoStepFlow issuer={issuer} account={user.email} doneHref={next || undefined}>
         {setup ? (
           <Card>
             <CardHeader title={st.on ? 'Set up your new phone' : 'Set up two-step sign-in'}

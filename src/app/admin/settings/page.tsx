@@ -1,20 +1,23 @@
 import { ActionForm, FormField } from '@/components/admin/ActionForm';
 import { TimezoneSelect } from '@/components/admin/TimezoneSelect';
 import { Card, CardHeader } from '@/components/ui/Card';
-import { Input, Select, Textarea } from '@/components/ui/Field';
+import { Checkbox, Input, Select, Textarea } from '@/components/ui/Field';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { SubmitButton } from '@/components/ui/SubmitButton';
+import { getSecuritySettings } from '@/lib/accounts/twostep-rule';
+import { isPlatformOwner } from '@/lib/auth/permissions';
 import { requirePlatformAdmin } from '@/lib/auth/viewer';
 import { getGeneralSettings, getStoreSettings } from '@/lib/commerce/settings';
 import { env } from '@/lib/env';
 import { CURRENCIES } from '@/lib/money';
 import { saveGeneralAction, saveStoreAction } from './actions';
+import { saveSecurityAction } from './security-actions';
 
 export const metadata = { title: 'Settings' };
 
 export default async function SettingsAdmin() {
-  await requirePlatformAdmin();
-  const [g, s] = await Promise.all([getGeneralSettings(), getStoreSettings()]);
+  const viewer = await requirePlatformAdmin();
+  const [g, s, sec] = await Promise.all([getGeneralSettings(), getStoreSettings(), getSecuritySettings()]);
   return (
     <>
       <PageHeader title="Settings" subtitle="The platform's name and policies, and how the store shares its money." />
@@ -74,6 +77,18 @@ export default async function SettingsAdmin() {
             </FormField>
             <div className="flex justify-end"><SubmitButton pendingText="Saving…">Save</SubmitButton></div>
           </ActionForm>
+        </Card>
+
+        <Card className="self-start">
+          <CardHeader title="Sign-in" subtitle="Leagues set their own rule for their staff, in their office settings." />
+          <form action={saveSecurityAction} className="space-y-4 p-5" aria-label="Sign-in rule">
+            <Checkbox name="twoStepAdmins" defaultChecked={sec.twoStepAdmins} disabled={!isPlatformOwner(viewer)}
+              label="Platform admins must use two-step sign-in"
+              hint="An admin without it is asked to set it up before the console or an office opens for them. Locked out? A person’s page in People & roles can turn it off; TWO_STEP_OFF does it at startup." />
+            {isPlatformOwner(viewer)
+              ? <div className="flex justify-end"><SubmitButton size="sm" pendingText="Saving…">Save</SubmitButton></div>
+              : <p className="text-xs text-slate-500">Only an owner can change it.</p>}
+          </form>
         </Card>
       </div>
     </>

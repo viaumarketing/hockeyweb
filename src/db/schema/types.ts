@@ -27,6 +27,8 @@ export interface LeagueSettings {
   defaultGameTime?: string;
   /** Waiver rule (see the waivers module). */
   waivers?: Record<string, unknown>;
+  /** Who must use two-step sign-in for the office: its admins, or its whole staff (src/lib/accounts/twostep-rule.ts). */
+  twoStepRequired?: 'admin' | 'all';
   /** Free-form extras a module keeps for itself. */
   [key: string]: unknown;
 }
