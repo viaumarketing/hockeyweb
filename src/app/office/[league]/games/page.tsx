@@ -3,6 +3,7 @@ import { asc, eq } from 'drizzle-orm';
 import { CalendarDays, CalendarPlus, Download, ListChecks } from 'lucide-react';
 import { db } from '@/db';
 import { venues } from '@/db/schema';
+import { ClearUnplayedCard } from '@/components/office/GameOfficeCards';
 import { GameList } from '@/components/office/GameList';
 import { AutoSubmitSelect, SeasonSelect } from '@/components/office/client';
 import { ButtonLink } from '@/components/ui/Button';
@@ -173,6 +174,7 @@ export default async function GamesPage({ params, searchParams }: PageProps<'/of
             : o.isAdmin ? 'Generate a season of games with the schedule builder, import a spreadsheet, or add games one at a time.' : 'The league office hasn’t added games yet.'}
         </Empty>
       )}
+      {o.isAdmin && <ClearUnplayedCard o={o} seasonId={season.id} />}
     </>
   );
 }

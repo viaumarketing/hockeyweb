@@ -32,7 +32,7 @@ export default async function PlayersPage({ params, searchParams }: PageProps<'/
   const page = Math.max(1, Math.min(1000, Number.parseInt(qs(sp.page), 10) || 1));
 
   const where: (SQL | undefined)[] = [eq(players.leagueId, o.league.id)];
-  if (q) where.push(or(ilike(players.searchName, `%${words(q)}%`), ilike(players.lastName, `${q}%`)));
+  if (q) where.push(or(ilike(players.searchName, `%${words(q)}%`), ilike(players.lastName, `${q}%`), ilike(players.hometown, `%${q.replace(/[\\%_]/g, '\\$&')}%`)));
   if (pos === 'F') where.push(notInArray(players.position, ['D', 'G']));
   if (pos === 'D' || pos === 'G') where.push(eq(players.position, pos));
   const joinOn = season
@@ -71,7 +71,7 @@ export default async function PlayersPage({ params, searchParams }: PageProps<'/
       <form method="get" className="mb-4 flex flex-wrap items-center gap-2" role="search">
         <div className="relative min-w-56 flex-1">
           <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" aria-hidden />
-          <Input name="q" defaultValue={q} placeholder="Search by name" aria-label="Search players by name" className="pl-9" />
+          <Input name="q" defaultValue={q} placeholder="Search by name or hometown" aria-label="Search players by name or hometown" className="pl-9" />
         </div>
         <AutoSubmitSelect name="pos" defaultValue={pos} aria-label="Position" className="w-auto">
           <option value="">All positions</option>

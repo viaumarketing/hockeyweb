@@ -20,6 +20,7 @@ const seasonSchema = z.object({
   gamesPerTeam: f.optInt(1, 200),
   isCurrent: f.bool(),
   copyFrom: f.optInt(1, 2 ** 31 - 1),
+  copyRosters: f.bool(),
 }).refine(d => !d.startDate || !d.endDate || d.endDate >= d.startDate, { message: 'The season ends before it starts.', path: ['endDate'] });
 
 export async function createSeason(slug: string, _prev: FormState, fd: FormData): Promise<FormState> {
@@ -41,6 +42,14 @@ export async function createSeason(slug: string, _prev: FormState, fd: FormData)
     if (from) {
       const align = await tx.select().from(seasonTeams).where(eq(seasonTeams.seasonId, from.id));
       if (align.length) await tx.insert(seasonTeams).values(align.map(a => ({ seasonId: s.id, teamId: a.teamId, leagueId: o.league.id, divisionId: a.divisionId })));
+      // last season's rosters come along, numbers, statuses and letters too; released and traded players stay behind
+      const rows = d.copyRosters ? await tx.select().from(rosterEntries)
+        .where(and(eq(rosterEntries.seasonId, from.id), eq(rosterEntries.leagueId, o.league.id), notInArray(rosterEntries.status, ['released', 'traded']))) : [];
+      for (let i = 0; i < rows.length; i += 500) {
+        await tx.insert(rosterEntries).values(rows.slice(i, i + 500).map(r => ({
+          leagueId: o.league.id, seasonId: s.id, teamId: r.teamId, playerId: r.playerId, number: r.number, status: r.status, letter: r.letter,
+        }))).onConflictDoNothing();
+      }
     } else {
       const active = await tx.select({ id: teams.id }).from(teams).where(and(eq(teams.leagueId, o.league.id), eq(teams.active, true)));
       if (active.length) await tx.insert(seasonTeams).values(active.map(t => ({ seasonId: s.id, teamId: t.id, leagueId: o.league.id })));

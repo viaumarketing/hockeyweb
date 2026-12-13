@@ -4,14 +4,14 @@ import { leaguePlanState } from '@/lib/billing/standing';
 import { billingLock } from '@/lib/office/context';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { Gift, Plus, Ticket, Users, Wallet } from 'lucide-react';
+import { Gift, Plus, Search, Ticket, Users, Wallet } from 'lucide-react';
 import { ActionForm, FormField } from '@/components/admin/ActionForm';
 import { SalesList } from '@/components/admin/bits';
 import { Pager, StatTile } from '@/components/admin/StatTile';
 import { CompForm } from '@/components/commerce/CompForm';
 import { coverageText, PackageRows } from '@/components/commerce/PackageAdmin';
 import { Badge } from '@/components/ui/Badge';
-import { ButtonLink } from '@/components/ui/Button';
+import { buttonClass, ButtonLink } from '@/components/ui/Button';
 import { Card, CardHeader } from '@/components/ui/Card';
 import { Checkbox, Input, Select } from '@/components/ui/Field';
 import { Notice } from '@/components/ui/Notice';
@@ -21,6 +21,7 @@ import { requireLeagueAdmin } from '@/lib/auth/viewer';
 import { allPackages, platformPackagesCovering } from '@/lib/commerce/catalog';
 import { PAGE_SIZE, salesList } from '@/lib/commerce/console';
 import { packageStats } from '@/lib/commerce/editor';
+import { PURCHASE_KINDS, PURCHASE_STATUSES, STATUS_LABELS } from '@/lib/commerce/labels';
 import { priceOnSale, priceTag } from '@/lib/commerce/pricing';
 import { leagueStoreNumbers } from '@/lib/commerce/reports';
 import { getGeneralSettings, getStoreSettings } from '@/lib/commerce/settings';
@@ -42,9 +43,22 @@ export default async function LeagueStore({ params, searchParams }: PageProps<'/
       detail="Sell your own packages and single-game passes for your games, give passes as gifts, and keep your share of every sale." />;
   }
   const page = Math.max(1, Number(sp.page) || 1);
+  // the buyers list's search: an email, what was bought or a promo code; a status; a kind
+  const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? '';
+  const find = {
+    q: one(sp.q).trim().slice(0, 100),
+    status: (PURCHASE_STATUSES as readonly string[]).includes(one(sp.status)) ? one(sp.status) : '',
+    kind: one(sp.kind) in PURCHASE_KINDS ? one(sp.kind) : '',
+  };
+  const filtered = !!(find.q || find.status || find.kind);
+  const pageHref = (n: number) => {
+    const u = new URLSearchParams(Object.entries(find).filter(([, v]) => v));
+    if (n > 1) u.set('page', String(n));
+    return `/office/${league.slug}/store${u.size ? `?${u}` : ''}#buyers`;
+  };
   const [own, covering, numbers, buyers, given, { timezone }, store] = await Promise.all([
     allPackages({ ownerLeagueId: league.id }), platformPackagesCovering(league.id), leagueStoreNumbers(league.id),
-    salesList({ leagueId: league.id, page }, { leagueScope: 'money' }),
+    salesList({ leagueId: league.id, page, q: find.q || undefined, status: find.status || undefined, kind: find.kind || undefined }, { leagueScope: 'money' }),
     salesList({ leagueId: league.id, kind: 'comp', status: 'active' }, { leagueScope: 'money', limit: 200 }),
     getGeneralSettings(), getStoreSettings(),
   ]);
@@ -102,9 +116,24 @@ export default async function LeagueStore({ params, searchParams }: PageProps<'/
             ) : <p className="px-5 py-5 text-sm text-slate-500">No platform package covers the league yet.</p>}
           </Card>
           <Card>
-            <CardHeader title="Buyers" subtitle="Everyone who bought from the league or got a gift from it, newest first." />
-            <SalesList rows={buyers.rows} tz={timezone} empty="Nobody has bought from the league yet." />
-            <Pager page={page} total={buyers.total} size={PAGE_SIZE} href={p => `${base}?page=${p}`} />
+            <span id="buyers" className="block scroll-mt-6" aria-hidden />
+            <CardHeader title="Buyers" subtitle="Everyone who bought from the league or got a gift from it, newest first. Open one to refund it or cancel a monthly pass." />
+            <form method="get" action={`${base}#buyers`} role="search" className="flex flex-wrap items-end gap-2 border-b border-slate-100 px-5 pb-4">
+              <Input name="q" defaultValue={find.q} placeholder="Email, pass or promo code" aria-label="Search buyers" className="min-w-48 flex-1" />
+              <Select name="status" defaultValue={find.status} aria-label="Status" className="w-auto">
+                <option value="">Any status</option>
+                {PURCHASE_STATUSES.filter(x => x !== 'pending').map(x => <option key={x} value={x}>{STATUS_LABELS[x] ?? x}</option>)}
+              </Select>
+              <Select name="kind" defaultValue={find.kind} aria-label="Kind" className="w-auto">
+                <option value="">Any kind</option>
+                {Object.entries(PURCHASE_KINDS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+              </Select>
+              <button type="submit" className={buttonClass('secondary', 'md')}><Search className="size-4" aria-hidden /> Find</button>
+              {filtered && <Link href={`${base}#buyers`} className="link px-1 py-2 text-sm">Clear</Link>}
+            </form>
+            <SalesList rows={buyers.rows} tz={timezone} href={id => `${base}/sales/${id}`}
+              empty={filtered ? 'No purchase matches.' : 'Nobody has bought from the league yet.'} />
+            <Pager page={page} total={buyers.total} size={PAGE_SIZE} href={pageHref} />
           </Card>
         </div>
 

@@ -1,9 +1,9 @@
 'use client';
 // Small interactive pieces of the office: a select that applies itself, a season switcher, a
-// spreadsheet file read into a text box, a "select all" box.
+// spreadsheet file read into a text box, a "select all" box, a warning about unsaved changes.
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { useId, useRef, useState, type ComponentProps } from 'react';
-import { Select } from '@/components/ui/Field';
+import { useEffect, useId, useRef, useState, useTransition, type ComponentProps } from 'react';
+import { Input, Select } from '@/components/ui/Field';
 
 /** A select that submits its (GET) form when it changes. */
 export function AutoSubmitSelect(props: ComponentProps<'select'>) {
@@ -89,4 +89,83 @@ export function CheckAll({ prefix, label = 'All', hideLabel }: { prefix: string;
       <span className={hideLabel ? 'sr-only' : undefined}>{label}</span>
     </label>
   );
+}
+
+/**
+ * Asks before leaving a page with changes typed into its form and not saved yet: the browser's
+ * own prompt when the tab closes or reloads, and a confirmation on the office's own links. Put it
+ * inside the form; sending the form ends it.
+ */
+export function UnsavedGuard({ message = 'You have changes that aren’t saved yet. Leave this page anyway?' }: { message?: string }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    const form = ref.current?.closest('form');
+    if (!form) return;
+    let dirty = false;
+    const mark = (e: Event) => {
+      const el = e.target as HTMLElement | null;
+      if (el && !el.closest('[data-unsaved-ignore]')) dirty = true;
+    };
+    const clear = () => { dirty = false; };
+    const unload = (e: BeforeUnloadEvent) => {
+      if (!dirty) return;
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    // links inside the app don't unload the page: ask before the router follows them
+    const click = (e: MouseEvent) => {
+      if (!dirty || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      const a = (e.target as HTMLElement | null)?.closest('a[href]') as HTMLAnchorElement | null;
+      if (!a || a.target === '_blank' || a.hasAttribute('download') || form.contains(a)) return;
+      const to = new URL(a.href, location.href);
+      if (to.origin !== location.origin || (to.pathname === location.pathname && to.search === location.search)) return;
+      if (window.confirm(message)) dirty = false;
+      else { e.preventDefault(); e.stopPropagation(); }
+    };
+    form.addEventListener('input', mark);
+    form.addEventListener('change', mark);
+    form.addEventListener('submit', clear);
+    window.addEventListener('beforeunload', unload);
+    document.addEventListener('click', click, true);
+    return () => {
+      form.removeEventListener('input', mark);
+      form.removeEventListener('change', mark);
+      form.removeEventListener('submit', clear);
+      window.removeEventListener('beforeunload', unload);
+      document.removeEventListener('click', click, true);
+    };
+  }, [message]);
+  return <span ref={ref} hidden />;
+}
+
+/**
+ * A search box that finds as you type: a moment after the typing stops, it puts what was typed in
+ * the page's address (?name=…) and the page shows the matches. Its form's button still works
+ * without JavaScript.
+ */
+export function SearchAsYouType({ name, defaultValue, minLength = 2, ...rest }: Omit<ComponentProps<'input'>, 'name' | 'defaultValue' | 'value' | 'onChange'> & {
+  name: string;
+  defaultValue: string;
+  minLength?: number;
+}) {
+  const router = useRouter();
+  const pathname = usePathname();
+  const params = useSearchParams();
+  const [value, setValue] = useState(defaultValue);
+  const [pending, start] = useTransition();
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const change = (v: string) => {
+    setValue(v);
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => {
+      const t = v.trim();
+      if (t && t.length < minLength) return;
+      const next = new URLSearchParams(params.toString());
+      if (t) next.set(name, t);
+      else next.delete(name);
+      start(() => router.replace(`${pathname}?${next}`, { scroll: false }));
+    }, 300);
+  };
+  return <Input {...rest} name={name} value={value} autoComplete="off" aria-busy={pending || undefined} onChange={e => change(e.target.value)} />;
 }

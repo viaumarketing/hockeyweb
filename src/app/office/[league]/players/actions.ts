@@ -6,7 +6,7 @@ import { forbidden, redirect } from 'next/navigation';
 import { z } from 'zod';
 import { db } from '@/db';
 import { withActor } from '@/db/actor';
-import { players, teams } from '@/db/schema';
+import { players, rosterMoves, teams } from '@/db/schema';
 import { invalidateLeague } from '@/lib/cache';
 import { f, parseForm, withFlash, type FormState } from '@/lib/forms';
 import { actorFor, office, officeAdmin, toId } from '@/lib/office/context';
@@ -113,4 +113,15 @@ export async function deletePlayer(slug: string, playerId: number): Promise<void
   });
   invalidateLeague(o.league.id);
   redirect(withFlash(`${o.base}/players`, { ok: `${p.firstName} ${p.lastName} deleted.` }));
+}
+
+/** Take a roster move off the league's Transactions page (one entered by mistake). The roster itself doesn't change. */
+export async function removeRosterMove(slug: string, playerId: number, moveId: number): Promise<void> {
+  const o = await officeAdmin(slug);
+  const back = `${o.base}/players/${playerId}`;
+  const gone = await withActor(await actorFor(o, `players/${playerId}`), tx => tx.delete(rosterMoves)
+    .where(and(eq(rosterMoves.id, moveId), eq(rosterMoves.leagueId, o.league.id), eq(rosterMoves.playerId, playerId))).returning({ id: rosterMoves.id }));
+  if (!gone.length) redirect(withFlash(back, { err: 'That move is gone already.' }));
+  invalidateLeague(o.league.id);
+  redirect(withFlash(back, { ok: 'Move taken off the Transactions page. The roster didn’t change.' }));
 }

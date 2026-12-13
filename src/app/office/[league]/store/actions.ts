@@ -1,9 +1,11 @@
 'use server';
-// A league's own store, from its office: its packages and prices, its single-game pass, and gifts.
-// Every action checks that the person runs this league; packages are only ever the league's own.
+// A league's own store, from its office: its packages and prices, its single-game pass, gifts, and
+// its buyers' purchases (renewals, cancelling, refunds). Every action checks that the person runs
+// this league; packages and purchases are only ever the league's own.
 import { sql } from 'drizzle-orm';
 import { notFound, redirect } from 'next/navigation';
 import { z } from 'zod';
+import { db } from '@/db';
 import { withActor, type Actor } from '@/db/actor';
 import { isPlatformAdmin, displayName } from '@/lib/auth/permissions';
 import { requireLeagueAdmin } from '@/lib/auth/viewer';
@@ -14,6 +16,7 @@ import { MIN_AMOUNT, shortDate } from '@/lib/commerce/pricing';
 import { endNow, grantComp, purchaseById, sendPurchaseEmail } from '@/lib/commerce/purchases';
 import { CompSchema, PackageSchema, PriceSchema, compTarget, endOfDay, packageInput, parseAmount, priceInput } from '@/lib/commerce/schemas';
 import { getGeneralSettings } from '@/lib/commerce/settings';
+import { cancelNow, refundPurchase, setRenewal } from '@/lib/commerce/stripe-sync';
 import { f, parseForm, withFlash, type FormState } from '@/lib/forms';
 import { getLeagueBySlug } from '@/lib/leagues';
 import { CURRENCIES, formatMoney } from '@/lib/money';
@@ -140,4 +143,55 @@ export async function endCompAction(fd: FormData): Promise<void> {
     await tx.execute(sql`update purchases set note = left(concat_ws(E'\n', nullif(note, ''), ${`Ended by ${displayName(viewer)}, ${shortDate(new Date(), timezone)}`}::text), 2000) where id = ${p.id}`);
   });
   redirect(withFlash(base, { ok: `${p.email}'s access ended.` }));
+}
+
+const SALE_DONE: Record<string, string> = {
+  'stop-renewal': 'It won’t renew: access runs to the end of the period paid for.',
+  'resume-renewal': 'It renews again.',
+  'cancel-now': 'Cancelled: access ended now.',
+  refund: 'Refunded: access ended.',
+};
+
+/**
+ * A buyer's purchase from the league: stop or resume its renewal, cancel it now, or refund it.
+ * Only purchases whose money is the league's: its own packages and its single-game passes.
+ */
+export async function saleAction(fd: FormData): Promise<void> {
+  const { league, viewer, actor, base } = await office(String(fd.get('league')));
+  const id = idOf(fd.get('id'));
+  const op = String(fd.get('op') ?? '');
+  const reason = String(fd.get('reason') ?? '').trim().slice(0, 300);
+  const back = `${base}/sales/${id}`;
+  const p = id ? await purchaseById(id) : null;
+  const ours = !!p && p.kind !== 'comp' && (p.leagueId === league.id || (!!p.packageId && !!(await editablePackage(p.packageId, league.id))));
+  if (!p || !ours) redirect(withFlash(base, { err: 'That sale was not found.' }));
+  if (!SALE_DONE[op]) redirect(withFlash(back, { err: 'Choose what to do.' }));
+  if (op === 'cancel-now' && p.kind !== 'subscription') redirect(withFlash(back, { err: 'Only a pass that renews is cancelled. Refund this one instead.' }));
+  if (op === 'refund') {
+    const [left] = (await db.execute<{ n: number }>(sql`
+      select (coalesce(sum(amount) filter (where kind = 'charge'), 0) - coalesce(sum(amount) filter (where kind = 'refund'), 0))::int as n
+      from payments where purchase_id = ${p.id}`)).rows;
+    if (!(Number(left?.n) > 0) || p.status === 'refunded' || p.status === 'pending' || !['stripe', 'demo'].includes(p.source)) {
+      redirect(withFlash(back, { err: 'There is nothing left to refund.' }));
+    }
+  }
+  const { timezone } = await getGeneralSettings();
+  const by = `${displayName(viewer)} (league office), ${shortDate(new Date(), timezone)}${reason ? `: ${reason}` : ''}`;
+  let error: string | null = null;
+  try {
+    if (op === 'stop-renewal' || op === 'resume-renewal') await setRenewal(p, op === 'resume-renewal');
+    else if (op === 'cancel-now') await cancelNow(p);
+    else await refundPurchase(p);
+    if (op === 'cancel-now' || op === 'refund') {
+      // the purchase's note says who did it and why; the change history keeps the person
+      const line = `${op === 'refund' ? 'Refunded' : 'Cancelled'} by ${by}`;
+      await withActor({ ...actor, via: `office: store/sales/${p.id}` }, tx => tx.execute(sql`
+        update purchases set note = left(concat_ws(E'\n', case when note ~ '^trial:\\d+$' then null else nullif(note, '') end, ${line}::text), 2000), updated_at = now()
+        where id = ${p.id}`));
+    }
+  } catch (err) {
+    console.error(`[office] sale ${op}:`, (err as Error).message);
+    error = (err as Error).message || 'That didn’t work. Try again.';
+  }
+  redirect(withFlash(back, error ? { err: error } : { ok: SALE_DONE[op] }));
 }

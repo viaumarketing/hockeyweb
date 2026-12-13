@@ -5,9 +5,9 @@
 import { and, count, eq, inArray, ne, notInArray, or, sql } from 'drizzle-orm';
 import { db } from '@/db';
 import { withActor } from '@/db/actor';
-import { gameEvents, games, seasons, teams, venues } from '@/db/schema';
+import { gameEvents, games, seasons, seasonTeams, teams, venues } from '@/db/schema';
 import { invalidateLeague } from '@/lib/cache';
-import { formatTime, zonedToUtc } from '@/lib/dates';
+import { formatTime, todayIn, zonedToUtc } from '@/lib/dates';
 import { emitGameEvent, type GameEventKind } from '@/lib/game-events';
 import { leagueTeams } from '@/lib/hockey/queries';
 import { publish, publishGame } from '@/lib/live/publish';
@@ -33,6 +33,10 @@ export interface GameInput {
   venueName: string | null;
   notes: string | null;
   streamUrl: string | null;
+  /** a camera of the league (null: the one at the game's rink); left out: unchanged */
+  cameraId?: number | null;
+  /** free to watch with an account even when the league's video needs a package; left out: unchanged */
+  freeVideo?: boolean;
 }
 
 export interface GameChange {
@@ -264,4 +268,99 @@ export function matchesStatus(g: ListGame, filter: StatusFilter | null, today: s
     case 'cancelled': return g.status === 'cancelled';
     default: return true;
   }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Results from the office: a final score without a scoresheet, making a result official, and
+// clearing the games a season didn't play
+// ---------------------------------------------------------------------------------------------
+
+export interface FinalScore {
+  homeScore: number;
+  awayScore: number;
+  finalType: 'REG' | 'OT' | 'SO';
+}
+
+/** What's wrong with a final score typed in the office, or null. */
+export function finalScoreProblem(g: Pick<GameRow, 'gameType' | 'date'>, s: FinalScore, o: { today: string; shootout: boolean }): string | null {
+  const ok = (n: number) => Number.isInteger(n) && n >= 0 && n <= 99;
+  if (!ok(s.homeScore) || !ok(s.awayScore)) return 'Type each team’s goals (0 to 99).';
+  if (g.date > o.today) return 'This game hasn’t been played yet: enter its score on game day or after.';
+  const tied = s.homeScore === s.awayScore;
+  if (s.finalType === 'SO' && g.gameType === 'playoff') return 'A playoff game has no shootout.';
+  if (s.finalType === 'SO' && !o.shootout) return 'This league has no shootout.';
+  if (tied && s.finalType !== 'REG') return 'A game decided in overtime or a shootout has a winner: the score can’t be tied.';
+  if (tied && g.gameType === 'playoff') return 'A playoff game needs a winner.';
+  if (s.finalType !== 'REG' && Math.abs(s.homeScore - s.awayScore) !== 1) return 'A game decided in overtime or a shootout is won by one goal (the shootout counts as one).';
+  return null;
+}
+
+/**
+ * Make a game final with only its score: it counts in the standings and the teams' goals, and no
+ * player gets stats. For a game nobody scored in the console (a sheet on paper, a forfeit). A game
+ * with goals on its scoresheet is finished in the console instead.
+ */
+export async function enterFinalScore(o: Office, g: GameRow, s: FinalScore): Promise<{ error?: string; ok?: string }> {
+  if (g.status === 'final') return { error: 'This game is final already. To correct it, reopen it in the scoring console.' };
+  if (g.status === 'live') return { error: 'This game is being scored in the console: make it final there.' };
+  if (g.status === 'cancelled') return { error: 'This game is cancelled. Put it back on the schedule first.' };
+  const problem = finalScoreProblem(g, s, { today: todayIn(o.league.timezone), shootout: o.league.rules.periods.shootout });
+  if (problem) return { error: problem };
+  const [goals] = await db.select({ n: count() }).from(gameEvents).where(and(eq(gameEvents.gameId, g.id), eq(gameEvents.type, 'goal')));
+  if (Number(goals?.n ?? 0) > 0) return { error: 'This game has goals on its scoresheet: finish it in the scoring console.' };
+  const regulation = o.league.rules.periods.count;
+  const so = s.finalType === 'SO' ? (s.homeScore > s.awayScore ? g.homeTeamId : g.awayTeamId) : null;
+  const done = await withActor(await actorFor(o, `games/${g.id}`), tx => tx.update(games).set({
+    status: 'final', homeScore: s.homeScore, awayScore: s.awayScore, finalType: s.finalType, soWinnerTeamId: so,
+    period: s.finalType === 'REG' ? regulation : regulation + 1, intermission: false, clockRunning: false, clockStartedAt: null, clockRemainingMs: null,
+    autoCancelled: false, version: sql`${games.version} + 1`,
+  }).where(and(eq(games.id, g.id), eq(games.leagueId, o.league.id), eq(games.version, g.version))).returning({ id: games.id }));
+  if (!done.length) return { error: 'The game changed while you typed. Reload the page and try again.' };
+  await gamesChanged(o, [{ id: g.id, kind: 'final', change: 'status' }]);
+  return { ok: `Final score saved: it counts in the standings.${s.finalType === 'REG' ? '' : ` (${s.finalType})`}` };
+}
+
+/**
+ * Make a final game's result official without the referee's signature (the office confirmed it),
+ * or take that back. A referee's signature in the console is changed there.
+ */
+export async function setOfficial(o: Office, g: GameRow, on: boolean): Promise<{ error?: string; ok?: string }> {
+  if (g.status !== 'final') return { error: 'Only a final game is made official.' };
+  if (on && g.officialAt) return { ok: 'The result is official already.' };
+  if (!on && !g.officialAt) return { ok: 'The result isn’t official.' };
+  if (!on && !g.officialBy) return { error: 'The referee signed this game sheet: take the signature off in the scoring console.' };
+  await withActor(await actorFor(o, `games/${g.id}`), tx => tx.update(games).set({
+    officialAt: on ? new Date() : null, officialBy: on ? o.viewer.id : null, version: sql`${games.version} + 1`,
+  }).where(and(eq(games.id, g.id), eq(games.leagueId, o.league.id))));
+  await gamesChanged(o, [{ id: g.id, kind: null, change: 'status' }]);
+  return { ok: on ? 'The result is official.' : 'The result isn’t official any more.' };
+}
+
+/** Games of a season (or one of its divisions) never played: scheduled or postponed, no scoresheet, not a playoff series game. */
+export async function unplayedGames(leagueId: number, seasonId: number, divisionId: number | null = null): Promise<number[]> {
+  const rows = await db.select({ id: games.id }).from(games)
+    .where(and(
+      eq(games.leagueId, leagueId), eq(games.seasonId, seasonId), inArray(games.status, ['scheduled', 'postponed']), sql`${games.seriesId} is null`,
+      sql`not exists (select 1 from ${gameEvents} where ${gameEvents.gameId} = ${games.id})`,
+      ...(divisionId ? [sql`exists (select 1 from ${seasonTeams} st where st.season_id = ${games.seasonId} and st.division_id = ${divisionId}
+        and st.team_id in (${games.homeTeamId}, ${games.awayTeamId}))`] : []),
+    ));
+  return rows.map(r => r.id);
+}
+
+/** Delete a season's (or a division's) unplayed games in one go. Returns how many went. */
+export async function clearUnplayed(o: Office, seasonId: number, divisionId: number | null = null): Promise<number> {
+  const ids = await unplayedGames(o.league.id, seasonId, divisionId);
+  if (!ids.length) return 0;
+  const gone = await withActor(await actorFor(o, 'games/clear'), async tx => {
+    let n = 0;
+    for (let i = 0; i < ids.length; i += 500) {
+      n += (await tx.delete(games).where(and(eq(games.leagueId, o.league.id), inArray(games.id, ids.slice(i, i + 500)),
+        inArray(games.status, ['scheduled', 'postponed']))).returning({ id: games.id })).length;
+    }
+    return n;
+  });
+  invalidateLeague(o.league.id);
+  await publish([`league:${o.league.id}`], 'schedule', { leagueId: o.league.id, change: 'cleared' }).catch(() => {});
+  return gone;
 }

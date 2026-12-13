@@ -4,7 +4,8 @@ import { Lock } from 'lucide-react';
 import type { FormState } from '@/lib/forms';
 import { SubmitButton } from '@/components/ui/SubmitButton';
 import { ActionForm } from './ActionForm';
-import { ConfirmWarnings, SelectField, TextAreaField, TextField } from './fields';
+import { UnsavedGuard } from './client';
+import { CheckField, ConfirmWarnings, SelectField, TextAreaField, TextField } from './fields';
 
 export interface GameFormValues {
   seasonId: number | null;
@@ -18,16 +19,21 @@ export interface GameFormValues {
   venueName: string | null;
   notes: string | null;
   streamUrl: string | null;
+  /** null: the camera at the game's rink */
+  cameraId?: number | null;
+  freeVideo?: boolean;
 }
 
 type TeamOption = { id: number; city: string; name: string; active: boolean };
 
-export function GameForm({ action, values, seasons, teams, venues, lockTeams, lockSeries, submitLabel, another }: {
+export function GameForm({ action, values, seasons, teams, venues, cameras, lockTeams, lockSeries, submitLabel, another }: {
   action: (prev: FormState, fd: FormData) => Promise<FormState>;
   values: GameFormValues;
   seasons: { id: number; name: string; isCurrent: boolean }[];
   teams: TeamOption[];
   venues: { id: number; name: string; city: string | null }[];
+  /** the league's cameras (the camera and free-to-watch fields show when it has one) */
+  cameras?: { id: number; name: string }[];
   /** why the teams can't change (a scoresheet), or null */
   lockTeams?: string | null;
   /** why teams, type and season can't change (a playoff series), or null */
@@ -43,6 +49,7 @@ export function GameForm({ action, values, seasons, teams, venues, lockTeams, lo
 
   return (
     <ActionForm action={action}>
+      <UnsavedGuard />
       {teamsLocked && (
         <p className="flex items-start gap-2 rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-600">
           <Lock className="mt-0.5 size-4 shrink-0 text-slate-400" aria-hidden /> {teamsLocked}
@@ -96,6 +103,15 @@ export function GameForm({ action, values, seasons, teams, venues, lockTeams, lo
         )}
       </div>
 
+      {cameras && cameras.length > 0 && (
+        <div className="grid gap-4 sm:grid-cols-2">
+          <SelectField name="cameraId" label="Camera" defaultValue={values.cameraId ?? ''} hint="Empty: the camera at the game’s rink, if it has one.">
+            <option value="">The rink’s camera</option>
+            {cameras.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+          </SelectField>
+          <CheckField name="freeVideo" label="Free to watch" defaultChecked={!!values.freeVideo} className="sm:pt-7" hint="Anyone with an account watches this game, even when the league’s video needs a package." />
+        </div>
+      )}
       <TextField name="streamUrl" label="Stream link" type="url" defaultValue={values.streamUrl} maxLength={500} placeholder="https://" hint="A broadcast somewhere else (YouTube, a club stream). League cameras are set up under Cameras & video." />
       <TextAreaField name="notes" label="Notes" defaultValue={values.notes} maxLength={2000} rows={3} hint="Shown on the game page: a special event, a changed start, the jersey colours." />
 

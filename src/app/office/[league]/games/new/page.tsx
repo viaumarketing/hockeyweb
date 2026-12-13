@@ -11,6 +11,7 @@ import { listSeasons } from '@/lib/leagues';
 import { officeAdmin, officeSeason, qs, toId } from '@/lib/office/context';
 import { parseClock } from '@/lib/office/parse';
 import { addGame } from '../actions';
+import { leagueCameras } from '@/lib/video/state';
 
 export const metadata = { title: 'Add a game' };
 
@@ -26,12 +27,13 @@ export default async function NewGamePage({ params, searchParams }: PageProps<'/
   const slug = (await params).league;
   const sp = await searchParams;
   const o = await officeAdmin(slug);
-  const [season, seasons, teamRows, venueRows] = await Promise.all([
+  const [season, seasons, teamRows, venueRows, cameraRows] = await Promise.all([
     officeSeason(o, sp.season),
     listSeasons(o.league.id),
     db.select({ id: teams.id, city: teams.city, name: teams.name, active: teams.active }).from(teams)
       .where(eq(teams.leagueId, o.league.id)).orderBy(asc(teams.city), asc(teams.name)),
     db.select({ id: venues.id, name: venues.name, city: venues.city }).from(venues).where(eq(venues.leagueId, o.league.id)).orderBy(asc(venues.name)),
+    leagueCameras(o.league.id),
   ]);
   const b = o.base;
   const crumbs = [{ href: `${b}/games`, label: 'Games' }, { label: 'Add a game' }];
@@ -74,6 +76,7 @@ export default async function NewGamePage({ params, searchParams }: PageProps<'/
             seasons={seasons}
             teams={teamRows}
             venues={venueRows}
+            cameras={cameraRows.map(c => ({ id: c.id, name: c.name }))}
             submitLabel="Add game"
             another
           />

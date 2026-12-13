@@ -9,6 +9,7 @@ import { teams, venues } from '@/db/schema';
 import { TeamLogo } from '@/components/hockey/TeamLogo';
 import { BoxScore } from '@/components/office/BoxScore';
 import { GameForm } from '@/components/office/GameForm';
+import { DisciplineCard, RecapCard, ResultCard } from '@/components/office/GameOfficeCards';
 import { GameStatus } from '@/components/office/GameList';
 import { ButtonLink } from '@/components/ui/Button';
 import { Card, CardBody, CardHeader } from '@/components/ui/Card';
@@ -26,6 +27,7 @@ import { eventCount, isTeamInGame, leagueGame } from '@/lib/office/games';
 import { crewsFor } from '@/lib/office/officials';
 import { hhmm } from '@/lib/office/parse';
 import { mapLink } from '@/lib/office/venues';
+import { leagueCameras } from '@/lib/video/state';
 import { changeGameStatus, removeGame, saveGame } from '../actions';
 
 export async function generateMetadata({ params }: PageProps<'/office/[league]/games/[id]'>) {
@@ -51,7 +53,7 @@ export default async function GamePage({ params }: PageProps<'/office/[league]/g
   if (mineOnly && !isTeamInGame(g, o.teamIds)) forbidden();
 
   const played = g.status === 'final' || g.status === 'live';
-  const [tm, events, crew, venue, detail, changes, seasons, teamRows, venueRows] = await Promise.all([
+  const [tm, events, crew, venue, detail, changes, seasons, teamRows, venueRows, cameraRows] = await Promise.all([
     leagueTeams(o.league.id),
     eventCount(g.id),
     o.isScorekeeper ? crewsFor([g.id]) : Promise.resolve([]),
@@ -63,6 +65,7 @@ export default async function GamePage({ params }: PageProps<'/office/[league]/g
       .where(eq(teams.leagueId, o.league.id)).orderBy(asc(teams.city), asc(teams.name)) : Promise.resolve([]),
     o.isAdmin ? db.select({ id: venues.id, name: venues.name, city: venues.city }).from(venues)
       .where(eq(venues.leagueId, o.league.id)).orderBy(asc(venues.name)) : Promise.resolve([]),
+    o.isAdmin ? leagueCameras(o.league.id) : Promise.resolve([]),
   ]);
   const home = tm.get(g.homeTeamId);
   const away = tm.get(g.awayTeamId);
@@ -184,11 +187,12 @@ export default async function GamePage({ params }: PageProps<'/office/[league]/g
                   values={{
                     seasonId: g.seasonId, gameType: g.gameType, gameNumber: g.gameNumber, date: g.date, time: hhmm(g.time),
                     homeTeamId: g.homeTeamId, awayTeamId: g.awayTeamId, venueId: g.venueName ? null : g.venueId, venueName: g.venueName,
-                    notes: g.notes, streamUrl: g.streamUrl,
+                    notes: g.notes, streamUrl: g.streamUrl, cameraId: g.cameraId, freeVideo: g.freeVideo,
                   }}
                   seasons={seasons}
                   teams={teamRows}
                   venues={venueRows}
+                  cameras={cameraRows.map(c => ({ id: c.id, name: c.name }))}
                   lockTeams={lockTeams}
                   lockSeries={lockSeries}
                   submitLabel="Save game"
@@ -196,9 +200,13 @@ export default async function GamePage({ params }: PageProps<'/office/[league]/g
               </CardBody>
             </Card>
           )}
+
+          {o.isAdmin && <DisciplineCard o={o} g={g} teams={tm} />}
         </div>
 
         <aside className="space-y-6">
+          {o.isAdmin && <ResultCard o={o} g={g} home={home} away={away} events={events} />}
+          {o.isAdmin && <RecapCard o={o} g={g} />}
           {o.isAdmin && (
             <Card>
               <CardHeader title="Game status" />

@@ -18,6 +18,7 @@ import { shortDate } from '@/lib/commerce/pricing';
 import { getGeneralSettings } from '@/lib/commerce/settings';
 import { stripeMode } from '@/lib/stripe';
 import { setDisabledAction, setRoleAction } from '../actions';
+import { LockoutCard } from './LockoutCard';
 
 export async function generateMetadata({ params }: PageProps<'/admin/users/[id]'>) {
   const u = await userById(Number((await params).id));
@@ -130,6 +131,8 @@ export default async function UserAdmin({ params }: PageProps<'/admin/users/[id]
               )}
             </div>
           </Card>
+          <LockoutCard userId={u.id} email={u.email} twoStepOn={!!u.totpEnabledAt} verified={!!u.emailVerifiedAt}
+            why={self ? 'This is your account: change your sign-in on your account page.' : u.platformRole && !owner ? 'Only an owner can change a platform admin’s sign-in.' : null} />
         </div>
       </div>
     </>

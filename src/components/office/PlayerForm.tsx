@@ -5,6 +5,7 @@ import { POSITIONS } from '@/lib/hockey/format';
 import { Avatar } from '@/components/ui/Avatar';
 import { SubmitButton } from '@/components/ui/SubmitButton';
 import { ActionForm } from './ActionForm';
+import { UnsavedGuard } from './client';
 import { CheckField, ConfirmWarnings, SelectField, TextAreaField, TextField } from './fields';
 
 export interface PlayerFormPlayer {
@@ -31,6 +32,7 @@ export function PlayerForm({ action, player, submitLabel, children }: {
   const p = player;
   return (
     <ActionForm action={action}>
+      <UnsavedGuard />
       <div className="grid gap-4 sm:grid-cols-2">
         <TextField name="firstName" label="First name" defaultValue={p?.firstName} required maxLength={60} autoComplete="off" />
         <TextField name="lastName" label="Last name" defaultValue={p?.lastName} required maxLength={60} autoComplete="off" />

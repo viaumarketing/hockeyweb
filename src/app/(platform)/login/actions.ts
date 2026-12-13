@@ -3,6 +3,7 @@ import { eq } from 'drizzle-orm';
 import { redirect } from 'next/navigation';
 import { db } from '@/db';
 import { users } from '@/db/schema';
+import { afterSignIn } from '@/lib/accounts/twostep-rule';
 import { verifyPassword } from '@/lib/auth/password';
 import { safeNext } from '@/lib/auth/next-path';
 import { allow, resetLimit } from '@/lib/auth/rate-limit';
@@ -36,5 +37,6 @@ export async function loginAction(_prev: FormState, fd: FormData): Promise<FormS
   const token = await createSession(user.id, { ip, userAgent: ua });
   await setSessionCookie(token);
   await markLogin(user.id);
-  redirect(next);
+  // a league or the platform may require two-step sign-in of them: set it up first
+  redirect(await afterSignIn(user.id, next));
 }
