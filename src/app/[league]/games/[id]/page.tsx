@@ -3,12 +3,13 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { MapPin, Newspaper, Whistle } from 'lucide-react';
+import { ImageDown, MapPin, Newspaper, Whistle } from 'lucide-react';
 import { LiveRefresh } from '@/components/live/LiveRefresh';
 import { GoalieTable, Lineup, PenaltySummary, PeriodTable, ScoringSummary, TeamCompare, ThreeStars } from '@/components/site/game/BoxScore';
 import { GameHeader } from '@/components/site/game/GameHeader';
 import { PlayersToWatch, SeasonSeries, TaleOfTheTape } from '@/components/site/game/Preview';
 import { Page } from '@/components/site/Section';
+import { buttonClass } from '@/components/ui/Button';
 import { Card, CardHeader } from '@/components/ui/Card';
 import { Notice } from '@/components/ui/Notice';
 import { GameVideo } from '@/components/video/GameVideo';
@@ -18,6 +19,7 @@ import { href } from '@/lib/leagues';
 import { gameCrew, gameVenue, matchup } from '@/lib/site/game';
 import { mapUrl } from '@/lib/site/links';
 import { recapFor } from '@/lib/site/news';
+import { shareAlt, WIDE } from '@/lib/site/share-image';
 import { intParam, siteOr404 } from '@/lib/site/params';
 
 const finalText = (g: Pick<GameRow, 'finalType'>) => (g.finalType === 'OT' ? 'Final/OT' : g.finalType === 'SO' ? 'Final/SO' : 'Final');
@@ -49,7 +51,12 @@ export async function generateMetadata({ params }: PageProps<'/[league]/games/[i
     : g.status === 'live'
       ? `Live: ${A} ${g.awayScore}, ${H} ${g.homeScore}. Follow every goal and penalty as it happens.`
       : `${A} at ${H}, ${formatDay(g.date, 'long')}${g.time && g.status === 'scheduled' ? ` at ${formatTime(g.time)}` : ''}${g.venueName ? `, ${g.venueName}` : ''}. Game preview, season series and players to watch.`;
-  return { title, description, openGraph: { title, description } };
+  const image = { url: `/api/og/game/${g.id}?v=${g.version}`, width: WIDE.width, height: WIDE.height, alt: shareAlt(g, site.league, d.away, d.home) };
+  return {
+    title, description,
+    openGraph: { title, description, images: [image] },
+    twitter: { card: 'summary_large_image', title, description, images: [image] },
+  };
 }
 
 const roleName = (r: string) => {
@@ -171,6 +178,18 @@ export default async function GamePage({ params }: PageProps<'/[league]/games/[i
                     >
                       Map and directions
                     </a>
+                  </div>
+                </div>
+              </Card>
+            )}
+            {g.status !== 'cancelled' && (
+              <Card>
+                <CardHeader title={<span className="flex items-center gap-2"><ImageDown className="size-4 text-slate-400" aria-hidden />Share this game</span>} />
+                <div className="space-y-3 p-5 text-sm">
+                  <p className="text-slate-600">{played ? 'The score' : 'The matchup'} as a picture, ready to post. It updates with the game.</p>
+                  <div className="flex flex-wrap gap-2">
+                    <a className={buttonClass('secondary', 'sm')} href={`/api/og/game/${g.id}?format=square&v=${g.version}`} download={`game-${g.id}-square.png`}>Square (Instagram)</a>
+                    <a className={buttonClass('secondary', 'sm')} href={`/api/og/game/${g.id}?v=${g.version}`} download={`game-${g.id}.png`}>Wide (X, Facebook)</a>
                   </div>
                 </div>
               </Card>
