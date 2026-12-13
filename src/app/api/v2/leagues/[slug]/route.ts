@@ -2,6 +2,7 @@
 // and where everything else about it is.
 import { seasonTeamList } from '@/lib/hockey/queries';
 import { getCurrentSeason, leagueAbsoluteUrl, listSeasons } from '@/lib/leagues';
+import { env } from '@/lib/env';
 import { apiBase, apiLeague, json, leagueJson, preflight, route, seasonJson, teamJson } from '@/lib/site/api';
 
 export const dynamic = 'force-dynamic';
@@ -28,6 +29,12 @@ export const GET = route<{ slug: string }>(async (_url, { slug }) => {
       news: `${api}/news`,
       rss: `${api}/news.rss`,
       calendar: `${api}/calendar.ics`,
+      transactions: `${api}/transactions`,
+      rosterMoves: `${api}/roster-moves`,
+      suspensions: `${api}/suspensions`,
+      lists: `${api}/lists`,
+      live: `${env.appUrl}/api/live?topics=league:${league.id}`,
+      liveState: `${env.appUrl}/api/live/state?ids=`,
     },
   }, 300);
 });

@@ -42,11 +42,16 @@ const ENDPOINTS: Endpoint[] = [
     example: '/stats/skaters',
   },
   { path: '/api/v2/leagues/:slug/teams', about: 'The season’s teams with their divisions and records.', params: [SEASON], example: '/teams' },
-  { path: '/api/v2/leagues/:slug/teams/:team', about: 'A team: its standing, roster with each player’s season, last results and next games.', params: [SEASON] },
+  { path: '/api/v2/leagues/:slug/teams/:team', about: 'A team: its standing, roster with each player’s season and birth year, its staff, last results and next games.', params: [SEASON] },
   { path: '/api/v2/leagues/:slug/players/:id', about: 'A player’s profile, current team, career season by season and honours.' },
-  { path: '/api/v2/leagues/:slug/games/:id', about: 'One game: score and shots by period, every goal and penalty, goalies, stars, lineups and officials.' },
+  { path: '/api/v2/leagues/:slug/games/:id', about: 'One game: score and shots by period, every goal and penalty, goalies, stars, lineups, officials and whether the result is official.' },
   { path: '/api/v2/leagues/:slug/playoffs', about: 'The bracket and each series; before the playoffs, the picture if the season ended today.', params: [SEASON], example: '/playoffs' },
   { path: '/api/v2/leagues/:slug/news', about: 'Published stories and game recaps, newest first.', params: [TEAM, ['kind', 'story or recap'], ['limit, offset', 'up to 100 a page']], example: '/news' },
+  { path: '/api/v2/leagues/:slug/transactions', about: 'A season’s trades, signings, releases and waivers, newest first.', params: [SEASON, TEAM], example: '/transactions' },
+  { path: '/api/v2/leagues/:slug/roster-moves', about: 'A season’s roster moves: signed, called up, released or moved, newest first.', params: [SEASON, TEAM], example: '/roster-moves' },
+  { path: '/api/v2/leagues/:slug/suspensions', about: 'Published suspensions: who, the reason, the length, games served and the games missed. Current ones unless all=1.', params: [TEAM, ['all', '1 for every suspension, served ones too']], example: '/suspensions' },
+  { path: '/api/v2/leagues/:slug/lists', about: 'The player lists the league publishes (protected, affiliate...).', example: '/lists' },
+  { path: '/api/v2/leagues/:slug/lists/:list', about: 'One published list’s players, team by team (birth year only).', params: [TEAM] },
 ];
 
 const FEEDS: Endpoint[] = [
@@ -118,6 +123,26 @@ export default async function ApiDocs() {
           <Card>
             <CardHeader title="Calendars and feeds" />
             <EndpointList items={FEEDS} slug={slug} />
+          </Card>
+          <Card>
+            <CardHeader title="Live updates" subtitle="Know the moment a score changes, without asking every few seconds" />
+            <CardBody className="space-y-3 text-sm text-slate-700">
+              <p>
+                <code className="font-mono">/api/live?topics=</code> is a stream of Server-Sent Events (open it with <code className="font-mono">EventSource</code>).
+                Ask for up to 24 topics, separated by commas: <code className="font-mono">league:ID</code> (every game of a league; the id is in the league endpoint),{' '}
+                <code className="font-mono">game:ID</code>, <code className="font-mono">team:ID</code>, <code className="font-mono">draft:ID</code>, or <code className="font-mono">live</code> (every live game on the platform).
+              </p>
+              <p>
+                Events: <code className="font-mono">hello</code> once connected; <code className="font-mono">game</code> when a game changes (its id, status, period, clock, score, version,
+                and <code className="font-mono">change</code>: score, clock, event, status, shots or edit); <code className="font-mono">draft</code> for a draft;{' '}
+                <code className="font-mono">resync</code> when you should reload what you show. A comment line comes every 25 seconds to keep the connection open.
+                When the server is busy it answers 503: refresh on a timer instead.
+              </p>
+              <p>
+                <code className="font-mono">/api/live/state?ids=</code> gives a snapshot of up to 50 games (by id, separated by commas): score, clock, shots and the last goal. Never cached.
+              </p>
+              {slug && <pre className="overflow-x-auto rounded-lg bg-slate-900 p-4 text-slate-100"><code>{`const es = new EventSource('${base}/api/live?topics=league:ID');\nes.addEventListener('game', e => console.log(JSON.parse(e.data)));`}</code></pre>}
+            </CardBody>
           </Card>
           <Card>
             <CardHeader title="Embeds" subtitle="Live widgets in the league’s colours, for any website" />
