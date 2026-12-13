@@ -92,6 +92,7 @@ Rules:
 - Name teams the way the facts do: the city and the team name the first time, the team name after.
 - Scores like 4-2, with the winner's score first. Times like 4:12 into the second period ("time" is the time elapsed in the period; "periodLen" is a regulation period in seconds).
 - "score" is the final score; in a shootout the winner gets one goal for the shootout. "records" are each team's record after the game, as wins-losses-overtime losses (then shootout losses).
+- "milestones", when there, are what players reached in the game: a career total (a first goal, a 100th point, counting the games on the website) or a big night (a hat trick). A career milestone is worth a sentence.
 - The story is plain text paragraphs separated by blank lines: no headings, no lists, no links, no markdown. 120 to 220 words.
 - The website adds the three stars, the next games and the scoring summary under your story, so don't list them; you may mention who stood out.
 - The headline: at most 80 characters, no final period. The summary: one or two sentences, at most 250 characters.`;

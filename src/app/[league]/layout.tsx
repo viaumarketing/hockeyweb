@@ -4,6 +4,7 @@ import type { CSSProperties } from 'react';
 import { LeagueFooter } from '@/components/league/LeagueFooter';
 import { LeagueHeader } from '@/components/league/LeagueHeader';
 import { ScoreStrip } from '@/components/league/ScoreStrip';
+import { GoalToasts } from '@/components/live/GoalToasts';
 import { isLeagueStaff } from '@/lib/auth/permissions';
 import { getViewer } from '@/lib/auth/viewer';
 import { getCurrentSeason, href, resolveSite } from '@/lib/leagues';
@@ -49,6 +50,7 @@ export default async function LeagueLayout({ children, params }: LayoutProps<'/[
       <ScoreStrip site={site} />
       <main className="flex-1">{children}</main>
       <LeagueFooter site={site} />
+      <GoalToasts leagueId={league.id} gameBase={href(site, '/games/')} />
     </div>
   );
 }

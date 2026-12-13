@@ -8,6 +8,7 @@ import { TeamLogo } from '@/components/hockey/TeamLogo';
 import { AutoSelect } from '@/components/site/AutoSelect';
 import { DisciplineTable, SuspensionBanner } from '@/components/site/Discipline';
 import { FilterForm, qs } from '@/components/site/Filters';
+import { MilestoneList } from '@/components/site/Milestones';
 import { MovementCard } from '@/components/site/Movement';
 import { RosterStatus, TeamCell } from '@/components/site/People';
 import { Page, SectionTitle } from '@/components/site/Section';
@@ -21,6 +22,7 @@ import { fixed, pct, plusMinus, posName, toi } from '@/lib/hockey/format';
 import { leagueTeams } from '@/lib/hockey/queries';
 import { href } from '@/lib/leagues';
 import { publicSuspensions, versus, type GameBrief } from '@/lib/site/discipline';
+import { playerMilestones } from '@/lib/site/milestones';
 import { playerMovement } from '@/lib/site/movement';
 import { intParam, one, siteOr404 } from '@/lib/site/params';
 import { getPlayer, playerPageData, type CareerLine, type PlayerPageData } from '@/lib/site/players';
@@ -68,11 +70,12 @@ export default async function PlayerPage({ params, searchParams }: PageProps<'/[
   const p = await getPlayer(league.id, intParam(id, 0));
   if (!p) notFound();
   const askedSeason = intParam(sp.season, 0);
-  const [d, discipline, movement, teamMap] = await Promise.all([
+  const [d, discipline, movement, teamMap, milestones] = await Promise.all([
     playerPageData(league, p, { seasonId: askedSeason || null, type: one(sp.type) === 'playoff' ? 'playoff' : 'regular' }),
     publicSuspensions(league.id, { playerId: p.id }),
     playerMovement(league.id, p.id),
     leagueTeams(league.id),
+    playerMilestones(league, p.id, 10),
   ]);
   const susp = discipline.find(s => s.current) ?? null;
   const abbr = (tid: number) => { const t = teamMap.get(tid); return t ? t.abbr || t.name : '?'; };
@@ -221,6 +224,12 @@ export default async function PlayerPage({ params, searchParams }: PageProps<'/[
                     </li>
                   ))}
                 </ul>
+              </Card>
+            )}
+            {milestones.length > 0 && (
+              <Card>
+                <CardHeader title="Milestones" />
+                <MilestoneList items={milestones} playerHref={pid => href(site, `/players/${pid}`)} gameHref={gameHref} showPlayer={false} showGame />
               </Card>
             )}
             <MovementCard m={movement} teams={teamMap} listHref={slug => href(site, `/lists/${slug}`)} teamHref={teamHref}

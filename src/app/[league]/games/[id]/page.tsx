@@ -3,11 +3,13 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { ImageDown, MapPin, Newspaper, Whistle } from 'lucide-react';
+import { ImageDown, MapPin, Newspaper, Printer, Whistle } from 'lucide-react';
 import { LiveRefresh } from '@/components/live/LiveRefresh';
 import { GoalieTable, Lineup, PenaltySummary, PeriodTable, ScoringSummary, TeamCompare, ThreeStars } from '@/components/site/game/BoxScore';
 import { GameSuspensionsCard } from '@/components/site/Discipline';
+import { OfficialMark, PulledGoalies } from '@/components/site/game/GameExtras';
 import { GameHeader } from '@/components/site/game/GameHeader';
+import { MilestoneList } from '@/components/site/Milestones';
 import { PlayersToWatch, SeasonSeries, TaleOfTheTape } from '@/components/site/game/Preview';
 import { Page } from '@/components/site/Section';
 import { buttonClass } from '@/components/ui/Button';
@@ -19,6 +21,8 @@ import { gameDetail, getGame, headToHead, leagueTeams, standingsFor, type GameRo
 import { href } from '@/lib/leagues';
 import { gameDiscipline, penaltySuspension } from '@/lib/site/discipline';
 import { gameCrew, gameVenue, matchup } from '@/lib/site/game';
+import { gameOfficial, pulledGoalies } from '@/lib/site/game-extras';
+import { gameMilestones } from '@/lib/site/milestones';
 import { mapUrl } from '@/lib/site/links';
 import { recapFor } from '@/lib/site/news';
 import { shareAlt, WIDE } from '@/lib/site/share-image';
@@ -78,7 +82,7 @@ export default async function GamePage({ params }: PageProps<'/[league]/games/[i
   if (!d) notFound();
   const g = d.game;
   const played = g.status === 'live' || g.status === 'final';
-  const [sd, venue, crew, recap, preview, series, discipline, teamMap] = await Promise.all([
+  const [sd, venue, crew, recap, preview, series, discipline, teamMap, official, milestones] = await Promise.all([
     standingsFor(league, g.seasonId),
     gameVenue(g),
     played ? gameCrew(g.id) : Promise.resolve([]),
@@ -87,6 +91,8 @@ export default async function GamePage({ params }: PageProps<'/[league]/games/[i
     played ? headToHead(league, g.seasonId, g.homeTeamId, g.awayTeamId) : Promise.resolve(null),
     gameDiscipline(league.id, g.id),
     leagueTeams(league.id),
+    gameOfficial(g),
+    played ? gameMilestones(league, d) : Promise.resolve([]),
   ]);
   const sitting = (tid: number) => discipline.serving.filter(x => x.teamId === tid);
   const record = (t: TeamLite) => {
@@ -121,6 +127,7 @@ export default async function GamePage({ params }: PageProps<'/[league]/games/[i
             {g.notes || (g.status === 'postponed' ? 'A new date will be posted on the schedule.' : null)}
           </Notice>
         )}
+        {official && <div className="mb-4"><OfficialMark o={official} tz={league.timezone} /></div>}
         <div className="grid gap-6 lg:grid-cols-3">
           <div className="min-w-0 space-y-6 lg:col-span-2">
             <section id="video" aria-label="Video" className="scroll-mt-24 empty:hidden">
@@ -131,6 +138,7 @@ export default async function GamePage({ params }: PageProps<'/[league]/games/[i
                 <ScoringSummary d={d} playerHref={playerHref} />
                 <PenaltySummary d={d} playerHref={playerHref} susp={(eid, pid) => penaltySuspension(discipline, eid, pid)} />
                 <GoalieTable d={d} playerHref={playerHref} />
+                <PulledGoalies list={pulledGoalies(d)} teams={teamMap} />
                 <Lineup d={d} team={d.away} playerHref={playerHref} sitting={sitting(d.away.id)} />
                 <Lineup d={d} team={d.home} playerHref={playerHref} sitting={sitting(d.home.id)} />
               </>
@@ -148,6 +156,12 @@ export default async function GamePage({ params }: PageProps<'/[league]/games/[i
                 <p className="mt-1.5 font-display text-xl font-bold leading-tight text-slate-900 group-hover:underline">{recap.title}</p>
                 {recap.summary && <p className="mt-1 line-clamp-3 text-sm text-slate-600">{recap.summary}</p>}
               </Link>
+            )}
+            {milestones.length > 0 && (
+              <Card>
+                <CardHeader title="Milestones" />
+                <MilestoneList items={milestones} playerHref={playerHref} gameHref={gameHref} />
+              </Card>
             )}
             {played && <PeriodTable d={d} />}
             {played && <TeamCompare d={d} />}
@@ -194,6 +208,7 @@ export default async function GamePage({ params }: PageProps<'/[league]/games/[i
                 <div className="space-y-3 p-5 text-sm">
                   <p className="text-slate-600">{played ? 'The score' : 'The matchup'} as a picture, ready to post. It updates with the game.</p>
                   <div className="flex flex-wrap gap-2">
+                    {g.status === 'final' && <Link className={buttonClass('secondary', 'sm')} href={href(site, `/games/${g.id}/sheet`)}><Printer className="size-4" aria-hidden /> Game sheet</Link>}
                     <a className={buttonClass('secondary', 'sm')} href={`/api/og/game/${g.id}?format=square&v=${g.version}`} download={`game-${g.id}-square.png`}>Square (Instagram)</a>
                     <a className={buttonClass('secondary', 'sm')} href={`/api/og/game/${g.id}?v=${g.version}`} download={`game-${g.id}.png`}>Wide (X, Facebook)</a>
                   </div>
