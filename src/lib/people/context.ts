@@ -49,6 +49,7 @@ export async function teamsOffice(slug: string): Promise<TeamsOffice> {
   const isAdmin = isLeagueAdmin(viewer, league.id);
   const teamIds = isAdmin ? [] : managedTeamIds(viewer, league.id);
   if (!isAdmin && !teamIds.length) forbidden();
+  await billingLock(league, isPlatformAdmin(viewer));
   return { ...office(league, viewer), isAdmin, teamIds };
 }
 
