@@ -42,7 +42,7 @@ export async function addPlayerToRoster(slug: string, teamId: number, seasonId: 
   const n = number().safeParse(fd.get('number') ?? '');
   const st = status().safeParse(fd.get('status') || 'active');
   if (!playerId || !n.success || !st.success) redirect(withFlash(back(o, teamId, seasonId, '#add'), { err: 'Check the number (0 to 99) and the status.' }));
-  const r = await addExisting(o, season, team.id, playerId, { number: n.data, status: st.data, letter: null });
+  const r = await addExisting(o, season, team.id, playerId, { number: n.data, status: st.data, letter: null, rookie: fd.get('rookie') === 'on' });
   redirect(withFlash(back(o, teamId, seasonId, r.error ? '#add' : ''), r.error ? { err: r.error } : { ok: r.ok }));
 }
 
@@ -56,6 +56,7 @@ const newPlayerSchema = z.object({
   number: number(),
   status: status(),
   letter: letter(),
+  rookie: f.bool(),
   force: f.bool(),
 });
 
@@ -69,13 +70,13 @@ export async function addNewPlayer(slug: string, teamId: number, seasonId: numbe
   const d = r.data;
   const res = await addNew(o, season, team.id, {
     firstName: d.firstName, lastName: d.lastName, position: d.position, shoots: d.shoots, birthdate: d.birthdate, hometown: d.hometown,
-  }, { number: d.number, status: d.status, letter: d.letter }, d.force);
+  }, { number: d.number, status: d.status, letter: d.letter, rookie: d.rookie }, d.force);
   if (res.sameName) return failed(fd, 'A player with this name is already in the league.', {}, { confirm: [res.sameName] });
   if (res.error) return failed(fd, res.error);
   redirect(withFlash(back(o, teamId, seasonId), { ok: res.ok }));
 }
 
-/** Save the roster table: numbers, statuses, letters, removals, and (league office) moves. */
+/** Save the roster table: numbers, statuses, letters, rookies, removals, and (league office) moves. */
 export async function saveRosterTable(slug: string, teamId: number, seasonId: number, fd: FormData): Promise<void> {
   const { o, team, season } = await rosterScope(slug, teamId, seasonId);
   if (!team || !season) redirect(withFlash(`${o.base}/teams`, { err: 'That roster is gone.' }));
@@ -92,7 +93,7 @@ export async function saveRosterTable(slug: string, teamId: number, seasonId: nu
     const le = letter().safeParse(fd.get(`letter_${rosterId}`) ?? '');
     if (!n.success) problems.push(`“${fd.get(`number_${rosterId}`)}” isn’t a number from 0 to 99.`);
     if (!n.success || !st.success || !le.success) continue;
-    rows.push({ rosterId, number: n.data, status: st.data, letter: le.data, remove: fd.get(`remove_${rosterId}`) === 'on' });
+    rows.push({ rosterId, number: n.data, status: st.data, letter: le.data, remove: fd.get(`remove_${rosterId}`) === 'on', rookie: fd.get(`rookie_${rosterId}`) === 'on' });
     const to = toId(fd.get(`move_${rosterId}`));
     if (o.isAdmin && to && to !== team.id && fd.get(`remove_${rosterId}`) !== 'on') moves.push({ rosterId, to });
   }

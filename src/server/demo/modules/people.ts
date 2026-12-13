@@ -438,7 +438,9 @@ async function seedMovement(tx: Tx, m: {
   // ---- trades ----
   const choose = async (teamIdx: number, want: (pos: string) => boolean) => {
     const rows = await rosterOf(tm[teamIdx].id);
-    const r = rows.find(x => want(x.position) && !used.has(x.playerId) && !busy.has(x.playerId) && !x.letter) ?? rows.find(x => !used.has(x.playerId) && x.position !== 'G');
+    // a player without a letter: a team keeps its captain and assistants
+    const free = (x: (typeof rows)[number]) => !used.has(x.playerId) && !busy.has(x.playerId) && !x.letter;
+    const r = rows.find(x => want(x.position) && free(x)) ?? rows.find(x => x.position !== 'G' && free(x)) ?? rows.find(x => !used.has(x.playerId) && x.position !== 'G');
     if (r) used.add(r.playerId);
     return r ?? null;
   };

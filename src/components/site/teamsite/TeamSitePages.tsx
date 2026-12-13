@@ -5,7 +5,7 @@ import { notFound } from 'next/navigation';
 import { MapPin, Newspaper, Users } from 'lucide-react';
 import { FilterForm, qs } from '@/components/site/Filters';
 import { NewsTile } from '@/components/site/NewsCard';
-import { RosterStatus } from '@/components/site/People';
+import { RookieMark, RosterStatus } from '@/components/site/People';
 import { SeasonSelect, SOCIAL_LABEL } from '@/components/site/SeasonSelect';
 import { Page } from '@/components/site/Section';
 import { ContactCard, SponsorsCard, TicketsCard } from '@/components/site/team/TeamCards';
@@ -16,7 +16,7 @@ import { Empty } from '@/components/ui/Empty';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { PillLinks } from '@/components/ui/Tabs';
 import { ageOn, todayIn } from '@/lib/dates';
-import { posName } from '@/lib/hockey/format';
+import { LETTER_LABEL, posName } from '@/lib/hockey/format';
 import type { TeamRow } from '@/lib/hockey/queries';
 import { href, listSeasons, pickSeason, type Site } from '@/lib/leagues';
 import { mapUrl } from '@/lib/site/links';
@@ -112,12 +112,12 @@ function RosterCards({ data, playerHref, seasonName }: { data: TeamPageData; pla
                           </span>
                         )}
                         {r.number && <span className="absolute left-2 top-2 rounded-md bg-accent px-2 py-0.5 font-display text-lg font-extrabold leading-tight text-accent-contrast">#{r.number}</span>}
-                        {r.letter && <span className="absolute right-2 top-2 flex size-7 items-center justify-center rounded-full bg-white font-display text-sm font-extrabold text-slate-900 shadow" title={r.letter === 'C' ? 'Captain' : 'Alternate captain'}>{r.letter}</span>}
+                        {r.letter && <span className="absolute right-2 top-2 flex size-7 items-center justify-center rounded-full bg-white font-display text-sm font-extrabold text-slate-900 shadow" title={LETTER_LABEL[r.letter] ?? r.letter}>{r.letter}</span>}
                       </div>
                       <div className="p-3">
                         <p className="font-semibold leading-tight text-slate-900 group-hover:underline">{p.firstName} {p.lastName}</p>
                         <p className="mt-0.5 flex flex-wrap items-center gap-x-1 text-xs text-slate-500">
-                          {posName(p.position)}{age != null ? ` · Age ${age}` : ''}<RosterStatus status={r.status} />
+                          {posName(p.position)}{age != null ? ` · Age ${age}` : ''}{r.rookie && <RookieMark />}<RosterStatus status={r.status} />
                         </p>
                         {(p.height || p.weight) && <p className="text-xs text-slate-500">{[p.height, p.weight ? `${p.weight} lb` : null].filter(Boolean).join(' · ')}</p>}
                         {p.hometown && <p className="truncate text-xs text-slate-500">{p.hometown}</p>}

@@ -5,7 +5,8 @@ import { parseCsv } from './csv';
 import { readDay } from './parse';
 
 export type RosterField =
-  | 'number' | 'firstName' | 'lastName' | 'name' | 'position' | 'shoots' | 'birthdate' | 'hometown' | 'height' | 'weight' | 'status' | 'letter';
+  | 'number' | 'firstName' | 'lastName' | 'name' | 'position' | 'shoots' | 'birthdate' | 'hometown' | 'height' | 'weight' | 'status' | 'letter'
+  | 'rookie';
 
 // header (lower case, letters and digits only) → field
 const HEADERS: Record<string, RosterField> = {
@@ -20,7 +21,11 @@ const HEADERS: Record<string, RosterField> = {
   height: 'height', ht: 'height', weight: 'weight', wt: 'weight', weightlbs: 'weight',
   status: 'status',
   letter: 'letter', captain: 'letter', ca: 'letter',
+  rookie: 'rookie', rk: 'rookie',
 };
+// a rookie cell: yes or no (blank: unchanged)
+const YES = new Set(['YES', 'Y', 'X', '1', 'TRUE', 'R', 'ROOKIE']);
+const NO = new Set(['NO', 'N', '0', 'FALSE', '-']);
 
 const POSITIONS: Record<string, string> = {
   C: 'C', CENTER: 'C', CENTRE: 'C', LW: 'LW', LEFTWING: 'LW', RW: 'RW', RIGHTWING: 'RW', F: 'F', FWD: 'F', FORWARD: 'F', W: 'F', WING: 'F',
@@ -42,6 +47,8 @@ export interface RowFields {
   weight?: number;
   status?: string;
   letter?: 'C' | 'A';
+  /** Rookie this season; undefined leaves it as it is. */
+  rookie?: boolean;
 }
 
 /** The field a column heading means, or null. "#" and an empty heading are the number. */
@@ -106,6 +113,12 @@ export function readRosterRow(raw: Partial<Record<RosterField, string>>): { f: R
     if (l === 'C' || l === 'A') f.letter = l;
     else if (l) problems.push(`letter "${raw.letter}" isn't C or A`);
   }
+  if (raw.rookie && raw.rookie.trim()) {
+    const v = raw.rookie.trim().toUpperCase();
+    if (YES.has(v)) f.rookie = true;
+    else if (NO.has(v)) f.rookie = false;
+    else problems.push(`rookie "${raw.rookie}" isn't yes or no`);
+  }
   return { f, problems };
 }
 
@@ -138,4 +151,4 @@ export function readRosterSheet(text: string): { rows: SheetRow[]; ignored: stri
 }
 
 /** Columns of the roster export, which the import reads back. */
-export const ROSTER_EXPORT_HEADER = ['#', 'First name', 'Last name', 'Position', 'Shoots', 'Birthdate', 'Hometown', 'Height', 'Weight', 'Status', 'Letter'];
+export const ROSTER_EXPORT_HEADER = ['#', 'First name', 'Last name', 'Position', 'Shoots', 'Birthdate', 'Hometown', 'Height', 'Weight', 'Status', 'Letter', 'Rookie'];

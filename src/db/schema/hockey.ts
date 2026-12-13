@@ -139,6 +139,17 @@ export const rosterEntries = pgTable('roster_entries', {
   index('roster_player_idx').on(t.playerId),
 ]);
 
+/**
+ * The seasons a player counts as a rookie in this league (usually their first). Per season, not
+ * per roster: a rookie traded or called up is still a rookie.
+ */
+export const rookieSeasons = pgTable('rookie_seasons', {
+  leagueId: leagueRef(),
+  seasonId: integer().notNull().references(() => seasons.id, { onDelete: 'cascade' }),
+  playerId: integer().notNull().references(() => players.id, { onDelete: 'cascade' }),
+  createdAt: createdAt(),
+}, t => [primaryKey({ columns: [t.seasonId, t.playerId] }), index('rookie_seasons_player_idx').on(t.playerId)]);
+
 /** Roster moves for the transactions page: added | ap | released | moved */
 export const rosterMoves = pgTable('roster_moves', {
   id: id(),
@@ -240,11 +251,20 @@ export const gameEvents = pgTable('game_events', {
   pim: integer(),
   /** a bench or goalie penalty is served in the box by a skater */
   servedById: integer().references(() => players.id, { onDelete: 'set null' }),
+  /**
+   * The penalty this one came with (a fighting major's game misconduct, from the league's
+   * connected penalties): deleted with it, and moved with it when it changes player or time.
+   */
+  linkedToId: integer().references((): AnyPgColumn => gameEvents.id, { onDelete: 'cascade' }),
   note: text(),
   createdBy: integer().references(() => users.id, { onDelete: 'set null' }),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
-}, t => [index('events_game_idx').on(t.gameId), index('events_player_idx').on(t.playerId)]);
+}, t => [
+  index('events_game_idx').on(t.gameId),
+  index('events_player_idx').on(t.playerId),
+  index('events_linked_idx').on(t.linkedToId).where(sql`${t.linkedToId} is not null`),
+]);
 
 /** Skaters on the ice for a goal (plus/minus). */
 export const goalOnIce = pgTable('goal_on_ice', {
@@ -316,6 +336,23 @@ export const penaltyTypes = pgTable('penalty_types', {
   review: boolean().notNull().default(false),
   active: boolean().notNull().default(true),
 }, t => [uniqueIndex('penalty_types_name_key').on(t.leagueId, sql`lower(${t.name})`)]);
+
+/**
+ * Penalties that come together: an infraction (any, when typeId is empty) called at a length (any,
+ * when classId is empty) also gives another penalty, such as a game misconduct with a fighting
+ * major. The scorekeeper console adds it with the penalty, ticked, and the scorekeeper can untick it.
+ */
+export const penaltyLinks = pgTable('penalty_links', {
+  id: id(),
+  leagueId: leagueRef(),
+  typeId: integer().references(() => penaltyTypes.id, { onDelete: 'cascade' }),
+  classId: integer().references(() => penaltyClasses.id, { onDelete: 'cascade' }),
+  /** the length of the penalty that comes with it */
+  addClassId: integer().notNull().references(() => penaltyClasses.id, { onDelete: 'cascade' }),
+  /** its infraction: empty for the same infraction as the penalty called */
+  addTypeId: integer().references(() => penaltyTypes.id, { onDelete: 'cascade' }),
+  createdAt: createdAt(),
+}, t => [index('penalty_links_league_idx').on(t.leagueId)]);
 
 /**
  * News stories. publishedAt in the future: scheduled. kind: story | recap.

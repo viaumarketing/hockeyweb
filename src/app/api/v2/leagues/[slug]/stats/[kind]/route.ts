@@ -1,4 +1,4 @@
-// GET /api/v2/leagues/:slug/stats/skaters|goalies|teams?season=&type=&team=&pos=&sort=&dir=&limit=&offset=&format=csv
+// GET /api/v2/leagues/:slug/stats/skaters|goalies|teams?season=&type=&team=&pos=&rookies=1&sort=&dir=&limit=&offset=&format=csv
 import { goalieStatsFor, skaterStatsFor, teamStatsFor, type GameType } from '@/lib/hockey/queries';
 import { leagueAbsoluteUrl } from '@/lib/leagues';
 import { ApiError, apiLeague, apiSeason, file, intQuery, json, personJson, preflight, route, seasonJson, statLine, teamJson } from '@/lib/site/api';
@@ -24,13 +24,13 @@ export const GET = route<{ slug: string; kind: string }>(async (url, { slug, kin
   if (teamKey && kind !== 'teams' && !team) throw new ApiError(404, 'The league has no team with that slug or id.');
   const pos = q.get('pos');
   const dir: SortDir | null = q.get('dir') === 'asc' ? 'asc' : q.get('dir') === 'desc' ? 'desc' : null;
-  const query = { teamId: team?.id, pos: pos === 'F' || pos === 'D' ? pos : null, sort: q.get('sort'), dir };
+  const query = { teamId: team?.id, pos: pos === 'F' || pos === 'D' ? pos : null, rookies: q.get('rookies') === '1', sort: q.get('sort'), dir };
   // only the stats the league shows (Office → Rules → Player stats)
   const stats = league.rules.playerStats;
   const limit = intQuery(url, 'limit', 100, 1, 1000);
   const offset = intQuery(url, 'offset', 0, 0, 100_000);
   const asCsv = q.get('format') === 'csv';
-  const name = `${league.slug}-${season.name.replace(/[^\w-]+/g, '-')}-${type}-${kind}${team ? `-${team.slug}` : ''}.csv`;
+  const name = `${league.slug}-${season.name.replace(/[^\w-]+/g, '-')}-${type}-${kind}${team ? `-${team.slug}` : ''}${query.rookies ? '-rookies' : ''}.csv`;
   const site = await leagueAbsoluteUrl(league);
   const meta = { season: seasonJson(season), type, team: team ? teamJson(team) : null };
 
@@ -41,7 +41,7 @@ export const GET = route<{ slug: string; kind: string }>(async (url, { slug, kin
       ...meta, sort: t.key, dir: t.dir, total: t.rows.length, columns: t.cols.map(c => ({ key: c.key, label: c.label, title: c.title })),
       rows: t.rows.slice(offset, offset + limit).map((r, i) => ({
         rank: offset + i + 1, player: personJson({ ...r.player, position: r.position, number: r.number }), team: teamJson(r.team),
-        stats: statLine(t.cols, r), url: `${site}/players/${r.playerId}`,
+        letter: r.letter, rookie: r.rookie, stats: statLine(t.cols, r), url: `${site}/players/${r.playerId}`,
       })),
     }, 300);
   }
@@ -52,7 +52,7 @@ export const GET = route<{ slug: string; kind: string }>(async (url, { slug, kin
       ...meta, sort: t.key, dir: t.dir, total: t.rows.length, columns: t.cols.map(c => ({ key: c.key, label: c.label, title: c.title })),
       rows: t.rows.slice(offset, offset + limit).map((r, i) => ({
         rank: offset + i + 1, player: personJson({ ...r.player, position: 'G', number: r.number }), team: teamJson(r.team),
-        stats: statLine(t.cols, r), url: `${site}/players/${r.playerId}`,
+        rookie: r.rookie, stats: statLine(t.cols, r), url: `${site}/players/${r.playerId}`,
       })),
     }, 300);
   }

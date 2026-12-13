@@ -2,7 +2,7 @@
 // (tripping, hooking...) the scorekeeper picks from. The league edits both in the office.
 import { asc, eq } from 'drizzle-orm';
 import { db, type Executor } from '@/db';
-import { penaltyClasses, penaltyTypes } from '@/db/schema';
+import { penaltyClasses, penaltyLinks, penaltyTypes } from '@/db/schema';
 import { cached, scopes } from '@/lib/cache';
 
 export type PenaltyClass = typeof penaltyClasses.$inferSelect;
@@ -72,6 +72,27 @@ export function penaltyRules(leagueId: number): Promise<PenaltyRules> {
     ]);
     return buildRules(classes, types);
   });
+}
+
+export type PenaltyLinkRow = typeof penaltyLinks.$inferSelect;
+type LinkIds = Pick<PenaltyLinkRow, 'typeId' | 'classId' | 'addClassId' | 'addTypeId'>;
+
+/**
+ * Two connected penalties in words: when "Fighting called as a major", it also gives "Game
+ * misconduct (10 min)". The lookups name a length or an infraction by id.
+ */
+export function linkWords(
+  l: LinkIds,
+  cls: (id: number) => { name: string; minutes: number } | null | undefined,
+  typ: (id: number) => { name: string } | null | undefined,
+): { when: string; gives: string } {
+  const t = l.typeId ? typ(l.typeId)?.name ?? 'An infraction since deleted' : null;
+  const c = l.classId ? cls(l.classId) : null;
+  const len = c ? c.name.toLowerCase() : null;
+  const when = t && len ? `${t} called as a ${len}` : t ? `${t}, at any length` : len ? `Any ${len}` : 'Any penalty';
+  const ac = cls(l.addClassId);
+  const at = l.addTypeId ? typ(l.addTypeId)?.name : null;
+  return { when, gives: `${ac ? `${ac.name} (${ac.minutes} min)` : 'A length since deleted'}${at ? ` for ${at}` : ''}` };
 }
 
 /** Rules for code that has none loaded (and the tests): the defaults. */

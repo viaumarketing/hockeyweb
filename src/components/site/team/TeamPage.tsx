@@ -421,7 +421,7 @@ export function RosterTab({ data, playerHref, seasonName }: { data: TeamPageData
             cells: [
               <span key="p" className="flex items-center">
                 <span className="w-9 shrink-0 font-display text-lg font-bold tabular-nums text-slate-400">{r.number ?? ''}</span>
-                <PlayerCell player={p} href={playerHref(p.id)} letter={r.letter} />
+                <PlayerCell player={p} href={playerHref(p.id)} letter={r.letter} rookie={r.rookie} />
                 <RosterStatus status={r.status} />
                 {data.suspended.has(p.id) && <SuspTag className="ml-1.5" />}
               </span>,
@@ -460,7 +460,7 @@ export function RosterTab({ data, playerHref, seasonName }: { data: TeamPageData
         );
       })}
       <p className="text-xs text-slate-500">
-        <span className="font-semibold text-accent">C</span> captain · <span className="font-semibold text-accent">A</span> alternate captain · <span className="font-semibold">AP</span> affiliated player. Stats are for the {seasonName} regular season. Click a heading to sort.
+        <span className="font-semibold text-accent">C</span> captain · <span className="font-semibold text-accent">A</span> assistant captain · <span className="font-semibold">R</span> rookie · <span className="font-semibold">AP</span> affiliate player. Stats are for the {seasonName} regular season. Click a heading to sort.
       </p>
     </div>
   );
@@ -595,7 +595,7 @@ export function StatsTab({ data, playerHref, seasonName, stats }: { data: TeamPa
             rowKey={r => r.playerId}
             caption="Skater stats"
             clientSort
-            first={{ label: 'Player', className: 'min-w-52', sortValue: r => r.lastName, cell: r => <PlayerCell player={r.player} href={playerHref(r.playerId)} letter={r.letter} sub={`${r.number ? `#${r.number} · ` : ''}${r.position}`} /> }}
+            first={{ label: 'Player', className: 'min-w-52', sortValue: r => r.lastName, cell: r => <PlayerCell player={r.player} href={playerHref(r.playerId)} letter={r.letter} rookie={r.rookie} sub={`${r.number ? `#${r.number} · ` : ''}${r.position}`} /> }}
           />
         </Card>
       )}

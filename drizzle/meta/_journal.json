@@ -57,6 +57,13 @@
       "when": 1797201514644,
       "tag": "0007_player_stats",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797203935847,
+      "tag": "0008_rookies_penalty_links",
+      "breakpoints": true
     }
   ]
 }

@@ -37,6 +37,9 @@ const eventPatch = z.object({
 });
 export type EventPatch = z.infer<typeof eventPatch>;
 
+/** penalties that come with this one: the league's connected penalties the scorekeeper kept ticked */
+const extras = z.array(z.object({ penaltyClassId: id, infraction: z.string().trim().min(1).max(80) })).max(4).optional();
+
 export const CommandSchema = z.discriminatedUnion('type', [
   /** puck drop: the game goes live, lineups and starting goalies are filled in */
   z.object({ type: z.literal('game.start'), clockMode: z.enum(['run', 'arena']).optional() }),
@@ -55,14 +58,14 @@ export const CommandSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('penalty.add'), teamId: id, period, elapsed, playerId: optPlayer,
     infraction: z.string().trim().max(80), penaltyClassId: id.nullable().optional(),
-    pim: z.number().int().min(0).max(25).nullable().optional(), servedById: optPlayer, note,
+    pim: z.number().int().min(0).max(25).nullable().optional(), servedById: optPlayer, note, extras,
   }),
   /** a goalie in, or the net left empty (playerId null) */
   z.object({ type: z.literal('goalie.set'), teamId: id, period, elapsed, playerId: optPlayer }),
   z.object({ type: z.literal('timeout'), teamId: id, period, elapsed }),
   z.object({
     type: z.literal('event.update'), eventId: rowId, patch: eventPatch,
-    onIceFor: onIce.optional(), onIceAgainst: onIce.optional(),
+    onIceFor: onIce.optional(), onIceAgainst: onIce.optional(), extras,
   }),
   z.object({ type: z.literal('event.delete'), eventId: rowId }),
   z.object({ type: z.literal('shots.adjust'), teamId: id, period, delta: z.number().int().min(-5).max(5), playerId: optPlayer }),

@@ -11,7 +11,7 @@ const ok = await dbAvailable();
 describe.skipIf(!ok)('the public demo league', async () => {
   const { db } = await import('@/db');
   const S = await import('@/db/schema');
-  const { seedShowcase, liveStart } = await import('@/server/demo/seed');
+  const { seedShowcase, liveStart, demoRoles } = await import('@/server/demo/seed');
   const { featuresFor, standingOf, PLAN_FEATURE_KEYS } = await import('@/lib/billing/rules');
   const { addDays, todayIn } = await import('@/lib/dates');
 
@@ -123,6 +123,80 @@ describe.skipIf(!ok)('the public demo league', async () => {
     const rows = await count(S.gamePlayerStats);
     await seedShowcase('gljhl');
     expect(await count(S.gamePlayerStats)).toBe(rows);
+  });
+
+  it('has captains, assistants and rookies, and fights that come with a game misconduct', async () => {
+    const entries = await db.select().from(S.rosterEntries);
+    const teams = [...new Set(entries.map(e => e.teamId))];
+    const rookies = new Set((await db.select().from(S.rookieSeasons)).map(r => r.playerId));
+    for (const t of teams) {
+      const mine = entries.filter(e => e.teamId === t);
+      expect(mine.filter(e => e.letter === 'C')).toHaveLength(1);
+      expect(mine.filter(e => e.letter === 'A')).toHaveLength(2);
+      const n = mine.filter(e => rookies.has(e.playerId)).length;
+      expect(n).toBeGreaterThanOrEqual(4);
+      expect(n).toBeLessThanOrEqual(6);
+      // no rookie wears a letter
+      expect(mine.some(e => e.letter && rookies.has(e.playerId))).toBe(false);
+    }
+    const gm = (await db.select().from(S.penaltyClasses).where(eq(S.penaltyClasses.name, 'Game misconduct')))[0];
+    expect(gm.minutes).toBe(10);
+    expect(await count(S.penaltyLinks)).toBe(1);
+    const pens = await db.select().from(S.gameEvents).where(eq(S.gameEvents.type, 'penalty'));
+    const fights = pens.filter(e => e.infraction === 'Fighting' && e.penaltyClassId !== gm.id);
+    expect(fights.length).toBeGreaterThan(0);
+    const extras = pens.filter(e => e.linkedToId);
+    expect(extras).toHaveLength(fights.length);
+    for (const f of fights) {
+      expect(extras.find(x => x.linkedToId === f.id)).toMatchObject({ playerId: f.playerId, period: f.period, elapsed: f.elapsed, penaltyClassId: gm.id, pim: 10 });
+    }
+  });
+
+  it('gives a demo league loaded before them its rookies, assistants and fight misconducts, once', async () => {
+    const [league] = await db.select().from(S.leagues).where(eq(S.leagues.slug, 'gljhl'));
+    const finalFights = async () => (await db.select({ n: sql<number>`count(*)::int` }).from(S.gameEvents)
+      .innerJoin(S.games, eq(S.games.id, S.gameEvents.gameId))
+      .where(sql`${S.games.status} = 'final' and ${S.gameEvents.infraction} = 'Fighting' and ${S.gameEvents.linkedToId} is null`))[0].n;
+    // as an earlier version left it
+    await db.delete(S.gameEvents).where(sql`${S.gameEvents.linkedToId} is not null`);
+    await db.delete(S.penaltyLinks);
+    await db.delete(S.rookieSeasons);
+    await db.update(S.rosterEntries).set({ letter: null }).where(eq(S.rosterEntries.letter, 'A'));
+    await db.update(S.penaltyClasses).set({ minutes: 20 }).where(eq(S.penaltyClasses.name, 'Game misconduct'));
+
+    expect((await seedShowcase('gljhl')).loaded).toBe(false);
+    expect(await count(S.penaltyLinks)).toBe(1);
+    const [gm] = await db.select().from(S.penaltyClasses).where(eq(S.penaltyClasses.name, 'Game misconduct'));
+    expect(gm.minutes).toBe(10);
+    const extras = await db.select().from(S.gameEvents).where(sql`${S.gameEvents.linkedToId} is not null`);
+    expect(extras.length).toBe(await finalFights());
+    expect(extras.every(x => x.pim === 10 && x.penaltyClassId === gm.id)).toBe(true);
+    const teamCount = (await db.select().from(S.teams).where(eq(S.teams.leagueId, league.id))).length;
+    expect((await db.select().from(S.rosterEntries).where(eq(S.rosterEntries.letter, 'A'))).length).toBe(teamCount * 2);
+    const rookies = await count(S.rookieSeasons);
+    expect(rookies).toBeGreaterThanOrEqual(teamCount * 4);
+
+    // again, or once the league has changed them: nothing more
+    await db.delete(S.rookieSeasons);
+    await seedShowcase('gljhl');
+    expect(await count(S.rookieSeasons)).toBe(0);
+    expect(await count(S.penaltyLinks)).toBe(1);
+    expect((await db.select().from(S.gameEvents).where(sql`${S.gameEvents.linkedToId} is not null`)).length).toBe(extras.length);
+  });
+
+  it('picks letters and rookies from the roster order and birthdates', () => {
+    const r = demoRoles([
+      { playerId: 1, teamId: 3, position: 'G', birthdate: '2009-01-01' },
+      { playerId: 2, teamId: 3, position: 'C', birthdate: '2005-01-01' },
+      { playerId: 3, teamId: 3, position: 'LW', birthdate: '2006-01-01' },
+      { playerId: 4, teamId: 3, position: 'D', birthdate: '2006-05-01' },
+      ...[5, 6, 7, 8, 9].map(i => ({ playerId: i, teamId: 3, position: 'RW', birthdate: `2008-0${i}-01` })),
+      { playerId: 10, teamId: 4, position: 'D', birthdate: '2007-01-01', letter: 'C' },
+      { playerId: 11, teamId: 4, position: 'F', birthdate: '2007-01-01', letter: 'A' },
+    ]);
+    expect([...r.letters]).toEqual([[2, 'C'], [4, 'A'], [3, 'A'], [10, 'C'], [11, 'A']]);
+    // team 3 (3 % 3 = 0): its four youngest without a letter, the goalie among them; team 4 has none left
+    expect(r.rookies).toEqual([1, 9, 8, 7]);
   });
 
   it('only loads the demo leagues', async () => {

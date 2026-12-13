@@ -60,10 +60,13 @@ export const f = {
 
 /** A redirect target with a message for <Flash/>. */
 export function withFlash(path: string, msg: { ok?: string; err?: string }): string {
-  const [base, qs = ''] = path.split('?');
+  // the message goes in the query, before a #section (after it, the server would never see it)
+  const hash = path.indexOf('#');
+  const anchor = hash >= 0 ? path.slice(hash) : '';
+  const [base, qs = ''] = (hash >= 0 ? path.slice(0, hash) : path).split('?');
   const p = new URLSearchParams(qs);
   if (msg.ok) p.set('ok', msg.ok);
   if (msg.err) p.set('err', msg.err);
   const s = p.toString();
-  return s ? `${base}?${s}` : base;
+  return `${s ? `${base}?${s}` : base}${anchor}`;
 }

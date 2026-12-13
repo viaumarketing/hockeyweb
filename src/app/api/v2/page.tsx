@@ -38,7 +38,7 @@ const ENDPOINTS: Endpoint[] = [
   {
     path: '/api/v2/leagues/:slug/stats/:kind',
     about: 'Stats tables: kind is skaters, goalies or teams. Each answer lists its columns.',
-    params: [SEASON, ['type', 'regular (default), playoff or exhibition'], TEAM, ['pos', 'skaters: F or D'], ['sort, dir', 'a column key; asc or desc'], ['limit, offset', 'up to 1000 rows a page'], ['format', 'csv for a spreadsheet']],
+    params: [SEASON, ['type', 'regular (default), playoff or exhibition'], TEAM, ['pos', 'skaters: F or D'], ['rookies', '1 for this season’s rookies only'], ['sort, dir', 'a column key; asc or desc'], ['limit, offset', 'up to 1000 rows a page'], ['format', 'csv for a spreadsheet']],
     example: '/stats/skaters',
   },
   { path: '/api/v2/leagues/:slug/teams', about: 'The season’s teams with their divisions and records.', params: [SEASON], example: '/teams' },

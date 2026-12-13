@@ -19,7 +19,8 @@ export const GET = route<{ slug: string; id: string }>(async (_url, { slug, id }
   return json({
     player: {
       id: p.id, firstName: p.firstName, lastName: p.lastName, position: p.position,
-      number: data.current?.number ?? null, letter: data.current?.letter ?? null,
+      number: data.current?.number ?? null, letter: data.current?.letter ?? null, rookie: data.current?.rookie ?? false,
+      status: data.current?.status ?? null,
       [data.isGoalie ? 'catches' : 'shoots']: p.shoots, height: p.height, weight: p.weight,
       // the year only: many players are minors
       born: p.birthdate ? Number(p.birthdate.slice(0, 4)) : null,

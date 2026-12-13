@@ -1,11 +1,11 @@
-// Season rosters in the league office: adding players (existing or new), saving numbers, statuses
-// and letters, removing and moving players, and importing a whole roster from a spreadsheet.
+// Season rosters in the league office: adding players (existing or new), saving numbers, statuses,
+// letters and rookies, removing and moving players, and importing a whole roster from a spreadsheet.
 // Changes to the current season's rosters are also recorded as roster moves (the transactions
 // page): added, ap, moved, released. A same-day mistake undone the same day leaves no move behind.
 import { and, eq, inArray, ne, notInArray, sql } from 'drizzle-orm';
 import { db, type Tx } from '@/db';
 import { withActor } from '@/db/actor';
-import { players, rosterEntries, rosterMoves, seasons, teams } from '@/db/schema';
+import { players, rookieSeasons, rosterEntries, rosterMoves, seasons, teams } from '@/db/schema';
 import { invalidateLeague } from '@/lib/cache';
 import { todayIn } from '@/lib/dates';
 import { ROSTER_STATUS_LABEL } from '@/lib/hockey/format';
@@ -66,6 +66,34 @@ export async function recordStatus(tx: Tx, m: MoveFacts, oldStatus: string): Pro
 export interface RosterSeason {
   id: number;
   isCurrent: boolean;
+}
+
+/** The players among `playerIds` who are rookies in the season. */
+export async function rookiesAmong(ex: Pick<Tx, 'select'>, seasonId: number, playerIds: number[]): Promise<Set<number>> {
+  if (!playerIds.length) return new Set();
+  const rows = await ex.select({ playerId: rookieSeasons.playerId }).from(rookieSeasons)
+    .where(and(eq(rookieSeasons.seasonId, seasonId), inArray(rookieSeasons.playerId, playerIds)));
+  return new Set(rows.map(r => r.playerId));
+}
+
+/** Mark players as rookies in a season, or not (player id → rookie). Returns how many changed. */
+export async function setRookies(tx: Tx, leagueId: number, seasonId: number, want: Map<number, boolean>): Promise<number> {
+  if (!want.size) return 0;
+  const ids = [...want.keys()];
+  const have = await rookiesAmong(tx, seasonId, ids);
+  const add = ids.filter(id => want.get(id) && !have.has(id));
+  const drop = ids.filter(id => !want.get(id) && have.has(id));
+  if (add.length) await tx.insert(rookieSeasons).values(add.map(playerId => ({ leagueId, seasonId, playerId }))).onConflictDoNothing();
+  if (drop.length) await tx.delete(rookieSeasons).where(and(eq(rookieSeasons.seasonId, seasonId), inArray(rookieSeasons.playerId, drop)));
+  return add.length + drop.length;
+}
+
+/** What a roster entry gets when a player is added: rookie is for the season, not the entry. */
+export interface EntryInput {
+  number: string | null;
+  status: string;
+  letter: string | null;
+  rookie?: boolean;
 }
 
 /** A season of this league, or null. */
@@ -131,7 +159,8 @@ export interface AddResult {
 }
 
 /** Put a player of this league on a team's roster for a season. */
-export async function addExisting(o: Office, season: RosterSeason, teamId: number, playerId: number, entry: { number: string | null; status: string; letter: string | null }): Promise<AddResult> {
+export async function addExisting(o: Office, season: RosterSeason, teamId: number, playerId: number, input: EntryInput): Promise<AddResult> {
+  const { rookie, ...entry } = input;
   const [p] = await db.select().from(players).where(and(eq(players.id, playerId), eq(players.leagueId, o.league.id))).limit(1);
   if (!p) return { error: 'That player isn’t in this league.' };
   const [cur] = await db.select().from(rosterEntries)
@@ -153,6 +182,7 @@ export async function addExisting(o: Office, season: RosterSeason, teamId: numbe
     } else {
       await tx.insert(rosterEntries).values({ leagueId: o.league.id, seasonId: season.id, teamId, playerId, ...entry });
     }
+    if (rookie) await setRookies(tx, o.league.id, season.id, new Map([[playerId, true]]));
     if (season.isCurrent) await recordJoined(tx, { leagueId: o.league.id, seasonId: season.id, teamId, playerId, status: entry.status, date, userId: o.viewer.id });
   });
   invalidateLeague(o.league.id);
@@ -175,7 +205,8 @@ export async function sameNamePlayers(leagueId: number, firstName: string, lastN
 }
 
 /** Create a player and put them on the roster. */
-export async function addNew(o: Office, season: RosterSeason, teamId: number, p: NewPlayer, entry: { number: string | null; status: string; letter: string | null }, differentPerson: boolean): Promise<AddResult> {
+export async function addNew(o: Office, season: RosterSeason, teamId: number, p: NewPlayer, input: EntryInput, differentPerson: boolean): Promise<AddResult> {
+  const { rookie, ...entry } = input;
   if (!differentPerson) {
     const same = await sameNamePlayers(o.league.id, p.firstName, p.lastName);
     if (same.length) {
@@ -187,6 +218,7 @@ export async function addNew(o: Office, season: RosterSeason, teamId: number, p:
   await withActor(await actorFor(o, `teams/${teamId}/roster`), async tx => {
     const [row] = await tx.insert(players).values({ leagueId: o.league.id, ...p, searchName: playerSearchName(p.firstName, p.lastName) }).returning({ id: players.id });
     await tx.insert(rosterEntries).values({ leagueId: o.league.id, seasonId: season.id, teamId, playerId: row.id, ...entry });
+    if (rookie) await setRookies(tx, o.league.id, season.id, new Map([[row.id, true]]));
     if (season.isCurrent) await recordJoined(tx, { leagueId: o.league.id, seasonId: season.id, teamId, playerId: row.id, status: entry.status, date, userId: o.viewer.id });
   });
   invalidateLeague(o.league.id);
@@ -199,6 +231,8 @@ export interface RosterRowInput {
   status: string;
   letter: string | null;
   remove: boolean;
+  /** a rookie this season (left out: unchanged) */
+  rookie?: boolean;
 }
 
 /** Save the whole roster table at once. Rows must belong to this team and season. */
@@ -207,10 +241,12 @@ export async function saveRoster(o: Office, season: RosterSeason, teamId: number
   const current = await db.select().from(rosterEntries)
     .where(and(eq(rosterEntries.leagueId, o.league.id), eq(rosterEntries.seasonId, season.id), eq(rosterEntries.teamId, teamId), inArray(rosterEntries.id, rows.map(r => r.rosterId))));
   const byId = new Map(current.map(r => [r.id, r]));
+  const wasRookie = await rookiesAmong(db, season.id, current.map(r => r.playerId));
   const date = todayIn(o.league.timezone);
   let changed = 0;
   let removed = 0;
   await withActor(await actorFor(o, `teams/${teamId}/roster`), async tx => {
+    const rookies = new Map<number, boolean>();
     for (const r of rows) {
       const cur = byId.get(r.rosterId);
       if (!cur) continue;
@@ -221,11 +257,17 @@ export async function saveRoster(o: Office, season: RosterSeason, teamId: number
         removed++;
         continue;
       }
-      if (cur.number === r.number && cur.status === r.status && (cur.letter || null) === r.letter) continue;
-      await tx.update(rosterEntries).set({ number: r.number, status: r.status, letter: r.letter }).where(eq(rosterEntries.id, cur.id));
-      if (season.isCurrent && cur.status !== r.status) await recordStatus(tx, facts, cur.status);
+      const rookieChanged = r.rookie !== undefined && r.rookie !== wasRookie.has(cur.playerId);
+      if (rookieChanged) rookies.set(cur.playerId, r.rookie!);
+      const entryChanged = cur.number !== r.number || cur.status !== r.status || (cur.letter || null) !== r.letter;
+      if (!entryChanged && !rookieChanged) continue;
+      if (entryChanged) {
+        await tx.update(rosterEntries).set({ number: r.number, status: r.status, letter: r.letter }).where(eq(rosterEntries.id, cur.id));
+        if (season.isCurrent && cur.status !== r.status) await recordStatus(tx, facts, cur.status);
+      }
       changed++;
     }
+    await setRookies(tx, o.league.id, season.id, rookies);
   });
   if (changed || removed) invalidateLeague(o.league.id);
   return { changed, removed };
@@ -280,6 +322,8 @@ export interface ImportContext {
   roster: Map<number, { rosterId: number; number: string | null; status: string; letter: string | null }>;
   /** players on another team's roster this season → that team's name */
   elsewhere: Map<number, string>;
+  /** players who are rookies this season */
+  rookies: Set<number>;
 }
 
 export type ImportKind = 'new' | 'add' | 'update' | 'same' | 'skip';
@@ -368,6 +412,7 @@ export function planRosterImport(rows: SheetRow[], ctx: ImportContext): ImportRo
       const v = f[k];
       if (v != null && v !== '' && String(v) !== String(match[k] ?? '')) playerChanges.push(`${k} ${match[k] ?? '–'} → ${v}`);
     }
+    if (f.rookie !== undefined && f.rookie !== ctx.rookies.has(match.id)) playerChanges.push(f.rookie ? 'rookie' : 'not a rookie');
     if (entry && !OFF_ROSTER.includes(entry.status)) {
       row.rosterId = entry.rosterId;
       if (f.number !== undefined && f.number !== (entry.number || undefined)) row.changes.push(`#${entry.number || '–'} → #${f.number}`);
@@ -391,7 +436,7 @@ export function planRosterImport(rows: SheetRow[], ctx: ImportContext): ImportRo
 
 /** Everything planRosterImport needs to know about the league, for one team and season. */
 export async function importContext(leagueId: number, seasonId: number, teamId: number): Promise<ImportContext> {
-  const [all, ever, roster, away] = await Promise.all([
+  const [all, ever, roster, away, rookies] = await Promise.all([
     db.select({
       id: players.id, firstName: players.firstName, lastName: players.lastName, birthdate: players.birthdate, position: players.position,
       shoots: players.shoots, hometown: players.hometown, height: players.height, weight: players.weight,
@@ -402,12 +447,14 @@ export async function importContext(leagueId: number, seasonId: number, teamId: 
     db.select({ playerId: rosterEntries.playerId, city: teams.city, name: teams.name })
       .from(rosterEntries).innerJoin(teams, eq(teams.id, rosterEntries.teamId))
       .where(and(eq(rosterEntries.leagueId, leagueId), eq(rosterEntries.seasonId, seasonId), ne(rosterEntries.teamId, teamId), inArray(rosterEntries.status, AWAY_STATUSES))),
+    db.select({ playerId: rookieSeasons.playerId }).from(rookieSeasons).where(and(eq(rookieSeasons.leagueId, leagueId), eq(rookieSeasons.seasonId, seasonId))),
   ]);
   return {
     players: all,
     onTeamEver: new Set(ever.map(e => e.playerId)),
     roster: new Map(roster.map(r => [r.playerId, r])),
     elsewhere: new Map(away.map(a => [a.playerId, teamName(a)])),
+    rookies: new Set(rookies.map(r => r.playerId)),
   };
 }
 
@@ -418,6 +465,8 @@ export async function applyRosterImport(o: Office, season: RosterSeason, teamId:
   let added = 0;
   let updated = 0;
   await withActor(await actorFor(o, `teams/${teamId}/roster import`), async tx => {
+    // rookie cells, by player: set once every row has its player
+    const rookies = new Map<number, boolean>();
     for (const r of plan) {
       const f = r.f;
       const playerSet: Partial<typeof players.$inferInsert> = {};
@@ -430,12 +479,14 @@ export async function applyRosterImport(o: Office, season: RosterSeason, teamId:
         }).returning({ id: players.id });
         await tx.insert(rosterEntries).values({ leagueId: o.league.id, seasonId: season.id, teamId, playerId: p.id, ...entry });
         if (season.isCurrent) await recordJoined(tx, { leagueId: o.league.id, seasonId: season.id, teamId, playerId: p.id, status: entry.status, date, userId: o.viewer.id });
+        if (f.rookie) rookies.set(p.id, true);
         created++;
       } else if (r.kind === 'add' && r.playerId) {
         if (Object.keys(playerSet).length) await tx.update(players).set(playerSet).where(and(eq(players.id, r.playerId), eq(players.leagueId, o.league.id)));
         if (r.rosterId) await tx.update(rosterEntries).set(entry).where(and(eq(rosterEntries.id, r.rosterId), eq(rosterEntries.teamId, teamId)));
         else await tx.insert(rosterEntries).values({ leagueId: o.league.id, seasonId: season.id, teamId, playerId: r.playerId, ...entry });
         if (season.isCurrent) await recordJoined(tx, { leagueId: o.league.id, seasonId: season.id, teamId, playerId: r.playerId, status: entry.status, date, userId: o.viewer.id });
+        if (f.rookie !== undefined) rookies.set(r.playerId, f.rookie);
         added++;
       } else if (r.kind === 'update' && r.playerId && r.rosterId) {
         if (Object.keys(playerSet).length) await tx.update(players).set(playerSet).where(and(eq(players.id, r.playerId), eq(players.leagueId, o.league.id)));
@@ -450,9 +501,11 @@ export async function applyRosterImport(o: Office, season: RosterSeason, teamId:
             await recordStatus(tx, { leagueId: o.league.id, seasonId: season.id, teamId, playerId: r.playerId, status: f.status, date, userId: o.viewer.id }, old.status);
           }
         }
+        if (f.rookie !== undefined) rookies.set(r.playerId, f.rookie);
         updated++;
       }
     }
+    await setRookies(tx, o.league.id, season.id, rookies);
   });
   if (created || added || updated) invalidateLeague(o.league.id);
   return { created, added, updated };

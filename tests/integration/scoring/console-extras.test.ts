@@ -177,4 +177,41 @@ describe.skipIf(!ok)('console reports, officials and AP games', async () => {
     const live = await loadConsoleState(gameId, users.keeper);
     expect('state' in live && live.state.apGames[pid.hap]).toBe(0);
   });
+
+  it('saves the penalties that come with one, linked to it; moves and deletes them with it', async () => {
+    const cls = await db.select().from(S.penaltyClasses).where(eq(S.penaltyClasses.leagueId, leagueId));
+    const [fighting] = await db.select().from(S.penaltyTypes).where(and(eq(S.penaltyTypes.leagueId, leagueId), eq(S.penaltyTypes.name, 'Fighting')));
+    const major = cls.find(c => c.name === 'Major')!;
+    const gm = cls.find(c => c.name === 'Game misconduct')!;
+    await db.insert(S.penaltyLinks).values({ leagueId, typeId: fighting.id, classId: major.id, addClassId: gm.id });
+    const res = await loadConsoleState(gameId, users.keeper);
+    expect('state' in res && res.state.rules.links).toEqual([{ infraction: 'Fighting', classId: major.id, addClassId: gm.id, addInfraction: null }]);
+
+    // the console sends the game misconduct with the major, as the scorekeeper left it ticked
+    const out = await send({
+      type: 'penalty.add', teamId: home, period: 1, elapsed: 400, playerId: pid.h2, infraction: 'Fighting', penaltyClassId: major.id,
+      extras: [{ penaltyClassId: gm.id, infraction: 'Fighting' }],
+    });
+    const mine = async () => (await db.select().from(S.gameEvents).where(and(eq(S.gameEvents.gameId, gameId), eq(S.gameEvents.playerId, pid.h2))))
+      .filter(e => e.type === 'penalty');
+    let rows = await mine();
+    expect(rows).toHaveLength(2);
+    const parent = rows.find(e => e.penaltyClassId === major.id)!;
+    expect(parent).toMatchObject({ id: out.createdId, linkedToId: null, pim: 5 });
+    expect(rows.find(e => e.penaltyClassId === gm.id)).toMatchObject({ linkedToId: parent.id, pim: gm.minutes, infraction: 'Fighting', period: 1, elapsed: 400 });
+    // the sheet the console gets back knows them by their saved ids
+    expect(out.sheet.events.find(e => e.penaltyClassId === gm.id && e.playerId === pid.h2)?.linkedToId).toBe(parent.id);
+
+    // given to another player at another time: it comes along
+    await send({ type: 'event.update', eventId: parent.id, patch: { playerId: pid.h3, elapsed: 455 } });
+    const moved = await db.select().from(S.gameEvents).where(eq(S.gameEvents.linkedToId, parent.id));
+    expect(moved).toHaveLength(1);
+    expect(moved[0]).toMatchObject({ playerId: pid.h3, elapsed: 455, penaltyClassId: gm.id });
+
+    // deleted: it goes too
+    await send({ type: 'event.delete', eventId: parent.id });
+    expect(await db.select().from(S.gameEvents).where(eq(S.gameEvents.linkedToId, parent.id))).toHaveLength(0);
+    rows = await mine();
+    expect(rows).toHaveLength(0);
+  });
 });

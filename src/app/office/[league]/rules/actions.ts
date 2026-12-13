@@ -6,11 +6,11 @@ import { refresh } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { z } from 'zod';
 import { db } from '@/db';
-import { gameEvents, leagues, penaltyClasses, penaltyTypes } from '@/db/schema';
+import { gameEvents, leagues, penaltyClasses, penaltyLinks, penaltyTypes } from '@/db/schema';
 import { invalidateLeague } from '@/lib/cache';
 import { env } from '@/lib/env';
 import { f, parseForm, withFlash, type FormState } from '@/lib/forms';
-import { DEFAULT_CLASSES, DEFAULT_TYPES } from '@/lib/hockey/penalties';
+import { DEFAULT_CLASSES, DEFAULT_TYPES, linkWords } from '@/lib/hockey/penalties';
 import { resolveSettings, type ResolvedSettings } from '@/lib/hockey/settings';
 import { tiebreakerKeys } from '@/lib/hockey/standings';
 import { adminOffice, audited, idOf } from '@/lib/people/context';
@@ -195,6 +195,60 @@ export async function deleteType(slug: string, id: number): Promise<void> {
   await audited(o, 'infractions', tx => tx.delete(penaltyTypes).where(and(eq(penaltyTypes.id, t.id), eq(penaltyTypes.leagueId, leagueId))));
   invalidateLeague(leagueId);
   redirect(withFlash(back, { ok: `Deleted “${t.name}”.` }));
+}
+
+// ---- Penalties that come together ----
+
+const linkSchema = z.object({
+  typeId: f.optInt(1),
+  classId: f.optInt(1),
+  addClassId: f.optInt(1),
+  addTypeId: f.optInt(1),
+});
+
+/** Connect two penalties: when the first is called, the console adds the second (a fighting major's game misconduct). */
+export async function saveLink(slug: string, _prev: FormState, fd: FormData): Promise<FormState> {
+  const o = await adminOffice(slug);
+  const p = parseForm(linkSchema, fd);
+  if (!p.ok) return p.state;
+  const d = p.data;
+  const leagueId = o.league.id;
+  if (!d.addClassId) return refuse(fd, 'Pick the length of the penalty that comes with it.', 'addClassId');
+  if (!d.typeId && !d.classId) return refuse(fd, 'Pick the infraction, the length or both.', 'typeId');
+  const [classes, types, existing] = await Promise.all([
+    db.select().from(penaltyClasses).where(eq(penaltyClasses.leagueId, leagueId)),
+    db.select().from(penaltyTypes).where(eq(penaltyTypes.leagueId, leagueId)),
+    db.select().from(penaltyLinks).where(eq(penaltyLinks.leagueId, leagueId)),
+  ]);
+  const cls = (id: number) => classes.find(c => c.id === id);
+  const typ = (id: number) => types.find(t => t.id === id);
+  if ((d.classId && !cls(d.classId)) || !cls(d.addClassId)) return refuse(fd, 'Pick one of this league’s penalty lengths.', 'addClassId');
+  if ((d.typeId && !typ(d.typeId)) || (d.addTypeId && !typ(d.addTypeId))) return refuse(fd, 'Pick one of this league’s infractions.', 'typeId');
+  if (d.classId === d.addClassId && (!d.addTypeId || d.addTypeId === d.typeId)) {
+    return refuse(fd, 'A penalty can’t come with itself. Pick another length for the one it comes with.', 'addClassId');
+  }
+  const link = { typeId: d.typeId, classId: d.classId, addClassId: d.addClassId, addTypeId: d.addTypeId };
+  if (existing.some(l => l.typeId === link.typeId && l.classId === link.classId && l.addClassId === link.addClassId && l.addTypeId === link.addTypeId)) {
+    return refuse(fd, 'Those penalties are already connected.');
+  }
+  if (existing.length >= 50) return refuse(fd, 'A league connects at most 50 penalties.');
+  await audited(o, 'connected penalties', tx => tx.insert(penaltyLinks).values({ leagueId, ...link }));
+  invalidateLeague(leagueId);
+  refresh();
+  const w = linkWords(link, cls, typ);
+  return { ok: true, message: `Connected: ${w.when} also gives ${w.gives}.` };
+}
+
+export async function deleteLink(slug: string, id: number): Promise<void> {
+  const o = await adminOffice(slug);
+  const back = `${o.base}/rules/penalties#links`;
+  const lid = idOf(id);
+  const gone = lid
+    ? await audited(o, 'connected penalties', tx => tx.delete(penaltyLinks).where(and(eq(penaltyLinks.id, lid), eq(penaltyLinks.leagueId, o.league.id))).returning({ id: penaltyLinks.id }))
+    : [];
+  if (!gone.length) redirect(withFlash(back, { err: 'Those penalties are no longer connected.' }));
+  invalidateLeague(o.league.id);
+  redirect(withFlash(back, { ok: 'The penalties are no longer connected. Penalties already on game sheets stay.' }));
 }
 
 /** Adds the standard lengths and infractions the league doesn't have; changes none it has. */

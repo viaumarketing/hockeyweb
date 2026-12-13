@@ -8,7 +8,8 @@
 | Team websites on their own domains | Yes (a domain can point at one team) |
 | Live scoring from a tablet | Yes; it keeps working on a weak connection |
 | Live updates with no refresh | Yes, across every server instance |
-| Captain, alternate and affiliate badges | Yes |
+| Captain, assistant captain, rookie and affiliate badges | Yes: set on the roster or the player's page, a Rookies filter in the stats and the API |
+| Penalties that come together | Yes: a league connects them (a fighting major brings a game misconduct), and the console adds them |
 | Trades, player lists, waivers | Yes, run from the league office |
 | League rules, playoff format, clinching | Yes |
 | Suspensions, penalty review, incident reports | Yes |

@@ -22,12 +22,15 @@ A platform for hockey leagues: many leagues on one site, live scoring, stats, ga
 
 **For leagues** (the league office)
 - Seasons, divisions, teams, rosters (with spreadsheet import), players, venues, officials and
-  crews.
+  crews. Each player on a roster has a status (active, affiliate (AP), injured, suspended and
+  more), can be the captain or an assistant captain, and can be marked a rookie for the season.
+  The public site shows C, A, R and AP next to their names and has a Rookies filter in the stats.
 - The schedule, with home dates, a generator and CSV import, and the playoffs built from the
   standings.
 - Rules: points, tiebreakers, periods, penalties and the playoff format, and which player stats the
   league keeps: about 40 for skaters and goalies (strength splits, faceoffs, hits, blocked shots,
-  shootouts and more), each turned on or off.
+  shootouts and more), each turned on or off. Penalties can come together: a fighting major can
+  bring a game misconduct, which the scoring console then adds with it.
 - News (drafts and scheduled stories), sponsors, a media library, staff with invitations, and
   branding with custom domains.
 - Discipline: suspensions, a penalty review list and referees' incident reports.

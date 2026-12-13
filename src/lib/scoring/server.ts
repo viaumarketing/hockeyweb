@@ -9,7 +9,7 @@ import { db, type Executor } from '@/db';
 import { type Actor, inTx, withActor } from '@/db/actor';
 import {
   consoleRequests, gameEvents, gameLineups, gameOfficials, gamePlayerStats, games, gameShots, gameSignoffs, goalOnIce,
-  leagues, officials, penaltyClasses, penaltyTypes, players, rosterEntries, rosterMoves, seasons, shootoutAttempts, staff,
+  leagues, officials, penaltyClasses, penaltyLinks, penaltyTypes, players, rosterEntries, rosterMoves, seasons, shootoutAttempts, staff,
   teams, venues,
 } from '@/db/schema';
 import {
@@ -176,6 +176,7 @@ export async function loadSheet(ex: Executor, gameId: number, lock = false): Pro
       infraction: e.infraction,
       pim: e.pim,
       servedById: e.servedById,
+      linkedToId: e.linkedToId,
       note: e.note,
     })),
     onIce: oi,
@@ -197,11 +198,14 @@ export async function loadRules(ex: Executor, row: Pick<GameRow, 'leagueId' | 'g
     const [lg] = await ex.select({ settings: leagues.settings }).from(leagues).where(eq(leagues.id, row.leagueId)).limit(1);
     st = resolveSettings(lg?.settings);
   }
-  const [classes, types] = await gather(ex,
+  const [classes, types, links] = await gather(ex,
     () => ex.select().from(penaltyClasses).where(eq(penaltyClasses.leagueId, row.leagueId)).orderBy(asc(penaltyClasses.minutes), asc(penaltyClasses.id)),
-    () => ex.select({ name: penaltyTypes.name, classId: penaltyTypes.classId, active: penaltyTypes.active })
+    () => ex.select({ id: penaltyTypes.id, name: penaltyTypes.name, classId: penaltyTypes.classId, active: penaltyTypes.active })
       .from(penaltyTypes).where(eq(penaltyTypes.leagueId, row.leagueId)).orderBy(asc(penaltyTypes.name)),
+    () => ex.select().from(penaltyLinks).where(eq(penaltyLinks.leagueId, row.leagueId)).orderBy(asc(penaltyLinks.id)),
   );
+  const typeName = new Map(types.map(t => [t.id, t.name]));
+  const inUse = new Set(classes.filter(c => c.active).map(c => c.id));
   const p = st.periods;
   return {
     settings: st,
@@ -210,8 +214,15 @@ export async function loadRules(ex: Executor, row: Pick<GameRow, 'leagueId' | 'g
       periodLengths: periodLengths(p.count, p.minutes, p.otMinutes, p.playoffOtMinutes, row.gameType),
       shootout: p.shootout && row.gameType !== 'playoff',
       classes: classes.map(c => ({ id: c.id, name: c.name, minutes: c.minutes, powerPlay: c.powerPlay, review: c.review, active: c.active })),
-      types,
+      types: types.map(t => ({ name: t.name, classId: t.classId, active: t.active })),
       stats: { inputs: trackedInputs(st.playerStats.skater), plusMinus: st.playerStats.skater.includes('pm') },
+      // a length no longer in use brings nothing with it
+      links: links.filter(l => inUse.has(l.addClassId)).map(l => ({
+        infraction: l.typeId ? typeName.get(l.typeId) ?? null : null,
+        classId: l.classId,
+        addClassId: l.addClassId,
+        addInfraction: l.addTypeId ? typeName.get(l.addTypeId) ?? null : null,
+      })),
     },
   };
 }
@@ -307,11 +318,11 @@ const EVENT_FIELDS = [
   'servedById', 'note',
 ] as const;
 
-function eventValues(e: SheetEvent) {
+function eventValues(e: SheetEvent, real: (id: number) => number | null) {
   return {
     type: e.type, teamId: e.teamId, period: e.period, elapsed: e.elapsed, playerId: e.playerId, assist1Id: e.assist1Id,
     assist2Id: e.assist2Id, strength: e.strength, penaltyClassId: e.penaltyClassId, infraction: e.infraction, pim: e.pim,
-    servedById: e.servedById, note: e.note,
+    servedById: e.servedById, linkedToId: e.linkedToId == null ? null : real(e.linkedToId), note: e.note,
   };
 }
 
@@ -351,15 +362,18 @@ async function persistDiff(tx: Executor, row: GameRow, b: Sheet, a: Sheet, userI
   const evAfter = new Set(a.events.map(e => e.id));
   const evGone = b.events.filter(e => !evAfter.has(e.id)).map(e => e.id);
   if (evGone.length) await tx.delete(gameEvents).where(and(eq(gameEvents.gameId, gameId), inArray(gameEvents.id, evGone)));
+  // new rows: a penalty that came with another goes in after it, so the other's id is known
+  const fresh = a.events.filter(e => e.id < 0);
+  const later = (e: SheetEvent) => e.linkedToId != null && e.linkedToId < 0;
+  for (const e of [...fresh.filter(x => !later(x)), ...fresh.filter(later)]) {
+    const [r] = await tx.insert(gameEvents).values({ ...eventValues(e, real), leagueId: row.leagueId, gameId, createdBy: userId }).returning({ id: gameEvents.id });
+    ids.set(e.id, r.id);
+  }
   for (const e of a.events) {
-    if (e.id < 0) {
-      const [r] = await tx.insert(gameEvents).values({ ...eventValues(e), leagueId: row.leagueId, gameId, createdBy: userId }).returning({ id: gameEvents.id });
-      ids.set(e.id, r.id);
-      continue;
-    }
+    if (e.id < 0) continue;
     const was = evBefore.get(e.id);
     if (was && EVENT_FIELDS.some(k => was[k] !== e[k])) {
-      await tx.update(gameEvents).set(eventValues(e)).where(and(eq(gameEvents.id, e.id), eq(gameEvents.gameId, gameId)));
+      await tx.update(gameEvents).set(eventValues(e, real)).where(and(eq(gameEvents.id, e.id), eq(gameEvents.gameId, gameId)));
     }
   }
 
@@ -473,7 +487,7 @@ async function persistDiff(tx: Executor, row: GameRow, b: Sheet, a: Sheet, userI
 function withSavedIds(s: Sheet, real: (id: number) => number | null): Sheet {
   return {
     ...s,
-    events: s.events.map(e => ({ ...e, id: real(e.id) ?? e.id })),
+    events: s.events.map(e => ({ ...e, id: real(e.id) ?? e.id, linkedToId: e.linkedToId == null ? null : real(e.linkedToId) ?? e.linkedToId })),
     onIce: s.onIce.map(o => ({ ...o, eventId: real(o.eventId) ?? o.eventId })),
     shootout: s.shootout.map(x => ({ ...x, id: real(x.id) ?? x.id })),
   };

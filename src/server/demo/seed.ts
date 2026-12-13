@@ -9,8 +9,8 @@ import { and, eq, inArray, sql } from 'drizzle-orm';
 import { db, type Tx } from '@/db';
 import {
   cameras, divisions, gameEvents, gameLineups, gamePlayerStats, games, gameShots, goalOnIce, leagueBilling, leagueMembers, leagues, news, packageLeagues, packagePrices,
-  packages, payments, players, promoCodes, purchases, rosterEntries, seasons, seasonTeams, sponsors, teamFollows, teams, users,
-  venues, videos,
+  packages, payments, penaltyClasses, penaltyLinks, penaltyTypes, players, promoCodes, purchases, rookieSeasons, rosterEntries, seasons, seasonTeams, sponsors,
+  teamFollows, teams, users, venues, videos,
 } from '@/db/schema';
 import type { LeagueSettings } from '@/db/schema/types';
 import { hashPassword } from '@/lib/auth/password';
@@ -328,6 +328,10 @@ export async function seedShowcase(slug: string): Promise<{ loaded: boolean; lea
     // loaded by an earlier version: its finished games get the player stats added since
     const n = await upgradeShowcase(built.leagueId, def);
     if (n) console.log(`[demo-league] ${def.name}: player stats filled in for ${n} games in ${Date.now() - t0} ms`);
+    // and its rosters and penalties what came after them
+    const t1 = Date.now();
+    const roles = await upgradeShowcaseRoles(built.leagueId);
+    if (roles) console.log(`[demo-league] ${def.name}: ${roles.rookies} rookies, ${roles.assistants} assistant captains and ${roles.fights} fight misconducts added in ${Date.now() - t1} ms`);
     return { loaded: false, leagueId: built.leagueId };
   }
   if (built.lastFinal) {
@@ -426,6 +430,118 @@ async function upgradeShowcase(leagueId: number, def: LeagueDef): Promise<number
   });
 }
 
+/**
+ * A showcase league loaded before rookies and connected penalties gets them, once: its fighting
+ * majors come with a game misconduct (10 minutes) as most leagues keep them, the fights already played
+ * get theirs, and each team gets two assistant captains and its rookies. Only ever a demo league, and
+ * only one that has none of these yet (so nothing the league changed since comes back). Returns what
+ * it added, or null.
+ */
+async function upgradeShowcaseRoles(leagueId: number): Promise<{ rookies: number; assistants: number; fights: number } | null> {
+  return db.transaction(async tx => {
+    await tx.execute(sql`select pg_advisory_xact_lock(${SHOWCASE_LOCK})`);
+    const [lg] = await tx.select({ demo: sql<boolean>`coalesce((${leagues.settings} ->> 'demo') = 'true', false)` })
+      .from(leagues).where(eq(leagues.id, leagueId)).limit(1);
+    if (!lg?.demo) return null;
+    const [used] = await tx.select({
+      rookies: sql<boolean>`exists (select 1 from ${rookieSeasons} where ${rookieSeasons.leagueId} = ${leagueId})`,
+      links: sql<boolean>`exists (select 1 from ${penaltyLinks} where ${penaltyLinks.leagueId} = ${leagueId})`,
+      linked: sql<boolean>`exists (select 1 from ${gameEvents} where ${gameEvents.leagueId} = ${leagueId} and ${gameEvents.linkedToId} is not null)`,
+    }).from(leagues).where(eq(leagues.id, leagueId));
+    if (used.rookies || used.links || used.linked) return null;
+    const [season] = await tx.select({ id: seasons.id }).from(seasons).where(and(eq(seasons.leagueId, leagueId), eq(seasons.isCurrent, true))).limit(1);
+    if (!season) return null;
+
+    // fights: the link, then a game misconduct for each fighting major of a finished game
+    let fights = 0;
+    const link = await connectFights(tx, leagueId);
+    if (link) {
+      const majors = await tx.select({
+        id: gameEvents.id, gameId: gameEvents.gameId, teamId: gameEvents.teamId, period: gameEvents.period, elapsed: gameEvents.elapsed,
+        playerId: gameEvents.playerId, infraction: gameEvents.infraction,
+      }).from(gameEvents).innerJoin(games, eq(games.id, gameEvents.gameId))
+        .where(and(
+          eq(games.leagueId, leagueId), eq(games.status, 'final'), eq(gameEvents.type, 'penalty'), eq(gameEvents.penaltyClassId, link.majorId),
+          sql`lower(${gameEvents.infraction}) = 'fighting'`,
+        ));
+      const rows = majors.map(m => ({
+        leagueId, gameId: m.gameId, type: 'penalty', teamId: m.teamId, period: m.period, elapsed: m.elapsed, playerId: m.playerId,
+        infraction: m.infraction, penaltyClassId: link.gm.id, pim: link.gm.minutes, linkedToId: m.id,
+      }));
+      for (let i = 0; i < rows.length; i += 1000) await tx.insert(gameEvents).values(rows.slice(i, i + 1000));
+      fights = rows.length;
+    }
+
+    // captains and rookies
+    const roster = await tx.select({
+      id: rosterEntries.id, playerId: rosterEntries.playerId, teamId: rosterEntries.teamId, position: players.position,
+      birthdate: players.birthdate, letter: rosterEntries.letter,
+    }).from(rosterEntries).innerJoin(players, eq(players.id, rosterEntries.playerId))
+      .where(and(eq(rosterEntries.leagueId, leagueId), eq(rosterEntries.seasonId, season.id), eq(rosterEntries.status, 'active')))
+      .orderBy(rosterEntries.id);
+    const roles = demoRoles(roster);
+    let assistants = 0;
+    for (const r of roster) {
+      if (roles.letters.get(r.playerId) === 'A' && !r.letter) {
+        await tx.update(rosterEntries).set({ letter: 'A' }).where(eq(rosterEntries.id, r.id));
+        assistants++;
+      }
+    }
+    if (roles.rookies.length) await tx.insert(rookieSeasons).values(roles.rookies.map(playerId => ({ leagueId, seasonId: season.id, playerId }))).onConflictDoNothing();
+    return { rookies: roles.rookies.length, assistants, fights };
+  });
+}
+
+/**
+ * A demo league's fights: a fighting major comes with a game misconduct, counted as 10 minutes as
+ * most leagues keep it. Returns the two lengths, or null when the league lacks them.
+ */
+async function connectFights(tx: Tx, leagueId: number): Promise<{ majorId: number; gm: { id: number; minutes: number } } | null> {
+  const classes = await tx.select({ id: penaltyClasses.id, name: penaltyClasses.name, minutes: penaltyClasses.minutes })
+    .from(penaltyClasses).where(eq(penaltyClasses.leagueId, leagueId));
+  const [fighting] = await tx.select({ id: penaltyTypes.id }).from(penaltyTypes)
+    .where(and(eq(penaltyTypes.leagueId, leagueId), sql`lower(${penaltyTypes.name}) = 'fighting'`)).limit(1);
+  const major = classes.find(c => c.name === 'Major');
+  const gm = classes.find(c => c.name === 'Game misconduct');
+  if (!major || !gm || !fighting) return null;
+  if (gm.minutes !== 10) {
+    await tx.update(penaltyClasses).set({ minutes: 10 }).where(eq(penaltyClasses.id, gm.id));
+    gm.minutes = 10;
+  }
+  await tx.insert(penaltyLinks).values({ leagueId, typeId: fighting.id, classId: major.id, addClassId: gm.id, addTypeId: null });
+  return { majorId: major.id, gm };
+}
+
+/**
+ * Who wears a letter and who is a rookie on demo rosters (in roster order): a team's first skater is
+ * its captain (unless it has one), its first defenceman and next forward its assistants (unless it has
+ * some), and its four to six youngest players without a letter are rookies.
+ */
+export function demoRoles(roster: { playerId: number; teamId: number; position: string; birthdate: string | null; letter?: string | null }[]): { letters: Map<number, string>; rookies: number[] } {
+  const letters = new Map<number, string>();
+  const rookies: number[] = [];
+  const byTeam = new Map<number, typeof roster>();
+  for (const r of roster) byTeam.set(r.teamId, [...(byTeam.get(r.teamId) || []), r]);
+  for (const [teamId, rs] of byTeam) {
+    for (const r of rs) if (r.letter) letters.set(r.playerId, r.letter);
+    const free = (r: (typeof rs)[number]) => r.position !== 'G' && !letters.has(r.playerId);
+    if (!rs.some(r => r.letter === 'C')) {
+      const c = rs.find(free);
+      if (c) letters.set(c.playerId, 'C');
+    }
+    if (!rs.some(r => r.letter === 'A')) {
+      const d = rs.find(r => free(r) && r.position === 'D');
+      if (d) letters.set(d.playerId, 'A');
+      const f = rs.find(r => free(r) && r.position !== 'D');
+      if (f) letters.set(f.playerId, 'A');
+    }
+    const young = rs.filter(r => !letters.has(r.playerId) && r.birthdate)
+      .sort((x, y) => y.birthdate!.localeCompare(x.birthdate!) || x.playerId - y.playerId);
+    rookies.push(...young.slice(0, 4 + (teamId % 3)).map(r => r.playerId));
+  }
+  return { letters, rookies };
+}
+
 /** Puck drop of the live game in a demo loaded now: about fifty minutes ago, when that is today and after 11:00. */
 export function liveStart(tz: string, now = Date.now()): string | null {
   const then = localParts(now - 50 * 60_000, tz);
@@ -464,6 +580,7 @@ async function buildLeague(tx: Tx, def: LeagueDef, o: BuildOptions): Promise<{ l
     settings: o.freeVideo ? { ...def.settings, video: { access: 'free' } } : def.settings, sortOrder: o.sortOrder,
   }).returning();
   await createDefaultPenalties(tx, league.id);
+  const fights = await connectFights(tx, league.id);
 
   // season: started so that a game day falls on today
   const daysBack = Math.floor(86 / def.spacing) * def.spacing;
@@ -492,6 +609,7 @@ async function buildLeague(tx: Tx, def: LeagueDef, o: BuildOptions): Promise<{ l
 
   // players and rosters: 13 forwards, 7 defence, 2 goalies a team
   const roster: PlayerRow[] = [];
+  const born = new Map<number, string>();
   const firsts = def.women ? WOMEN : MEN;
   for (const team of teamRows) {
     const used = new Set<number>();
@@ -510,24 +628,23 @@ async function buildLeague(tx: Tx, def: LeagueDef, o: BuildOptions): Promise<{ l
       const first = pick(firsts);
       const last = pick(LAST);
       const birthYear = def.level.startsWith('U15') ? 2011 + int(0, 1) : def.level.startsWith('Junior') ? 2005 + int(0, 3) : 1990 + int(0, 14);
+      const birthdate = `${birthYear}-${String(int(1, 12)).padStart(2, '0')}-${String(int(1, 28)).padStart(2, '0')}`;
       const [p] = await tx.insert(players).values({
         leagueId: league.id, firstName: first, lastName: last, searchName: playerSearchName(first, last), position,
-        shoots: position === 'G' ? null : pick(['L', 'R', 'L']), birthdate: `${birthYear}-${String(int(1, 12)).padStart(2, '0')}-${String(int(1, 28)).padStart(2, '0')}`,
+        shoots: position === 'G' ? null : pick(['L', 'R', 'L']), birthdate,
         hometown: `${pick(TOWNS)}, ${pick(['ON', 'MB', 'BC', 'AB', 'SK', 'QC'])}`, height: `${int(5, 6)}'${int(0, 11)}"`, weight: int(def.women ? 135 : 160, def.women ? 175 : 210),
       }).returning({ id: players.id });
       const number = num(lo, hi);
       roster.push({ id: p.id, teamId: team.id, position, number, first, last });
+      born.set(p.id, birthdate);
     }
   }
-  const captains = new Map<number, number>();
-  await tx.insert(rosterEntries).values(roster.map(r => {
-    let letter: string | null = null;
-    if (r.position !== 'G' && !captains.has(r.teamId)) {
-      letter = 'C';
-      captains.set(r.teamId, r.id);
-    }
-    return { leagueId: league.id, seasonId: season.id, teamId: r.teamId, playerId: r.id, number: r.number, status: 'active', letter };
-  }));
+  // a captain and two assistants a team, and its youngest players are rookies
+  const roles = demoRoles(roster.map(r => ({ playerId: r.id, teamId: r.teamId, position: r.position, birthdate: born.get(r.id) ?? null })));
+  await tx.insert(rosterEntries).values(roster.map(r => ({
+    leagueId: league.id, seasonId: season.id, teamId: r.teamId, playerId: r.id, number: r.number, status: 'active', letter: roles.letters.get(r.id) ?? null,
+  })));
+  if (roles.rookies.length) await tx.insert(rookieSeasons).values(roles.rookies.map(playerId => ({ leagueId: league.id, seasonId: season.id, playerId })));
   const byTeam = new Map<number, PlayerRow[]>();
   for (const r of roster) byTeam.set(r.teamId, [...(byTeam.get(r.teamId) || []), r]);
 
@@ -563,7 +680,7 @@ async function buildLeague(tx: Tx, def: LeagueDef, o: BuildOptions): Promise<{ l
         startsAt: zonedToUtc(date, time, def.timezone), homeTeamId: h, awayTeamId: a, venueId: homeTeam.homeVenueId, status,
       }).returning();
       if (status === 'scheduled') continue;
-      await simulateGame(tx, g, byTeam, plen, classByName, status === 'live');
+      await simulateGame(tx, g, byTeam, plen, classByName, status === 'live', fights?.gm ?? null);
       if (status === 'final') recentFinals.push(g.id);
     }
   }
@@ -610,6 +727,7 @@ async function simulateGame(
   plen: number,
   classByName: Map<string, { id: number; minutes: number }>,
   live: boolean,
+  fightGm: { id: number; minutes: number } | null,
 ) {
   const H = g.homeTeamId;
   const A = g.awayTeamId;
@@ -683,6 +801,12 @@ async function simulateGame(
     }
   }
   const saved = await tx.insert(gameEvents).values(events).returning({ id: gameEvents.id });
+  // each fighting major's game misconduct, connected to it as the scoring console keeps them
+  const misconducts = fightGm ? events.flatMap((e, i) => (e.type === 'penalty' && e.infraction === 'Fighting' && e.penaltyClassId === major.id ? [{
+    leagueId: g.leagueId, gameId: g.id, type: 'penalty', teamId: e.teamId, period: e.period, elapsed: e.elapsed, playerId: e.playerId,
+    infraction: e.infraction, penaltyClassId: fightGm.id, pim: fightGm.minutes, linkedToId: saved[i].id,
+  }] : [])) : [];
+  if (misconducts.length) await tx.insert(gameEvents).values(misconducts);
 
   // who was on the ice for each goal (plus/minus): the players in on it, then two defencemen and forwards
   const crand = rng(g.id * 7919 + 13);

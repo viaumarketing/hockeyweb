@@ -1,16 +1,30 @@
-// Small pieces for people and teams in tables and lists: a player with photo and link, a team with
-// its logo and link, a roster status badge.
+// Small pieces for people and teams in tables and lists: a player with photo and link (with the C
+// or A they wear and a rookie mark), a team with its logo and link, a roster status badge.
 import Link from 'next/link';
 import { TeamLogo, type LogoTeam } from '@/components/hockey/TeamLogo';
 import { Avatar } from '@/components/ui/Avatar';
 import { Badge } from '@/components/ui/Badge';
 import { cx } from '@/lib/cx';
-import { ROSTER_STATUS_LABEL } from '@/lib/hockey/format';
+import { LETTER_LABEL, ROSTER_STATUS_LABEL } from '@/lib/hockey/format';
 
-export function PlayerCell({ player, href, letter, sub, photo = true, className }: {
+/** The C or A a player wears. */
+export function LetterMark({ letter, className }: { letter: string | null | undefined; className?: string }) {
+  if (!letter) return null;
+  return <abbr title={LETTER_LABEL[letter] ?? letter} className={cx('ml-1 text-xs font-bold text-accent no-underline', className)}>{letter}</abbr>;
+}
+
+/** R: a rookie this season. */
+export function RookieMark({ className }: { className?: string }) {
+  return (
+    <abbr title="Rookie" className={cx('ml-1.5 inline-block rounded bg-slate-100 px-1 align-[1px] text-[0.625rem] font-bold leading-4 text-slate-600 no-underline ring-1 ring-inset ring-slate-200', className)}>R</abbr>
+  );
+}
+
+export function PlayerCell({ player, href, letter, rookie, sub, photo = true, className }: {
   player: { firstName: string; lastName: string; photoKey?: string | null };
   href: string;
   letter?: string | null;
+  rookie?: boolean;
   /** a second line, or a note after the name (team, position) */
   sub?: React.ReactNode;
   photo?: boolean;
@@ -22,7 +36,8 @@ export function PlayerCell({ player, href, letter, sub, photo = true, className 
       {photo && <Avatar name={name} photoKey={player.photoKey} size={28} />}
       <span className="min-w-0">
         <Link href={href} className="font-medium text-slate-900 hover:text-brand hover:underline">{name}</Link>
-        {letter && <span className="ml-1 text-xs font-bold text-accent" title={letter === 'C' ? 'Captain' : 'Alternate captain'}>{letter}</span>}
+        <LetterMark letter={letter} />
+        {rookie && <RookieMark />}
         {sub && <span className="block text-xs text-slate-500">{sub}</span>}
       </span>
     </span>

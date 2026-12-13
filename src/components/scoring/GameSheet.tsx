@@ -8,7 +8,7 @@ import type { ReactNode } from 'react';
 import { TeamLogo } from '@/components/hockey/TeamLogo';
 import { cx } from '@/lib/cx';
 import { formatDay, formatStamp, formatTime } from '@/lib/dates';
-import { pct, plusMinus } from '@/lib/hockey/format';
+import { LETTER_LABEL, pct, plusMinus } from '@/lib/hockey/format';
 import type { GameDetail } from '@/lib/hockey/queries';
 import { namesFor } from '@/lib/scoring/format';
 import { shootoutTally } from '@/lib/scoring/reducer';
@@ -304,7 +304,7 @@ export function GameSheet({ state, detail, scorer }: { state: ConsoleState; deta
                           <td className={cx(tdn, 'font-semibold')}>{r.number ?? ''}</td>
                           <td className={td}>
                             {r.name}
-                            {r.letter ? <span className="ml-1 text-[11px] font-bold text-slate-500" title={r.letter === 'C' ? 'Captain' : 'Alternate captain'}>({r.letter})</span> : null}
+                            {r.letter ? <span className="ml-1 text-[11px] font-bold text-slate-500" title={LETTER_LABEL[r.letter] ?? r.letter}>({r.letter})</span> : null}
                             {r.position === 'G' && r.starter ? <span className="ml-1 rounded bg-slate-100 px-1 text-[10px] font-bold uppercase text-slate-600" title="Starting goalie">Start</span> : null}
                           </td>
                           <td className={cx(td, 'text-slate-500')}>{r.position}</td>

@@ -7,7 +7,7 @@ import { players, rosterEntries, teams } from '@/db/schema';
 import { TeamLogo } from '@/components/hockey/TeamLogo';
 import { ActionForm } from '@/components/office/ActionForm';
 import { CsvFileInput, SearchAsYouType, SeasonSelect, UnsavedGuard } from '@/components/office/client';
-import { ConfirmWarnings, SelectField, TextAreaField, TextField } from '@/components/office/fields';
+import { CheckField, ConfirmWarnings, SelectField, TextAreaField, TextField } from '@/components/office/fields';
 import { RosterImportPreview } from '@/components/office/ImportPreview';
 import { Avatar } from '@/components/ui/Avatar';
 import { Badge } from '@/components/ui/Badge';
@@ -134,11 +134,14 @@ export default async function RosterPage({ params, searchParams }: PageProps<'/o
           })()}
         </td>
         <td>
-          <Select name={`letter_${r.rosterId}`} defaultValue={r.letter ?? ''} aria-label="Letter" className="h-9 !w-20" disabled={!!locked}>
+          <Select name={`letter_${r.rosterId}`} defaultValue={r.letter ?? ''} aria-label={`${p.firstName} ${p.lastName}: captain or assistant captain`} className="h-9 w-auto min-w-40" disabled={!!locked}>
             <option value="">–</option>
-            <option value="C">C</option>
-            <option value="A">A</option>
+            <option value="C">C · Captain</option>
+            <option value="A">A · Assistant</option>
           </Select>
+        </td>
+        <td className="text-center">
+          <input type="checkbox" name={`rookie_${r.rosterId}`} defaultChecked={r.rookie} aria-label={`${p.firstName} ${p.lastName} is a rookie this season`} className="size-4 accent-[var(--brand)]" disabled={!!locked} />
         </td>
         {o.isAdmin && (
           <td>
@@ -168,7 +171,7 @@ export default async function RosterPage({ params, searchParams }: PageProps<'/o
         )}
 
         <Card>
-          <CardHeader title={`${on.length} player${on.length === 1 ? '' : 's'}`} subtitle="Change numbers, statuses and letters, then save once. Tick a box to remove a player entered by mistake; set Released when a player leaves." />
+          <CardHeader title={`${on.length} player${on.length === 1 ? '' : 's'}`} subtitle="Change numbers, statuses, captains and rookies, then save once. Set Affiliate (AP) for a player called up from another team. Tick Remove for a player entered by mistake; set Released when a player leaves." />
           {on.length ? (
             <form action={saveRosterTable.bind(null, slug, team.id, season.id)}>
               <UnsavedGuard />
@@ -176,7 +179,7 @@ export default async function RosterPage({ params, searchParams }: PageProps<'/o
                 <table className="data-table">
                   <thead>
                     <tr>
-                      <th>#</th><th>Player</th><th>Status</th><th>Letter</th>
+                      <th>#</th><th>Player</th><th>Status</th><th>C / A</th><th className="text-center">Rookie</th>
                       {o.isAdmin && <th>Move</th>}
                       <th className="text-center">Remove</th>
                     </tr>
@@ -186,7 +189,7 @@ export default async function RosterPage({ params, searchParams }: PageProps<'/o
                     if (!list.length) return null;
                     return (
                       <tbody key={g.key}>
-                        <tr><td colSpan={o.isAdmin ? 6 : 5} className="!bg-slate-50 !py-1.5 text-xs font-semibold uppercase tracking-wider text-slate-500">{g.label} · {list.length}</td></tr>
+                        <tr><td colSpan={o.isAdmin ? 7 : 6} className="!bg-slate-50 !py-1.5 text-xs font-semibold uppercase tracking-wider text-slate-500">{g.label} · {list.length}</td></tr>
                         {list.map(row)}
                       </tbody>
                     );
@@ -247,6 +250,9 @@ export default async function RosterPage({ params, searchParams }: PageProps<'/o
                               <option value="injured">Injured</option>
                               <option value="inactive">Inactive</option>
                             </Select>
+                            <label className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600">
+                              <input type="checkbox" name="rookie" className="size-4 accent-[var(--brand)]" /> Rookie
+                            </label>
                             <SubmitButton size="sm">Add</SubmitButton>
                           </form>
                         </li>
@@ -273,8 +279,8 @@ export default async function RosterPage({ params, searchParams }: PageProps<'/o
                       <option value="">–</option><option value="L">Left</option><option value="R">Right</option>
                     </SelectField>
                     <TextField name="number" label="Number" inputMode="numeric" maxLength={2} />
-                    <SelectField name="letter" label="Letter" defaultValue="">
-                      <option value="">–</option><option value="C">C</option><option value="A">A</option>
+                    <SelectField name="letter" label="C / A" defaultValue="">
+                      <option value="">–</option><option value="C">C · Captain</option><option value="A">A · Assistant</option>
                     </SelectField>
                   </div>
                   <div className="grid gap-4 sm:grid-cols-3 lg:grid-cols-2 2xl:grid-cols-3">
@@ -284,6 +290,7 @@ export default async function RosterPage({ params, searchParams }: PageProps<'/o
                       {ROSTER_STATUSES.filter(s => s !== 'traded' && s !== 'released').map(s => <option key={s} value={s}>{ROSTER_STATUS_LABEL[s]}</option>)}
                     </SelectField>
                   </div>
+                  <CheckField name="rookie" label="Rookie this season" hint="Shown next to their name, and in the Rookies filter of the stats." />
                   <ConfirmWarnings label="This is a different person: add them" />
                   <SubmitButton icon={<UserPlus className="size-4" />} pendingText="Adding…">Add to the roster</SubmitButton>
                 </ActionForm>
@@ -311,7 +318,7 @@ export default async function RosterPage({ params, searchParams }: PageProps<'/o
                     <CsvFileInput target="csv" />
                     <div className="rounded-xl bg-slate-50 p-3 text-xs text-slate-600">
                       <p className="font-semibold text-slate-700">Columns it reads</p>
-                      <p className="mt-1">#, First name, Last name (or Name), Position, Shoots, Birthdate, Hometown, Height, Weight, Status, Letter. Other columns are ignored. Players already in the league are matched by name (and birth date).</p>
+                      <p className="mt-1">#, First name, Last name (or Name), Position, Shoots, Birthdate, Hometown, Height, Weight, Status, Letter (C or A), Rookie (yes or no). Other columns are ignored. Players already in the league are matched by name (and birth date).</p>
                     </div>
                   </div>
                 </div>

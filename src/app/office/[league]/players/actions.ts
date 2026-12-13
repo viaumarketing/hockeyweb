@@ -1,17 +1,21 @@
 'use server';
-// Players: their details and photo. League admins edit every player; team managers edit the
-// players on their current rosters.
+// Players: their details and photo, and their place on their teams this season (number, status,
+// captaincy, rookie). League admins edit every player; team managers edit the players on their
+// current rosters.
 import { and, eq } from 'drizzle-orm';
 import { forbidden, redirect } from 'next/navigation';
 import { z } from 'zod';
 import { db } from '@/db';
 import { withActor } from '@/db/actor';
-import { players, rosterMoves, teams } from '@/db/schema';
+import { players, rosterEntries, rosterMoves, teams } from '@/db/schema';
 import { invalidateLeague } from '@/lib/cache';
 import { f, parseForm, withFlash, type FormState } from '@/lib/forms';
+import { ROSTER_STATUSES } from '@/lib/hockey/format';
 import { actorFor, office, officeAdmin, toId } from '@/lib/office/context';
 import { failed } from '@/lib/office/form';
-import { addExisting, leagueSeason, playerHasGames, playerOnTeams, sameNamePlayers } from '@/lib/office/rosters';
+import {
+  addExisting, leagueSeason, playerHasGames, playerOnTeams, rosterLocked, type RosterRowInput, sameNamePlayers, saveRoster,
+} from '@/lib/office/rosters';
 import { saveImage, UploadError } from '@/lib/storage';
 import { playerSearchName } from '@/lib/text';
 
@@ -99,6 +103,39 @@ export async function updatePlayer(slug: string, playerId: number, _prev: FormSt
   });
   invalidateLeague(o.league.id);
   redirect(withFlash(`${o.base}/players/${p.id}`, { ok: 'Player saved.' }));
+}
+
+const rosterNumber = z.string().trim().regex(/^(\d{1,2})?$/).optional().transform(v => v || null);
+const rosterStatus = z.enum(ROSTER_STATUSES);
+const rosterLetter = z.enum(['', 'C', 'A']).optional().transform(v => v || null);
+
+/**
+ * A player's place on their teams in a season: number, status (affiliate player included), captain
+ * or assistant captain, and whether they are a rookie. Team managers: their teams, the current season.
+ */
+export async function savePlayerSeason(slug: string, playerId: number, seasonId: number, _prev: FormState, fd: FormData): Promise<FormState> {
+  const o = await office(slug);
+  const season = await leagueSeason(o.league.id, seasonId);
+  if (!season) return failed(fd, 'That season is gone. Reload the page.');
+  const locked = rosterLocked(o, season);
+  if (locked) return failed(fd, locked);
+  const entries = await db.select().from(rosterEntries)
+    .where(and(eq(rosterEntries.leagueId, o.league.id), eq(rosterEntries.seasonId, season.id), eq(rosterEntries.playerId, playerId)));
+  const mine = entries.filter(e => o.isAdmin || o.teamIds.includes(e.teamId));
+  if (!mine.length) return failed(fd, entries.length ? 'Only the league office changes this player’s place on other teams.' : 'This player isn’t on a roster this season.');
+  const rookie = fd.get('rookie') === 'on';
+  const byTeam = new Map<number, RosterRowInput[]>();
+  for (const e of mine) {
+    const n = rosterNumber.safeParse(fd.get(`number_${e.id}`) ?? '');
+    if (!n.success) return failed(fd, 'A number is from 0 to 99.', { [`number_${e.id}`]: 'A number from 0 to 99' });
+    const st = rosterStatus.safeParse(fd.get(`status_${e.id}`) || e.status);
+    const le = rosterLetter.safeParse(fd.get(`letter_${e.id}`) ?? '');
+    if (!st.success || !le.success) return failed(fd, 'Pick the status and the captaincy from the lists.');
+    byTeam.set(e.teamId, [...(byTeam.get(e.teamId) ?? []), { rosterId: e.id, number: n.data, status: st.data, letter: le.data, remove: false, rookie }]);
+  }
+  let changed = 0;
+  for (const [teamId, rows] of byTeam) changed += (await saveRoster(o, season, teamId, rows)).changed;
+  redirect(withFlash(`${o.base}/players/${playerId}`, { ok: changed ? 'Saved.' : 'Nothing to change.' }));
 }
 
 export async function deletePlayer(slug: string, playerId: number): Promise<void> {

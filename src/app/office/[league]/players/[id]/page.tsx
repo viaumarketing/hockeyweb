@@ -1,10 +1,12 @@
 import Link from 'next/link';
 import { forbidden, notFound } from 'next/navigation';
 import { and, desc, eq } from 'drizzle-orm';
-import { ExternalLink, Trash2, X } from 'lucide-react';
+import { ExternalLink, Save, Trash2, X } from 'lucide-react';
 import { db } from '@/db';
 import { players, rosterMoves } from '@/db/schema';
 import { TeamLogo } from '@/components/hockey/TeamLogo';
+import { ActionForm } from '@/components/office/ActionForm';
+import { CheckField, SelectField, TextField } from '@/components/office/fields';
 import { PlayerForm } from '@/components/office/PlayerForm';
 import { HistoryList } from '@/components/people/HistoryList';
 import { Avatar } from '@/components/ui/Avatar';
@@ -13,12 +15,12 @@ import { Card, CardBody, CardHeader } from '@/components/ui/Card';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { SubmitButton } from '@/components/ui/SubmitButton';
 import { formatDay } from '@/lib/dates';
-import { ROSTER_STATUS_LABEL } from '@/lib/hockey/format';
+import { LETTER_LABEL, ROSTER_STATUSES, ROSTER_STATUS_LABEL } from '@/lib/hockey/format';
 import { leagueTeams, playerSeasons } from '@/lib/hockey/queries';
 import { office, toId } from '@/lib/office/context';
 import { playerHasGames, playerOnTeams } from '@/lib/office/rosters';
 import { historyPage, NO_FILTER } from '@/lib/people/history';
-import { deletePlayer, removeRosterMove, updatePlayer } from '../actions';
+import { deletePlayer, removeRosterMove, savePlayerSeason, updatePlayer } from '../actions';
 
 export const metadata = { title: 'Player' };
 
@@ -39,6 +41,8 @@ export default async function PlayerPage({ params }: PageProps<'/office/[league]
     o.isAdmin ? playerHasGames(p.id) : Promise.resolve(true),
     o.isAdmin ? historyPage(o.league, { ...NO_FILTER, player: p.id }, { limit: 6 }) : null,
   ]);
+  // this season's teams (a traded player has the old one too, marked Traded)
+  const now = history.filter(h => h.isCurrent);
 
   return (
     <>
@@ -53,6 +57,38 @@ export default async function PlayerPage({ params }: PageProps<'/office/[league]
           <CardBody><PlayerForm action={updatePlayer.bind(null, slug, p.id)} player={p} submitLabel="Save player" /></CardBody>
         </Card>
         <div className="space-y-6">
+          {now.length > 0 && (
+            <Card>
+              <CardHeader title={now[0].seasonName} subtitle="Status, captaincy and rookie" />
+              <CardBody>
+                <ActionForm action={savePlayerSeason.bind(null, slug, p.id, now[0].seasonId)}>
+                  {now.map(h => {
+                    const t = tm.get(h.teamId);
+                    return (
+                      <fieldset key={h.rosterId} className="space-y-3" disabled={!o.isAdmin && !o.teamIds.includes(h.teamId)}>
+                        <legend className="mb-3 flex items-center gap-2 text-sm font-semibold text-slate-900">
+                          {t && <TeamLogo team={t} size={20} />}{t ? `${t.city} ${t.name}` : 'Team'}
+                        </legend>
+                        <div className="grid grid-cols-[4.5rem_minmax(0,1fr)] gap-3">
+                          <TextField name={`number_${h.rosterId}`} label="Number" defaultValue={h.number ?? ''} inputMode="numeric" maxLength={2} />
+                          <SelectField name={`status_${h.rosterId}`} label="Status" defaultValue={h.status}>
+                            {ROSTER_STATUSES.filter(s => s !== 'traded' || h.status === 'traded').map(s => <option key={s} value={s}>{ROSTER_STATUS_LABEL[s]}</option>)}
+                          </SelectField>
+                        </div>
+                        <SelectField name={`letter_${h.rosterId}`} label="Captaincy" defaultValue={h.letter ?? ''}>
+                          <option value="">None</option>
+                          <option value="C">{LETTER_LABEL.C} (C)</option>
+                          <option value="A">{LETTER_LABEL.A} (A)</option>
+                        </SelectField>
+                      </fieldset>
+                    );
+                  })}
+                  <CheckField name="rookie" label="Rookie this season" defaultChecked={now.some(h => h.rookie)} hint="Still a rookie when traded or called up." />
+                  <SubmitButton icon={<Save className="size-4" />} pendingText="Saving…" className="w-full">Save</SubmitButton>
+                </ActionForm>
+              </CardBody>
+            </Card>
+          )}
           <Card>
             <CardHeader title="Rosters" />
             {history.length ? (
@@ -64,7 +100,7 @@ export default async function PlayerPage({ params }: PageProps<'/office/[league]
                       {t && <TeamLogo team={t} size={24} />}
                       <span className="min-w-0 flex-1">
                         <Link href={`${o.base}/teams/${h.teamId}/roster?season=${h.seasonId}`} className="block truncate font-medium hover:underline">{t ? `${t.city} ${t.name}` : 'Team'}</Link>
-                        <span className="block text-xs text-slate-500">{h.seasonName}{h.number ? ` · #${h.number}` : ''}{h.letter ? ` · ${h.letter}` : ''}</span>
+                        <span className="block text-xs text-slate-500">{h.seasonName}{h.number ? ` · #${h.number}` : ''}{h.letter ? ` · ${LETTER_LABEL[h.letter] ?? h.letter}` : ''}{h.rookie ? ' · Rookie' : ''}</span>
                       </span>
                       {h.status !== 'active' && <Badge tone={h.status === 'ap' ? 'purple' : 'neutral'}>{ROSTER_STATUS_LABEL[h.status] ?? h.status}</Badge>}
                     </li>

@@ -55,7 +55,7 @@ export const GET = route<{ slug: string; team: string }>(async (url, { slug, tea
       const p = r.player;
       const s = p.position === 'G' ? gl.get(p.id) : sk.get(p.id);
       return {
-        id: p.id, firstName: p.firstName, lastName: p.lastName, number: r.number, position: p.position, letter: r.letter, status: r.status,
+        id: p.id, firstName: p.firstName, lastName: p.lastName, number: r.number, position: p.position, letter: r.letter, status: r.status, rookie: r.rookie,
         shoots: p.shoots, height: p.height, weight: p.weight, hometown: p.hometown, photo: absolute(mediaUrl(p.photoKey)),
         // birthdates stay private: the year only
         birthYear: p.birthdate ? Number(p.birthdate.slice(0, 4)) : null,

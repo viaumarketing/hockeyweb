@@ -26,12 +26,12 @@ const own = (table: string, omit?: string[]): ExportPart => ({ table, omit });
 const child = (table: string, fk: string, parent: string, parentKey?: string): ExportPart => ({ table, fk, parent, parentKey });
 
 export const EXPORT_PARTS: ExportPart[] = [
-  own('seasons'), own('divisions'), own('season_teams'), own('venues'), own('teams'), own('players'), own('roster_entries'), own('roster_moves'),
+  own('seasons'), own('divisions'), own('season_teams'), own('venues'), own('teams'), own('players'), own('roster_entries'), own('rookie_seasons'), own('roster_moves'),
   own('games'), own('game_events'), own('shootout_attempts'),
   child('game_lineups', 'game_id', 'games'), child('game_player_stats', 'game_id', 'games'), child('game_shots', 'game_id', 'games'),
   child('goal_on_ice', 'event_id', 'game_events'), child('game_officials', 'game_id', 'games'), child('game_signoffs', 'game_id', 'games'),
   own('officials'), own('staff'), own('home_dates'), own('playoff_series'), own('playoff_teams'),
-  own('penalty_classes'), own('penalty_types'), own('suspensions'), child('suspension_moves', 'suspension_id', 'suspensions'),
+  own('penalty_classes'), own('penalty_types'), own('penalty_links'), own('suspensions'), child('suspension_moves', 'suspension_id', 'suspensions'),
   own('incident_reports'), child('penalty_reviews', 'event_id', 'game_events'),
   own('player_lists'), own('list_entries'), own('waivers'), child('waiver_claims', 'waiver_id', 'waivers'),
   own('trades'), child('trade_teams', 'trade_id', 'trades'), child('trade_items', 'trade_id', 'trades'),

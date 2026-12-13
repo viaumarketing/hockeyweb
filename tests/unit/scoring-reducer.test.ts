@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CommandSchema, RequestSchema, withIds } from '@/lib/scoring/commands';
-import { applyCommand, blankStatRow, CommandError, resolvePenalty, shootoutTally, suggestFinalType } from '@/lib/scoring/reducer';
+import { applyCommand, blankStatRow, CommandError, linkedExtras, resolvePenalty, shootoutTally, suggestFinalType } from '@/lib/scoring/reducer';
 import { clockFace, parseClock, periodName } from '@/lib/scoring/time';
 import type { Sheet } from '@/lib/scoring/types';
 import { A, context, H, liveGame, play, rules, sheet } from './scoring-fixtures';
@@ -113,6 +113,47 @@ describe('penalties', () => {
     const r = run(liveGame(), { type: 'penalty.add', teamId: A, period: 1, elapsed: 300, infraction: 'Too Many Men', pim: 2, servedById: 204 });
     expect(r.sheet.events.at(-1)).toMatchObject({ type: 'penalty', playerId: null, servedById: 204, pim: 2, penaltyClassId: 1 });
     expect(r.effects[0].kind).toBe('penalty');
+  });
+
+  it('knows the penalties a league connects to one', () => {
+    expect(linkedExtras(rules, 'fighting', 3)).toEqual([{ penaltyClassId: 5, infraction: 'fighting' }]);
+    expect(linkedExtras(rules, 'Fighting', 1)).toEqual([]); // a fighting minor comes alone
+    expect(linkedExtras(rules, 'Checking from Behind', 1)).toEqual([{ penaltyClassId: 4, infraction: 'Misconduct' }]);
+    expect(linkedExtras(rules, 'Checking from Behind', 3)).toEqual([{ penaltyClassId: 4, infraction: 'Misconduct' }]);
+    expect(linkedExtras(rules, 'Tripping', 1)).toEqual([]);
+    expect(linkedExtras(rules, '  ', 1)).toEqual([]);
+    // never the penalty itself, never twice
+    const self = { infraction: 'Misconduct', classId: null, addClassId: 4, addInfraction: null };
+    expect(linkedExtras({ links: [self, self] }, 'Misconduct', 4)).toEqual([]);
+    expect(linkedExtras({ links: [self, self] }, 'Misconduct', 3)).toEqual([{ penaltyClassId: 4, infraction: 'Misconduct' }]);
+    // a console saved before there were links
+    expect(linkedExtras({ links: undefined as never }, 'Fighting', 3)).toEqual([]);
+  });
+
+  it('adds the penalties that come with one, linked to it, and moves and deletes them with it', () => {
+    const ctx = context();
+    let s = run(liveGame(ctx), {
+      type: 'penalty.add', teamId: H, period: 1, elapsed: 300, playerId: 103, infraction: 'Fighting', extras: linkedExtras(rules, 'Fighting', 3),
+    }, ctx).sheet;
+    const major = s.events.find(e => e.penaltyClassId === 3)!;
+    expect(major).toMatchObject({ type: 'penalty', playerId: 103, pim: 5, linkedToId: null });
+    expect(s.events.filter(e => e.linkedToId === major.id)).toEqual([expect.objectContaining({
+      type: 'penalty', teamId: H, playerId: 103, period: 1, elapsed: 300, infraction: 'Fighting', penaltyClassId: 5, pim: 20,
+    })]);
+
+    // another player, another time: it follows
+    s = run(s, { type: 'event.update', eventId: major.id, patch: { playerId: 104, elapsed: 361 } }, ctx).sheet;
+    expect(s.events.find(e => e.linkedToId === major.id)).toMatchObject({ playerId: 104, elapsed: 361, penaltyClassId: 5 });
+    // one more added when it is edited
+    s = run(s, { type: 'event.update', eventId: major.id, patch: {}, extras: [{ penaltyClassId: 4, infraction: 'Misconduct' }] }, ctx).sheet;
+    expect(s.events.filter(e => e.linkedToId === major.id).map(e => e.penaltyClassId).sort()).toEqual([4, 5]);
+    fails(s, { type: 'event.update', eventId: major.id, patch: {}, extras: [{ penaltyClassId: 99, infraction: 'Misconduct' }] }, /no longer in the league/, ctx);
+    // a goal never links to anything
+    const g = run(s, goal(H, 1, 500, { playerId: 105 }), ctx).sheet.events.find(e => e.type === 'goal')!;
+    expect(g.linkedToId).toBeNull();
+
+    s = run(s, { type: 'event.delete', eventId: major.id }, ctx).sheet;
+    expect(s.events.filter(e => e.type === 'penalty')).toEqual([]);
   });
 });
 

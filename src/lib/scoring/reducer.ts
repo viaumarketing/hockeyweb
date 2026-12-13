@@ -193,6 +193,7 @@ export function applyCommand(input: Sheet, cmd: Command, ctx: ReduceContext): Re
       out.infraction = null;
       out.penaltyClassId = null;
       out.servedById = null;
+      out.linkedToId = null;
       needOnTeam(e.teamId, out.playerId, name(out.playerId) || 'The scorer');
       needOnTeam(e.teamId, out.assist1Id, name(out.assist1Id) || 'An assist');
       needOnTeam(e.teamId, out.assist2Id, name(out.assist2Id) || 'An assist');
@@ -212,10 +213,22 @@ export function applyCommand(input: Sheet, cmd: Command, ctx: ReduceContext): Re
       out.infraction = null;
       out.penaltyClassId = null;
       out.servedById = null;
+      out.linkedToId = null;
       if (e.type === 'timeout') out.playerId = null;
       needOnTeam(e.teamId, out.playerId, name(out.playerId) || 'That goalie');
     }
     return out;
+  };
+
+  // penalties that come with another (the league's connected penalties the scorekeeper kept ticked):
+  // penalties of their own, to the same player at the same moment, linked to the one they came with
+  const addLinked = (parent: SheetEvent, extras: { penaltyClassId: number; infraction: string }[] | undefined) => {
+    for (const x of extras ?? []) {
+      if (!rules.classes.some(c => c.id === x.penaltyClassId)) fail('That penalty length is no longer in the league’s rules. Reload the console.');
+      s.events.push(checkEvent(blankEvent(ctx.newId(), 'penalty', parent.teamId, parent.period, parent.elapsed, {
+        playerId: parent.playerId, infraction: x.infraction, penaltyClassId: x.penaltyClassId, linkedToId: parent.id,
+      }), { added: true }));
+    }
   };
 
   // skaters on the ice for a goal, for plus/minus: up to six a side, the scorer and assists included
@@ -359,6 +372,7 @@ export function applyCommand(input: Sheet, cmd: Command, ctx: ReduceContext): Re
         pim: cmd.pim ?? null, servedById: cmd.servedById ?? null, note: cmd.note ?? null,
       }), { added: true });
       s.events.push(ev);
+      addLinked(ev, cmd.extras);
       effects.push({ kind: 'penalty', eventId: ev.id });
       createdId = ev.id;
       break;
@@ -428,6 +442,14 @@ export function applyCommand(input: Sheet, cmd: Command, ctx: ReduceContext): Re
         change = 'score';
       } else {
         change = 'event';
+        if (ev.type === 'penalty') {
+          // the penalties that came with it move with it
+          s.events = s.events.map(c => (c.linkedToId !== ev.id
+            || (c.teamId === ev.teamId && c.playerId === ev.playerId && c.period === ev.period && c.elapsed === ev.elapsed)
+            ? c
+            : checkEvent({ ...c, teamId: ev.teamId, playerId: ev.playerId, period: ev.period, elapsed: ev.elapsed }, { added: false })));
+          addLinked(ev, cmd.extras);
+        }
       }
       effects.push({ kind: 'edit', eventId: ev.id });
       break;
@@ -436,8 +458,10 @@ export function applyCommand(input: Sheet, cmd: Command, ctx: ReduceContext): Re
     case 'event.delete': {
       const ev = s.events.find(e => e.id === cmd.eventId);
       if (!ev) fail('That event is no longer on the game sheet');
-      s.events = s.events.filter(e => e.id !== cmd.eventId);
-      s.onIce = s.onIce.filter(o => o.eventId !== cmd.eventId);
+      // the penalties that came with it go with it
+      const gone = new Set([cmd.eventId, ...s.events.filter(e => e.linkedToId === cmd.eventId).map(e => e.id)]);
+      s.events = s.events.filter(e => !gone.has(e.id));
+      s.onIce = s.onIce.filter(o => !gone.has(o.eventId));
       if (ev!.type === 'goal') {
         recomputeScore();
         change = 'score';
@@ -677,9 +701,36 @@ function inPeriod(p: number, regulation: number): string {
 export function blankEvent(id: number, type: SheetEvent['type'], teamId: number, period: number, elapsed: number, rest: Partial<SheetEvent>): SheetEvent {
   return {
     id, type, teamId, period, elapsed,
-    playerId: null, assist1Id: null, assist2Id: null, strength: null, penaltyClassId: null, infraction: null, pim: null, servedById: null, note: null,
+    playerId: null, assist1Id: null, assist2Id: null, strength: null, penaltyClassId: null, infraction: null, pim: null, servedById: null,
+    linkedToId: null, note: null,
     ...rest,
   };
+}
+
+export interface PenaltyExtra {
+  penaltyClassId: number;
+  infraction: string;
+}
+
+/**
+ * The penalties that come with an infraction called at a length, under the league's connected
+ * penalties (Office → Rules → Penalties), each once: a fighting major's game misconduct.
+ */
+export function linkedExtras(rules: Pick<SheetRules, 'links'>, infraction: string, classId: number | null): PenaltyExtra[] {
+  const called = infraction.trim();
+  const name = called.toLowerCase();
+  if (!name) return [];
+  const out: PenaltyExtra[] = [];
+  // a console saved by an older version has no links
+  for (const l of rules.links ?? []) {
+    if (l.infraction && l.infraction.toLowerCase() !== name) continue;
+    if (l.classId && l.classId !== classId) continue;
+    const x = { penaltyClassId: l.addClassId, infraction: l.addInfraction ?? called };
+    const same = (o: PenaltyExtra) => o.penaltyClassId === x.penaltyClassId && o.infraction.toLowerCase() === x.infraction.toLowerCase();
+    if (same({ penaltyClassId: classId ?? -1, infraction: called }) || out.some(same)) continue;
+    out.push(x);
+  }
+  return out.slice(0, 4);
 }
 
 /** A player's numbers for one game before any are typed in. */

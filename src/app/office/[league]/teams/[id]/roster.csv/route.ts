@@ -21,7 +21,7 @@ export async function GET(req: Request, ctx: RouteContext<'/office/[league]/team
   const rows = await teamRoster(o.league.id, season.id, team.id);
   const csv = toCsv(ROSTER_EXPORT_HEADER, rows.map(r => [
     r.number ?? '', r.player.firstName, r.player.lastName, r.player.position, r.player.shoots ?? '', r.player.birthdate ?? '',
-    r.player.hometown ?? '', r.player.height ?? '', r.player.weight ?? '', r.status, r.letter ?? '',
+    r.player.hometown ?? '', r.player.height ?? '', r.player.weight ?? '', r.status, r.letter ?? '', r.rookie ? 'yes' : '',
   ]));
   const name = `${slugify(`${team.abbr} ${season.name}`)}-roster.csv`;
   return new Response(`﻿${csv}`, {

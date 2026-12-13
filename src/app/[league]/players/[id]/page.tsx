@@ -18,7 +18,7 @@ import { Empty } from '@/components/ui/Empty';
 import { PillLinks } from '@/components/ui/Tabs';
 import { cx } from '@/lib/cx';
 import { ageOn, formatDay } from '@/lib/dates';
-import { fixed, pct, plusMinus, posName, toi } from '@/lib/hockey/format';
+import { fixed, LETTER_LABEL, pct, plusMinus, posName, toi } from '@/lib/hockey/format';
 import { leagueTeams } from '@/lib/hockey/queries';
 import { type PlayerStatSettings, statShown } from '@/lib/hockey/stat-catalog';
 import { combineGoalies, combineSkaters, type GoalieTotals, type SkaterTotals } from '@/lib/hockey/stats';
@@ -114,7 +114,8 @@ export default async function PlayerPage({ params, searchParams }: PageProps<'/[
             <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm font-semibold uppercase tracking-[0.14em] opacity-85">
               {entry?.number && <span className="font-display text-2xl tracking-normal">#{entry.number}</span>}
               <span>{posName(p.position)}</span>
-              {entry?.letter && <span title={entry.letter === 'C' ? 'Captain' : 'Alternate captain'}>· {entry.letter === 'C' ? 'Captain' : 'Alternate'}</span>}
+              {entry?.letter && <span>· {LETTER_LABEL[entry.letter] ?? entry.letter}</span>}
+              {entry?.rookie && <span>· Rookie</span>}
               {entry && entry.status !== 'active' && <RosterStatus status={entry.status} />}
               {susp?.state === 'active' && <span className="rounded bg-red-600 px-2 py-0.5 text-xs font-bold tracking-wider text-white">Suspended</span>}
             </p>

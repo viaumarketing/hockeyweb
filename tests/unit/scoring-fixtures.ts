@@ -25,6 +25,11 @@ export const rules: SheetRules = {
     { name: 'Misconduct', classId: 4, active: true },
   ],
   stats: { inputs: ['shots', 'toiSeconds'], plusMinus: true },
+  // a fighting major comes with a game misconduct; any major with a misconduct when it's checking from behind
+  links: [
+    { infraction: 'Fighting', classId: 3, addClassId: 5, addInfraction: null },
+    { infraction: 'Checking from Behind', classId: null, addClassId: 4, addInfraction: 'Misconduct' },
+  ],
 };
 
 const p = (playerId: number, teamId: number, number: string, position: string, extra: Partial<RosterPlayer> = {}): RosterPlayer => ({

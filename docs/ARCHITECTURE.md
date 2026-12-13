@@ -112,6 +112,23 @@ played, goals, assists and points (wins and losses for goalies) are always on.
   who was on the ice in `rules.stats.plusMinus`. The Players tab shows one column per input, and
   the `player.stats` command saves them.
 
+## Roster roles and connected penalties
+
+- **Status and letters.** `roster_entries.status` is the player's place on a team for a season:
+  active, `ap` (an affiliate player, called up), injured, suspended, inactive, released or traded.
+  `roster_entries.letter` is `C` (captain) or `A` (assistant captain). `LETTER_LABEL` in
+  `src/lib/hockey/format.ts` names them.
+- **Rookies.** `rookie_seasons` holds one row per player and season, so a player called up or traded
+  stays a rookie. The office sets it on the roster table, the roster spreadsheet (a Rookie column)
+  and the player's page; `rookieIds()` in `queries.ts` reads it for the stats, the rosters and the
+  API (`rookies=1`).
+- **Connected penalties.** `penalty_links` says what comes with a penalty: an infraction, a length or
+  both, bring another length (for the same infraction or another). `loadRules()` gives them to the
+  console as `rules.links`, by name. The penalty form ticks what `linkedExtras()` finds, the
+  scorekeeper can untick it, and `penalty.add` (or `event.update`) saves each one as a penalty of its
+  own with `game_events.linked_to_id` pointing at the first. They move with it when its player or
+  time changes, and go when it is deleted (also by the foreign key).
+
 ## Who can watch: `src/lib/commerce/access.ts`
 
 There is one answer to "may this person see this?". `entitlementsFor(user)` reads the user's

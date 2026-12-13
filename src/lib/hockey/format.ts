@@ -100,6 +100,8 @@ export type GameStatus = 'scheduled' | 'live' | 'final' | 'postponed' | 'cancell
 export const GAME_STATUSES: GameStatus[] = ['scheduled', 'live', 'final', 'postponed', 'cancelled'];
 export const GAME_TYPES = ['regular', 'playoff', 'exhibition'] as const;
 export const ROSTER_STATUSES = ['active', 'ap', 'injured', 'suspended', 'inactive', 'released', 'traded'] as const;
+/** The letter a player wears: C or A. */
+export const LETTER_LABEL: Record<string, string> = { C: 'Captain', A: 'Assistant captain' };
 export const ROSTER_STATUS_LABEL: Record<string, string> = {
   active: 'Active', ap: 'Affiliate (AP)', injured: 'Injured', suspended: 'Suspended', inactive: 'Inactive', released: 'Released', traded: 'Traded',
 };

@@ -155,4 +155,27 @@ describe.skipIf(!ok)('player stats', async () => {
     expect(t.cols.some(x => x.key === 'hits')).toBe(false);
     expect(t.key).toBe('pts');
   });
+
+  it('marks this season’s rookies and captains in the stats, and lists the rookies alone', async () => {
+    await db.insert(S.rookieSeasons).values({ leagueId, seasonId, playerId: pid.hd });
+    await db.update(S.rosterEntries).set({ letter: 'C' }).where(eq(S.rosterEntries.playerId, pid.hc));
+    const { invalidateLeague } = await import('@/lib/cache');
+    invalidateLeague(leagueId);
+    const league = (await getLeagueBySlug('statl'))!;
+    const rows = await skaterStatsFor(league, seasonId);
+    expect(rows.find(r => r.playerId === pid.hd)?.rookie).toBe(true);
+    expect(rows.find(r => r.playerId === pid.hc)?.rookie).toBe(false);
+    expect(skaterTable(rows, { rookies: true }).rows.map(r => r.playerId)).toEqual([pid.hd]);
+
+    // the API: rookies=1, with each player's letter and whether they're a rookie
+    const { GET } = await import('@/app/api/v2/leagues/[slug]/stats/[kind]/route');
+    const get = async (qs: string) => (await GET(new Request(`http://x/api/v2/leagues/statl/stats/skaters${qs}`), { params: Promise.resolve({ slug: 'statl', kind: 'skaters' }) }));
+    const body = await (await get('?rookies=1')).json();
+    expect(body.rows.map((r: { player: { id: number } }) => r.player.id)).toEqual([pid.hd]);
+    expect(body.rows[0]).toMatchObject({ rookie: true, letter: null });
+    const all = await (await get('')).json();
+    expect(all.rows.find((r: { player: { id: number } }) => r.player.id === pid.hc)).toMatchObject({ rookie: false, letter: 'C' });
+    const file = await get('?rookies=1&format=csv');
+    expect(file.headers.get('content-disposition')).toMatch(/-rookies\.csv/);
+  });
 });

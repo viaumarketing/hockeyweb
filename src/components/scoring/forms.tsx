@@ -1,9 +1,10 @@
 'use client';
 // Recording and correcting goals, penalties and goalie changes: a few big taps each.
-import { ChevronDown, ShieldOff, Trash2, Users } from 'lucide-react';
+import { Check, ChevronDown, ShieldOff, Trash2, Users } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { cx } from '@/lib/cx';
 import { eventClock } from '@/lib/scoring/format';
+import { linkedExtras, type PenaltyExtra } from '@/lib/scoring/reducer';
 import { classOf, currentGoalie, goalieAt, lastRealGoalie, suggestStrength } from '@/lib/scoring/strength';
 import { gameTime, periodLabel, periodLen, periodName } from '@/lib/scoring/time';
 import { type SheetEvent, STRENGTH_LABEL, type Strength } from '@/lib/scoring/types';
@@ -206,6 +207,8 @@ export function PenaltyForm({ teamId, event, onClose }: { teamId: number; event?
   const [servedBy, setServedBy] = useState<number | null>(event?.servedById ?? null);
   const [filter, setFilter] = useState('');
   const [note, setNote] = useState(event?.note ?? '');
+  // connected penalties the scorekeeper unticked
+  const [skip, setSkip] = useState<string[]>([]);
   const t = api.team(teamId);
   const classes = api.rules.classes.filter(c => c.active || c.id === classId);
   const types = api.rules.types.filter(x => x.active);
@@ -215,7 +218,20 @@ export function PenaltyForm({ teamId, event, onClose }: { teamId: number; event?
     : (common.length >= 6 ? common : types.slice(0, 14));
   const cls = classId ? api.rules.classes.find(c => c.id === classId) ?? null : null;
   const isGoalie = !!playerId && api.names.player(playerId)?.position === 'G';
-  const needsServer = playerId === null || isGoalie || (cls ? !cls.powerPlay || cls.minutes >= 10 : false);
+  // what gets saved: the picked (or typed) infraction, at the picked length or else its usual one
+  const called = infraction.trim() || filter.trim();
+  const savedClassId = classId ?? types.find(x => x.name === called)?.classId ?? classes.find(x => x.minutes === 2)?.id ?? null;
+  const classById = (id: number | null) => (id ? api.rules.classes.find(c => c.id === id) ?? null : null);
+  // penalties that come with this one (Office → Rules → Penalties), less the ones it already came with
+  const came = event ? api.sheet.events.filter(e => e.linkedToId === event.id) : [];
+  const keyOf = (x: PenaltyExtra) => `${x.penaltyClassId}:${x.infraction.toLowerCase()}`;
+  const extras = linkedExtras(api.rules, called, savedClassId)
+    .filter(x => !came.some(e => e.penaltyClassId === x.penaltyClassId && (e.infraction ?? '').toLowerCase() === x.infraction.toLowerCase()));
+  const extrasOn = extras.filter(x => !skip.includes(keyOf(x)));
+  const outOfGame = (c: { powerPlay: boolean; minutes: number } | null | undefined) => !!c && (!c.powerPlay || c.minutes >= 10);
+  // with a misconduct the player sits longer than the penalty: a teammate serves it
+  const withMisconduct = extrasOn.some(x => outOfGame(classById(x.penaltyClassId))) || came.some(e => outOfGame(classOf(api.rules, e)));
+  const needsServer = playerId === null || isGoalie || outOfGame(cls) || withMisconduct;
 
   const chooseType = (name: string) => {
     setInfraction(name);
@@ -223,15 +239,15 @@ export function PenaltyForm({ teamId, event, onClose }: { teamId: number; event?
     if (!lengthTouched && ty?.classId) setClassId(ty.classId);
   };
   const save = () => {
-    const name = infraction.trim() || filter.trim();
-    if (!name) return api.store.toast('Pick the infraction.', 'error');
+    if (!called) return api.store.toast('Pick the infraction.', 'error');
     if (playerId === undefined) return api.store.toast('Pick the player (or Bench).', 'error');
-    const c = classId ?? types.find(x => x.name === name)?.classId ?? classes.find(x => x.minutes === 2)?.id ?? null;
-    const label = `Penalty ${t.abbr} ${playerId ? api.names.short(playerId) : 'bench'} · ${name}`;
-    const body = { period, elapsed, playerId, infraction: name, penaltyClassId: c, servedById: needsServer ? servedBy : null, note: note || null };
+    const plus = extrasOn.map(x => ` + ${classById(x.penaltyClassId)?.name.toLowerCase() ?? 'penalty'}`).join('');
+    const label = `Penalty ${t.abbr} ${playerId ? api.names.short(playerId) : 'bench'} · ${called}${plus}`;
+    const body = { period, elapsed, playerId, infraction: called, penaltyClassId: savedClassId, servedById: needsServer ? servedBy : null, note: note || null };
+    const more = extrasOn.length ? extrasOn : undefined;
     const ok = event
-      ? api.run({ type: 'event.update', eventId: event.id, patch: { ...body, teamId } }, `${label} changed`)
-      : api.run({ type: 'penalty.add', teamId, ...body }, label, { undo: true });
+      ? api.run({ type: 'event.update', eventId: event.id, patch: { ...body, teamId }, extras: more }, `${label} changed`)
+      : api.run({ type: 'penalty.add', teamId, ...body, extras: more }, label, { undo: true });
     if (ok) onClose();
   };
   const remove = () => {
@@ -246,10 +262,10 @@ export function PenaltyForm({ teamId, event, onClose }: { teamId: number; event?
         <>
           {event && <Btn t="danger" className="h-14" onClick={remove}><Trash2 className="size-5" /> Delete</Btn>}
           <span className="mr-auto hidden text-sm text-slate-400 md:block">
-            {playerId === undefined ? 'Tap the player, the infraction and the length.' : `${playerId ? api.names.short(playerId) : 'Bench'}${infraction ? ` · ${infraction}` : ''}${cls ? ` · ${cls.name} ${cls.minutes}:00` : ''}`}
+            {playerId === undefined ? 'Tap the player, the infraction and the length.' : `${playerId ? api.names.short(playerId) : 'Bench'}${infraction ? ` · ${infraction}` : ''}${cls ? ` · ${cls.name} ${cls.minutes}:00` : ''}${extrasOn.map(x => ` + ${classById(x.penaltyClassId)?.name ?? 'penalty'}`).join('')}`}
           </span>
           <Btn className="h-14 px-6" onClick={onClose}>Cancel</Btn>
-          <Btn t="penalty" className="h-14 min-w-44 px-8 text-lg" onClick={save}>{event ? 'Save changes' : 'Save penalty'}</Btn>
+          <Btn t="penalty" className="h-14 min-w-44 px-8 text-lg" onClick={save}>{event ? 'Save changes' : extrasOn.length ? `Save ${extrasOn.length + 1} penalties` : 'Save penalty'}</Btn>
         </>
       )}>
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_22rem]">
@@ -263,7 +279,7 @@ export function PenaltyForm({ teamId, event, onClose }: { teamId: number; event?
           <PlayerGrid players={skaters} marks={playerId ? { [playerId]: '✓' } : {}} onPick={pid => setPlayerId(pid === playerId ? undefined : pid)} keys />
           {needsServer && (
             <div>
-              <p className="mb-2 mt-4 text-sm font-semibold">Served by <span className="font-normal text-slate-400">({playerId === null ? 'a bench penalty' : isGoalie ? "a goalie's penalty" : 'a misconduct'}: optional)</span></p>
+              <p className="mb-2 mt-4 text-sm font-semibold">Served by <span className="font-normal text-slate-400">({playerId === null ? 'a bench penalty' : isGoalie ? "a goalie's penalty" : withMisconduct && !outOfGame(cls) ? 'it comes with a misconduct' : 'a misconduct'}: optional)</span></p>
               <PlayerGrid size="md" players={api.dressed(teamId, { skatersOnly: true }).filter(p => p.playerId !== playerId)}
                 marks={servedBy ? { [servedBy]: 'S' } : {}} onPick={pid => setServedBy(pid === servedBy ? null : pid)} />
             </div>
@@ -282,6 +298,42 @@ export function PenaltyForm({ teamId, event, onClose }: { teamId: number; event?
               ))}
             </div>
           </section>
+          {(extras.length > 0 || came.length > 0) && (
+            <section className="rounded-2xl bg-white/[0.04] p-3 ring-1 ring-inset ring-white/10">
+              <span className="eyebrow !text-slate-400">Comes with</span>
+              <div className="mt-2 grid gap-2">
+                {came.map(e => {
+                  const c = classOf(api.rules, e);
+                  return (
+                    <div key={e.id} className="flex h-12 items-center justify-between gap-2 rounded-xl bg-white/[0.06] px-3">
+                      <span className="truncate">{c?.name ?? 'Penalty'}{e.infraction && e.infraction.toLowerCase() !== called.toLowerCase() ? ` · ${e.infraction}` : ''}</span>
+                      <span className="score text-lg">{c?.minutes ?? e.pim ?? ''}</span>
+                    </div>
+                  );
+                })}
+                {extras.map(x => {
+                  const c = classById(x.penaltyClassId);
+                  const k = keyOf(x);
+                  const on = !skip.includes(k);
+                  return (
+                    <Btn key={k} t={on ? 'penalty' : 'plain'} aria-pressed={on} className="h-12 justify-between text-left"
+                      onClick={() => setSkip(on ? [...skip, k] : skip.filter(v => v !== k))}>
+                      <span className="flex min-w-0 items-center gap-2">
+                        <span aria-hidden className={cx('flex size-5 shrink-0 items-center justify-center rounded border', on ? 'border-transparent bg-white text-slate-900' : 'border-white/40')}>
+                          {on && <Check className="size-4" />}
+                        </span>
+                        <span className="truncate">{c?.name ?? 'Penalty'}{x.infraction.toLowerCase() !== called.toLowerCase() ? ` · ${x.infraction}` : ''}</span>
+                      </span>
+                      <span className="score text-lg">{c?.minutes}</span>
+                    </Btn>
+                  );
+                })}
+              </div>
+              <p className="mt-2 text-xs text-slate-400">
+                {extras.length ? 'Saved as a penalty of its own with this one. Untick it if the referee didn’t call it.' : 'Saved with this penalty: it moves with it and is deleted with it.'}
+              </p>
+            </section>
+          )}
         </div>
       </div>
       <section className="mt-4 rounded-2xl bg-white/[0.04] p-3 ring-1 ring-inset ring-white/10">

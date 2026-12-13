@@ -6,6 +6,7 @@
 // without a database.
 import { formatDay, formatStamp, formatTime } from '@/lib/dates';
 import { mmss, periodLabel, posName, ROSTER_STATUS_LABEL } from '@/lib/hockey/format';
+import { linkWords } from '@/lib/hockey/penalties';
 import { DEFAULT_SETTINGS } from '@/lib/hockey/settings';
 import { TIEBREAKER_BY_KEY } from '@/lib/hockey/standings';
 import { formatMoney } from '@/lib/money';
@@ -80,13 +81,13 @@ export interface Names {
 
 export const AREAS = {
   games: { label: 'Games and scores', tables: ['games', 'game_events', 'goal_on_ice', 'game_shots', 'game_lineups', 'game_player_stats', 'game_officials', 'game_signoffs', 'officials'] },
-  rosters: { label: 'Rosters and players', tables: ['roster_entries', 'roster_moves', 'players', 'staff'] },
+  rosters: { label: 'Rosters and players', tables: ['roster_entries', 'roster_moves', 'players', 'staff', 'rookie_seasons'] },
   discipline: { label: 'Discipline', tables: ['suspensions', 'penalty_reviews', 'incident_reports'] },
   movement: { label: 'Trades, waivers, lists and drafts', tables: ['trades', 'trade_items', 'waivers', 'waiver_claims', 'player_lists', 'list_entries', 'drafts', 'draft_picks'] },
   league: { label: 'Teams, seasons and schedule', tables: ['teams', 'seasons', 'divisions', 'season_teams', 'venues', 'home_dates', 'playoff_teams', 'playoff_series'] },
   content: { label: 'News, sponsors and media', tables: ['news', 'sponsors', 'media_files'] },
   awards: { label: 'Awards', tables: ['awards', 'award_types'] },
-  settings: { label: 'Settings and rules', tables: ['leagues', 'league_domains', 'penalty_classes', 'penalty_types'] },
+  settings: { label: 'Settings and rules', tables: ['leagues', 'league_domains', 'penalty_classes', 'penalty_types', 'penalty_links'] },
   staff: { label: 'Office staff and accounts', tables: ['league_members', 'users'] },
   video: { label: 'Cameras and video', tables: ['cameras', 'videos'] },
   store: { label: 'Passes and packages', tables: ['packages', 'package_leagues', 'package_prices', 'purchases', 'promo_codes'] },
@@ -136,6 +137,7 @@ const REF: Record<string, string> = {
   star1_id: 'players', star2_id: 'players', star3_id: 'players',
   game_id: 'games', season_id: 'seasons', division_id: 'divisions', venue_id: 'venues', home_venue_id: 'venues',
   penalty_class_id: 'penalty_classes', class_id: 'penalty_classes', award_type_id: 'award_types', staff_id: 'staff',
+  add_class_id: 'penalty_classes', type_id: 'penalty_types', add_type_id: 'penalty_types', linked_to_id: 'game_events',
   official_id: 'officials', list_id: 'player_lists', camera_id: 'cameras', series_id: 'playoff_series',
   suspension_id: 'suspensions', package_id: 'packages', price_id: 'package_prices', draft_id: 'drafts',
   trade_id: 'trades', event_id: 'game_events', waiver_id: 'waivers', claim_id: 'waiver_claims', entry_id: 'list_entries',
@@ -157,7 +159,8 @@ const HIDE = new Set([
 const TABLE_HIDE: Record<string, string[]> = {
   news: ['kind', 'game_id'],
   media_files: ['league_id'],
-  game_events: ['game_id', 'type', 'league_id'],
+  game_events: ['game_id', 'type', 'league_id', 'linked_to_id'],
+  rookie_seasons: ['player_id', 'season_id'],
   suspensions: ['person_type', 'season_id', 'staff_id', 'event_id', 'player_id'],
   league_members: ['user_id'],
   roster_entries: ['player_id', 'season_id'],
@@ -263,6 +266,7 @@ const COLOR = /_colou?r$/;
 const CUT = 2000;
 
 const str = (v: unknown) => (v == null ? '' : String(v));
+const num = (v: unknown) => (v == null || v === '' ? null : Number(v));
 const empty = (v: unknown) => v == null || v === '' || (Array.isArray(v) && !v.length);
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 const short = (v: string, n = 90) => (v.length > n ? `${v.slice(0, n - 1).trimEnd()}…` : v);
@@ -644,6 +648,24 @@ function lineFor(c: Change, N: Names): Built | null {
       else if (c.op === 'delete') L.text = `Took ${p} off the ${t} roster`;
       else if (only('status')) L.text = `Marked ${p} ${valueText('roster_entries', 'status', n.status, N)} on the ${t} roster`;
       else { L.text = `Changed ${p} on the ${t} roster`; L.details = details(c, N); }
+      break;
+    }
+    case 'rookie_seasons': {
+      const p = playerText(N, was.player_id);
+      const season = str(N.get('seasons', was.season_id)?.name) || 'a season since deleted';
+      L.playerId = was.player_id == null ? null : Number(was.player_id);
+      L.href = L.playerId ? `${b}/history?player=${L.playerId}` : null;
+      L.text = c.op === 'delete' ? `${p} is no longer a rookie in ${season}` : `Marked ${p} as a rookie in ${season}`;
+      break;
+    }
+    case 'penalty_links': {
+      const w = linkWords(
+        { typeId: num(was.type_id), classId: num(was.class_id), addClassId: num(was.add_class_id) ?? 0, addTypeId: num(was.add_type_id) },
+        id => { const r = N.get('penalty_classes', id); return r ? { name: str(r.name), minutes: Number(r.minutes) } : null; },
+        id => { const r = N.get('penalty_types', id); return r ? { name: str(r.name) } : null; },
+      );
+      L.href = `${b}/rules/penalties#links`;
+      L.text = c.op === 'delete' ? `Stopped adding ${w.gives} with ${w.when}` : `Connected penalties: ${w.when} also gives ${w.gives}`;
       break;
     }
     case 'roster_moves': {

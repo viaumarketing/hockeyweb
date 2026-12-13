@@ -63,6 +63,8 @@ export interface SheetEvent {
   infraction: string | null;
   pim: number | null;
   servedById: number | null;
+  /** the penalty this one came with (the league's connected penalties): deleted and moved with it */
+  linkedToId: number | null;
   note: string | null;
 }
 
@@ -171,6 +173,20 @@ export interface SheetRules {
   types: PenaltyTypeLite[];
   /** what the league's player stats ask of the scorekeeper (Office → Rules → Player stats) */
   stats: SheetStats;
+  /** penalties that come with others (Office → Rules → Penalties) */
+  links: SheetPenaltyLink[];
+}
+
+/**
+ * A penalty that comes with another: the infraction (any, when null) called at the length (any,
+ * when null) also gives the add* penalty, such as a game misconduct with a fighting major.
+ */
+export interface SheetPenaltyLink {
+  infraction: string | null;
+  classId: number | null;
+  addClassId: number;
+  /** null: the same infraction as the penalty called */
+  addInfraction: string | null;
 }
 
 export interface SheetStats {

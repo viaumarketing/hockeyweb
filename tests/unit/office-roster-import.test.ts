@@ -26,6 +26,7 @@ describe('planRosterImport', () => {
     onTeamEver: new Set([1, 2]),
     roster: new Map([[1, { rosterId: 11, number: '17', status: 'active', letter: null }]]),
     elsewhere: new Map([[3, 'Rapids']]),
+    rookies: new Set([2]),
   };
   const plan = (text: string) => {
     const sheet = readRosterSheet(text);
@@ -63,5 +64,25 @@ describe('planRosterImport', () => {
     const [maybe] = plan('First name,Last name,Status\nKim,Ng,AP');
     expect(maybe.kind).toBe('new');
     expect(maybe.notes.join(' ')).toMatch(/Another Kim Ng/);
+  });
+
+  it('reads a Rookie column: yes, no, or blank to leave it', () => {
+    const rows = plan([
+      'First name,Last name,Rookie,Birthdate',
+      'Alex,Martin,yes,', // on the roster, not a rookie yet
+      'Sam,Lee,no,', // a rookie no longer (and added back to the roster)
+      'Jo,Roy,,2007-01-01', // blank: unchanged
+      'New,Kid,R,',
+      'Odd,Cell,maybe,',
+    ].join('\n'));
+    expect(rows[0]).toMatchObject({ kind: 'update', changes: ['rookie'] });
+    expect(rows[0].f.rookie).toBe(true);
+    expect(rows[1]).toMatchObject({ kind: 'add', changes: ['not a rookie'] });
+    expect(rows[2].f.rookie).toBeUndefined();
+    expect(rows[3]).toMatchObject({ kind: 'new' });
+    expect(rows[3].f.rookie).toBe(true);
+    expect(rows[4].notes.join(' ')).toMatch(/rookie "maybe" isn't yes or no/);
+    // already what the file says: nothing to do
+    expect(plan('First name,Last name,Rookie\nAlex,Martin,no')[0].kind).toBe('same');
   });
 });

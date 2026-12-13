@@ -58,10 +58,11 @@ export default async function StatsPage({ params, searchParams }: PageProps<'/[l
   const type = features.hasPlayoffs ? typeParam(sp.type) : 'regular';
   const team = tab === 'teams' ? null : await findTeam(league.id, one(sp.team));
   const pos = tab === 'skaters' && ['F', 'D'].includes(one(sp.pos)) ? one(sp.pos) : null;
+  const rookies = tab !== 'teams' && one(sp.rookies) === '1' ? '1' : null;
   const dir: SortDir | null = one(sp.dir) === 'asc' ? 'asc' : one(sp.dir) === 'desc' ? 'desc' : null;
   const sortKey = one(sp.sort) || null;
   const seasonParam = season.isCurrent ? null : season.id;
-  const state = { season: seasonParam, tab: tab === 'skaters' ? null : tab, type: type === 'regular' ? null : type, team: team?.slug ?? null, pos };
+  const state = { season: seasonParam, tab: tab === 'skaters' ? null : tab, type: type === 'regular' ? null : type, team: team?.slug ?? null, pos, rookies };
   const link = (extra: Record<string, string | number | null>) => href(site, `/stats${qs({ ...state, ...extra })}`);
   const playerHref = (id: number) => href(site, `/players/${id}`);
   const teamHref = (slug: string) => href(site, `/teams/${slug}`);
@@ -81,7 +82,7 @@ export default async function StatsPage({ params, searchParams }: PageProps<'/[l
   const sortProps = (key: string | null, d: SortDir) => ({ key, dir: d, link: (k: string, nd: SortDir) => link({ sort: k, dir: nd, page: null }) });
 
   if (tab === 'skaters') {
-    const { rows, cols, key, dir: d } = skaterTable(skAll, { teamId: team?.id, pos, sort: sortKey, dir, shown: stats.skater });
+    const { rows, cols, key, dir: d } = skaterTable(skAll, { teamId: team?.id, pos, rookies: !!rookies, sort: sortKey, dir, shown: stats.skater });
     count = rows.length;
     pages = Math.max(1, Math.ceil(count / PER_PAGE));
     const at = Math.min(page, pages);
@@ -93,7 +94,7 @@ export default async function StatsPage({ params, searchParams }: PageProps<'/[l
         caption={`Skater stats, ${season.name}`}
         rankFrom={(at - 1) * PER_PAGE + 1}
         sort={sortProps(key, d)}
-        first={{ label: 'Player', className: 'min-w-48', cell: r => <PlayerCell player={r.player} href={playerHref(r.playerId)} letter={r.letter} /> }}
+        first={{ label: 'Player', className: 'min-w-48', cell: r => <PlayerCell player={r.player} href={playerHref(r.playerId)} letter={r.letter} rookie={r.rookie} /> }}
         extra={[
           { label: 'Team', cell: r => <TeamCell team={r.team} href={teamHref(r.team.slug)} short size={20} /> },
           { label: 'Pos', cell: r => r.position },
@@ -101,7 +102,7 @@ export default async function StatsPage({ params, searchParams }: PageProps<'/[l
       />
     );
   } else if (tab === 'goalies') {
-    const { rows, cols, key, dir: d } = goalieTable(gAll, { teamId: team?.id, sort: sortKey, dir, shown: stats.goalie });
+    const { rows, cols, key, dir: d } = goalieTable(gAll, { teamId: team?.id, rookies: !!rookies, sort: sortKey, dir, shown: stats.goalie });
     count = rows.length;
     pages = Math.max(1, Math.ceil(count / PER_PAGE));
     const at = Math.min(page, pages);
@@ -113,7 +114,7 @@ export default async function StatsPage({ params, searchParams }: PageProps<'/[l
         caption={`Goalie stats, ${season.name}`}
         rankFrom={(at - 1) * PER_PAGE + 1}
         sort={sortProps(key, d)}
-        first={{ label: 'Goalie', className: 'min-w-48', cell: r => <PlayerCell player={r.player} href={playerHref(r.playerId)} /> }}
+        first={{ label: 'Goalie', className: 'min-w-48', cell: r => <PlayerCell player={r.player} href={playerHref(r.playerId)} rookie={r.rookie} /> }}
         extra={[{ label: 'Team', cell: r => <TeamCell team={r.team} href={teamHref(r.team.slug)} short size={20} /> }]}
       />
     );
@@ -133,7 +134,9 @@ export default async function StatsPage({ params, searchParams }: PageProps<'/[l
     );
   }
   const at = Math.min(page, pages);
-  const csv = `/api/v2/leagues/${league.slug}/stats/${tab}${qs({ season: season.id, type: type === 'regular' ? null : type, team: team?.slug ?? null, pos, sort: sortKey, dir, format: 'csv' })}`;
+  const csv = `/api/v2/leagues/${league.slug}/stats/${tab}${qs({ season: season.id, type: type === 'regular' ? null : type, team: team?.slug ?? null, pos, rookies, sort: sortKey, dir, format: 'csv' })}`;
+  // the Rookies filter, once the league marks rookies this season
+  const hasRookies = (tab === 'skaters' ? skAll : gAll).some(r => r.rookie);
   const typeLabel = type === 'playoff' ? 'Playoffs' : type === 'exhibition' ? 'Exhibition' : 'Regular season';
   const boards: { title: string; stat: string; entries: LeaderEntry[] }[] = !leaders ? [] : tab === 'skaters'
     ? [
@@ -157,7 +160,7 @@ export default async function StatsPage({ params, searchParams }: PageProps<'/[l
         subtitle={`${season.name} · ${typeLabel}`}
         actions={(
           <div className="flex flex-wrap items-end gap-3">
-          <FilterForm action={href(site, '/stats')} keep={{ tab: state.tab, team: state.team, pos }}>
+          <FilterForm action={href(site, '/stats')} keep={{ tab: state.tab, team: state.team, pos, rookies }}>
             <SeasonSelect seasons={seasons} value={season.id} />
             {features.hasPlayoffs && (
               <AutoSelect key={`y${type}`} label="Games" name="type" defaultValue={type === 'regular' ? '' : type}>
@@ -194,6 +197,12 @@ export default async function StatsPage({ params, searchParams }: PageProps<'/[l
                 <option value="D">Defence</option>
               </AutoSelect>
             )}
+            {(hasRookies || rookies) && (
+              <AutoSelect key={`r${rookies ?? ''}`} label="Players" name="rookies" defaultValue={rookies ?? ''}>
+                <option value="">Everyone</option>
+                <option value="1">Rookies</option>
+              </AutoSelect>
+            )}
           </FilterForm>
         ) : <span />}
         <a href={csv} className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 hover:text-slate-900 hover:underline">
@@ -202,7 +211,7 @@ export default async function StatsPage({ params, searchParams }: PageProps<'/[l
       </div>
       {count === 0 ? (
         <Empty icon={<BarChart3 />} title="No stats yet">
-          {team || pos ? 'No one matches these filters yet.' : `Stats for the ${season.name} ${typeLabel.toLowerCase()} appear here after the first game.`}
+          {team || pos || rookies ? 'No one matches these filters yet.' : `Stats for the ${season.name} ${typeLabel.toLowerCase()} appear here after the first game.`}
         </Empty>
       ) : (
         <Card>{table}</Card>

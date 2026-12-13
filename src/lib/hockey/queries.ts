@@ -5,7 +5,7 @@ import { and, asc, desc, eq, gte, inArray, lt, lte, notInArray, or, sql, type SQ
 import { db } from '@/db';
 import {
   divisions, gameEvents, gameLineups, gamePlayerStats, games, gameShots, goalOnIce, players, playoffSeries,
-  playoffTeams, rosterEntries, seasons, seasonTeams, shootoutAttempts, teams,
+  playoffTeams, rookieSeasons, rosterEntries, seasons, seasonTeams, shootoutAttempts, teams,
 } from '@/db/schema';
 import { cached, scopes } from '@/lib/cache';
 import { addDays, todayIn } from '@/lib/dates';
@@ -84,15 +84,29 @@ export interface RosterInfo {
   number: string | null;
   status: string;
   letter: string | null;
+  /** a rookie this season (Office → a team's roster, or the player's page) */
+  rookie: boolean;
+}
+
+/** The players who count as rookies in a season. */
+export function rookieIds(leagueId: number, seasonId: number): Promise<Set<number>> {
+  return cached(`rookies:${seasonId}`, [scopes.league(leagueId)], async () => {
+    const rows = await db.select({ playerId: rookieSeasons.playerId }).from(rookieSeasons)
+      .where(and(eq(rookieSeasons.leagueId, leagueId), eq(rookieSeasons.seasonId, seasonId)));
+    return new Set(rows.map(r => r.playerId));
+  });
 }
 
 /** "team:player" → number, status and letter, for one season. */
 export function rosterIndex(leagueId: number, seasonId: number): Promise<Map<string, RosterInfo>> {
   return cached(`rosteridx:${seasonId}`, [scopes.league(leagueId)], async () => {
-    const rows = await db.select({ teamId: rosterEntries.teamId, playerId: rosterEntries.playerId, number: rosterEntries.number, status: rosterEntries.status, letter: rosterEntries.letter })
-      .from(rosterEntries).where(eq(rosterEntries.seasonId, seasonId)).orderBy(asc(rosterEntries.id));
+    const [rows, rookies] = await Promise.all([
+      db.select({ teamId: rosterEntries.teamId, playerId: rosterEntries.playerId, number: rosterEntries.number, status: rosterEntries.status, letter: rosterEntries.letter })
+        .from(rosterEntries).where(eq(rosterEntries.seasonId, seasonId)).orderBy(asc(rosterEntries.id)),
+      rookieIds(leagueId, seasonId),
+    ]);
     const m = new Map<string, RosterInfo>();
-    for (const r of rows) m.set(`${r.teamId}:${r.playerId}`, { number: r.number, status: r.status, letter: r.letter });
+    for (const r of rows) m.set(`${r.teamId}:${r.playerId}`, { number: r.number, status: r.status, letter: r.letter, rookie: rookies.has(r.playerId) });
     return m;
   });
 }
@@ -191,6 +205,7 @@ export interface PlayerStatExtras {
   number: string | null;
   letter: string | null;
   rosterStatus: string | null;
+  rookie: boolean;
   position: string;
   lastName: string;
 }
@@ -200,13 +215,14 @@ export function skaterStatsFor(league: League, seasonId: number, gameType: GameT
     const [sd, pm, tm, ridx] = await Promise.all([
       seasonData(league, seasonId, gameType), leaguePlayers(league.id), leagueTeams(league.id), rosterIndex(league.id, seasonId),
     ]);
+    const rookies = await rookieIds(league.id, seasonId);
     const rows: (ReturnType<typeof skaterTotals>[number] & PlayerStatExtras)[] = [];
     for (const r of skaterTotals(sd, league.rules.periods.count)) {
       const p = pm.get(r.playerId);
       const t = tm.get(r.teamId);
       if (!p || !t) continue;
       const ro = ridx.get(`${r.teamId}:${r.playerId}`);
-      rows.push({ ...r, player: p, team: lite(t), number: ro?.number ?? null, letter: ro?.letter ?? null, rosterStatus: ro?.status ?? null, position: p.position, lastName: p.lastName });
+      rows.push({ ...r, player: p, team: lite(t), number: ro?.number ?? null, letter: ro?.letter ?? null, rosterStatus: ro?.status ?? null, rookie: rookies.has(r.playerId), position: p.position, lastName: p.lastName });
     }
     rows.sort((a, b) => b.pts - a.pts || b.g - a.g || a.gp - b.gp || a.lastName.localeCompare(b.lastName));
     return rows;
@@ -219,13 +235,14 @@ export function goalieStatsFor(league: League, seasonId: number, gameType: GameT
     const [sd, pm, tm, ridx] = await Promise.all([
       seasonData(league, seasonId, gameType), leaguePlayers(league.id), leagueTeams(league.id), rosterIndex(league.id, seasonId),
     ]);
+    const rookies = await rookieIds(league.id, seasonId);
     const rows: (ReturnType<typeof goalieTotals>[number] & PlayerStatExtras)[] = [];
     for (const r of goalieTotals(sd, league.rules)) {
       const p = pm.get(r.playerId);
       const t = tm.get(r.teamId);
       if (!p || !t) continue;
       const ro = ridx.get(`${r.teamId}:${r.playerId}`);
-      rows.push({ ...r, player: p, team: lite(t), number: ro?.number ?? null, letter: ro?.letter ?? null, rosterStatus: ro?.status ?? null, position: p.position, lastName: p.lastName });
+      rows.push({ ...r, player: p, team: lite(t), number: ro?.number ?? null, letter: ro?.letter ?? null, rosterStatus: ro?.status ?? null, rookie: rookies.has(r.playerId), position: p.position, lastName: p.lastName });
     }
     rows.sort((a, b) => b.w - a.w || (a.gaa ?? 99) - (b.gaa ?? 99));
     return rows;
@@ -598,6 +615,7 @@ export type GameDetail = NonNullable<Awaited<ReturnType<typeof gameDetail>>>;
 export async function teamRoster(leagueId: number, seasonId: number, teamId: number) {
   const rows = await db.select({
     rosterId: rosterEntries.id, number: rosterEntries.number, status: rosterEntries.status, letter: rosterEntries.letter,
+    rookie: sql<boolean>`exists (select 1 from ${rookieSeasons} where ${rookieSeasons.seasonId} = ${rosterEntries.seasonId} and ${rookieSeasons.playerId} = ${rosterEntries.playerId})`,
     player: players,
   }).from(rosterEntries).innerJoin(players, eq(players.id, rosterEntries.playerId))
     .where(and(eq(rosterEntries.leagueId, leagueId), eq(rosterEntries.seasonId, seasonId), eq(rosterEntries.teamId, teamId)));
@@ -612,6 +630,7 @@ export async function playerSeasons(playerId: number) {
   return db.select({
     rosterId: rosterEntries.id, seasonId: rosterEntries.seasonId, teamId: rosterEntries.teamId, number: rosterEntries.number,
     status: rosterEntries.status, letter: rosterEntries.letter, seasonName: seasons.name, startDate: seasons.startDate, isCurrent: seasons.isCurrent,
+    rookie: sql<boolean>`exists (select 1 from ${rookieSeasons} where ${rookieSeasons.seasonId} = ${rosterEntries.seasonId} and ${rookieSeasons.playerId} = ${rosterEntries.playerId})`,
   }).from(rosterEntries).innerJoin(seasons, eq(seasons.id, rosterEntries.seasonId))
     .where(eq(rosterEntries.playerId, playerId))
     .orderBy(desc(seasons.startDate), desc(seasons.id), sql`case when ${rosterEntries.status} in ('traded', 'released') then 1 else 0 end`, desc(rosterEntries.id));

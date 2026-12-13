@@ -7,7 +7,7 @@
 // pages change exactly as in a real game.
 import { demoCounts } from '@/lib/hockey/demo-counts';
 import type { Command } from './commands';
-import { shootoutTally } from './reducer';
+import { linkedExtras, shootoutTally } from './reducer';
 import { currentGoalie, lastRealGoalie, suggestStrength } from './strength';
 import { periodLen, remainingMs } from './time';
 import type { RosterPlayer, Sheet, SheetEvent, SheetRules, Strength } from './types';
@@ -273,13 +273,18 @@ function penalty(
   const majors = types.filter(t => classes.get(t.classId!)!.minutes === 5);
   const minors = types.filter(t => classes.get(t.classId!)!.powerPlay && classes.get(t.classId!)!.minutes <= 2);
   const base = { type: 'penalty.add' as const, teamId, period, elapsed, playerId };
+  // with the penalties the league connects to it (a fighting major's game misconduct), as a scorekeeper would keep them
+  const more = (name: string, classId: number | null) => {
+    const x = linkedExtras(rules, name, classId);
+    return x.length ? { extras: x } : {};
+  };
   if (majors.length && r() < 0.07) {
     const t = pick(majors);
-    return { ...base, infraction: t.name, penaltyClassId: t.classId, pim: 5 };
+    return { ...base, infraction: t.name, penaltyClassId: t.classId, pim: 5, ...more(t.name, t.classId) };
   }
   if (minors.length) {
     const t = pick(minors);
-    return { ...base, infraction: t.name, penaltyClassId: t.classId, pim: classes.get(t.classId!)!.minutes };
+    return { ...base, infraction: t.name, penaltyClassId: t.classId, pim: classes.get(t.classId!)!.minutes, ...more(t.name, t.classId) };
   }
   return { ...base, infraction: pick(INFRACTIONS), pim: r() < 0.93 ? 2 : 5 };
 }
@@ -290,7 +295,7 @@ function fakeEvent(type: SheetEvent['type'], teamId: number, period: number, ela
   fakeIds = (fakeIds + 1) % 1_000_000;
   return {
     id: -1_000_000 - fakeIds, type, teamId, period, elapsed, playerId,
-    assist1Id: null, assist2Id: null, strength: null, penaltyClassId: null, infraction: null, pim: null, servedById: null, note: null, ...more,
+    assist1Id: null, assist2Id: null, strength: null, penaltyClassId: null, infraction: null, pim: null, servedById: null, linkedToId: null, note: null, ...more,
   };
 }
 
