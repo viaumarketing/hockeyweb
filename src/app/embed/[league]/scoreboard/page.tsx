@@ -10,6 +10,7 @@ import { formatDay, todayIn } from '@/lib/dates';
 import { statusText } from '@/lib/hockey/format';
 import { getLeagueBySlug, leagueAbsoluteUrl } from '@/lib/leagues';
 import { pickDay } from '@/lib/site/days';
+import { showHeader } from '@/lib/site/embed';
 import { dayParam, one } from '@/lib/site/params';
 import { dayGames, leagueGameDates } from '@/lib/site/scores';
 import { findTeam } from '@/lib/site/teams';
@@ -39,7 +40,7 @@ export default async function EmbedScoreboard({ params, searchParams }: PageProp
     </nav>
   );
   return (
-    <EmbedFrame league={league} site={site} title={team ? team.name : 'Scores'} nav={nav} more={{ href: `${site}/scores?date=${pick.date}`, label: 'Full scoreboard' }}>
+    <EmbedFrame league={league} site={site} header={showHeader('scoreboard', sp.header)} title={team ? team.name : 'Scores'} nav={nav} more={{ href: `${site}/scores?date=${pick.date}`, label: 'Full scoreboard' }}>
       {(live || (pick.date === today && games.some(g => g.status === 'scheduled'))) && <LiveRefresh topics={[`league:${league.id}`]} fallbackSec={live ? 30 : 120} />}
       {games.length === 0 ? (
         <p className="px-3 py-8 text-center text-slate-500">No games {pick.date === today ? 'today' : 'on this day'}.</p>

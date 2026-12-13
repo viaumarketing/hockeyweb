@@ -124,8 +124,15 @@ export default async function ApiDocs() {
             <CardBody className="space-y-3 text-sm text-slate-700">
               <p>
                 <code className="font-mono">/embed/:slug/scoreboard</code> shows the day’s games and updates itself while they are live.{' '}
-                <code className="font-mono">/embed/:slug/standings</code> shows the standings (add <code className="font-mono">?view=league</code> for one table).
-                Add <code className="font-mono">?team=</code> a team slug to either to follow one team.
+                <code className="font-mono">/embed/:slug/standings</code> shows the standings (add <code className="font-mono">?view=league</code> for one table,{' '}
+                <code className="font-mono">?division=</code> for one division, <code className="font-mono">?compact=1</code> for a narrow column).
+              </p>
+              <p>
+                <code className="font-mono">/embed/:slug/schedule</code> lists the latest results and the next games (<code className="font-mono">?show=upcoming</code> or{' '}
+                <code className="font-mono">results</code>, <code className="font-mono">?limit=</code>), <code className="font-mono">/embed/:slug/leaders</code> the top
+                players (<code className="font-mono">?cats=points,goals,assists,gaa,svpct,wins</code>) and <code className="font-mono">/embed/:slug/news</code> the latest stories.
+                Add <code className="font-mono">?team=</code> a team slug to any of them to follow one team, and <code className="font-mono">?header=1</code> or{' '}
+                <code className="font-mono">0</code> to show or hide the league’s name. League admins build them in the office, under Widgets &amp; API.
               </p>
               {embed && <pre className="overflow-x-auto rounded-lg bg-slate-900 p-4 text-slate-100"><code>{embed}</code></pre>}
             </CardBody>
