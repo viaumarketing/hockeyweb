@@ -6,7 +6,7 @@ import { LeagueHeader } from '@/components/league/LeagueHeader';
 import { ScoreStrip } from '@/components/league/ScoreStrip';
 import { isLeagueStaff } from '@/lib/auth/permissions';
 import { getViewer } from '@/lib/auth/viewer';
-import { getCurrentSeason, resolveSite } from '@/lib/leagues';
+import { getCurrentSeason, href, resolveSite } from '@/lib/leagues';
 import { leagueFeatures } from '@/lib/leagues/features';
 import { mediaUrl } from '@/lib/storage-url';
 import { contrastText, safeColor } from '@/lib/text';
@@ -22,6 +22,9 @@ export async function generateMetadata({ params }: LayoutProps<'/[league]'>): Pr
     // without a logo the platform's icon stays (an undefined key would remove it)
     ...(logo ? { icons: { icon: logo } } : {}),
     openGraph: { siteName: l.name, images: logo ? [logo] : undefined },
+    // the league's own installable app (its name, colours and logo)
+    manifest: href(site, '/site.webmanifest'),
+    appleWebApp: { title: l.shortName || l.name },
   };
 }
 

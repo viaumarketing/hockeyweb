@@ -4,7 +4,8 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { and, asc, eq, isNull } from 'drizzle-orm';
-import { ArrowRight, CalendarDays, MonitorPlay, Radio } from 'lucide-react';
+import { headers } from 'next/headers';
+import { ArrowRight, CalendarDays, CalendarPlus, MonitorPlay, Radio } from 'lucide-react';
 import { db } from '@/db';
 import { sponsors } from '@/db/schema';
 import { LiveGames } from '@/components/hockey/LiveGames';
@@ -169,8 +170,24 @@ export default async function LeagueHome({ params, searchParams }: PageProps<'/[
               <div className="grid gap-5 p-4 sm:grid-cols-2 lg:grid-cols-1">
                 <LeaderList title="Points" playerHref={player} entries={leaders.points.slice(0, 4).map(r => ({ player: r.player, team: r.team, value: String(r.pts) }))} />
                 <LeaderList title="Goals" playerHref={player} entries={leaders.goals.slice(0, 4).map(r => ({ player: r.player, team: r.team, value: String(r.g) }))} />
+                <LeaderList title="Assists" playerHref={player} entries={leaders.assists.slice(0, 4).map(r => ({ player: r.player, team: r.team, value: String(r.a) }))} />
                 <LeaderList title="Goals-against average" playerHref={player} entries={leaders.gaa.slice(0, 4).map(r => ({ player: r.player, team: r.team, value: fixed(r.gaa, 2) }))} />
                 <LeaderList title="Save percentage" playerHref={player} entries={leaders.svPct.slice(0, 4).map(r => ({ player: r.player, team: r.team, value: pct(r.svPct) }))} />
+                <LeaderList title="Goalie wins" playerHref={player} entries={leaders.wins.filter(r => r.w > 0).slice(0, 4).map(r => ({ player: r.player, team: r.team, value: String(r.w) }))} />
+              </div>
+            </Card>
+          )}
+
+          {season && (
+            <Card>
+              <div className="p-5">
+                <CalendarPlus className="size-6 text-accent" aria-hidden />
+                <p className="mt-2 font-display text-xl font-bold uppercase text-slate-900">Never miss a game</p>
+                <p className="mt-1 text-sm text-slate-600">Add the full league schedule, or just your team, to your Google, Apple or Outlook calendar. It updates by itself.</p>
+                <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+                  <a href={`webcal://${(await headers()).get('host') ?? ''}/api/v2/leagues/${league.slug}/calendar.ics`} className="font-semibold text-brand hover:underline">Subscribe to the league calendar</a>
+                  <Link href={href(site, '/schedule')} className="text-slate-600 hover:text-slate-900 hover:underline">One team's games</Link>
+                </div>
               </div>
             </Card>
           )}

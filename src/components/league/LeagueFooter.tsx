@@ -55,6 +55,7 @@ export async function LeagueFooter({ site }: { site: Site }) {
             <Link href={href(site, '/search')} className="hover:text-slate-800">Player search</Link>
             <Link href={href(site, '/seasons')} className="hover:text-slate-800">Season archive</Link>
             <Link href={href(site, '/suspensions')} className="hover:text-slate-800">Suspensions</Link>
+            <Link href={href(site, '/lists')} className="hover:text-slate-800">Player lists</Link>
           </span>
         </nav>
         <p className="sm:text-right">
