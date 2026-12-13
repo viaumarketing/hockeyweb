@@ -82,7 +82,9 @@ export function parseSubscription(raw: unknown): PushSub | null {
   const auth = fromB64url(String(r.keys?.auth ?? ''));
   if (!p256dh || p256dh.length !== 65 || p256dh[0] !== 4 || !auth || auth.length !== 16) return null;
   try {
-    createECDH('prime256v1').computeSecret(p256dh); // throws for a point that isn't on the curve
+    const ecdh = createECDH('prime256v1');
+    ecdh.generateKeys();
+    ecdh.computeSecret(p256dh); // throws for a point that isn't on the curve
   } catch {
     return null;
   }
