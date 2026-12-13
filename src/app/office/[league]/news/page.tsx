@@ -34,6 +34,8 @@ export default async function NewsPage({ params, searchParams }: PageProps<'/off
   const tab: Tab = TABS.includes(sp.tab as Tab) ? (sp.tab as Tab) : 'all';
   const team = typeof sp.team === 'string' ? sp.team : '';
   const q = typeof sp.q === 'string' ? sp.q.trim().slice(0, 80) : '';
+  // recaps only (the game recaps the site writes), or the other stories only
+  const kind = sp.kind === 'recap' || sp.kind === 'story' ? sp.kind : '';
   const page = Math.max(1, Math.min(500, Number(sp.page) || 1));
 
   const teamRows = await db.select({ id: teams.id, city: teams.city, name: teams.name, abbr: teams.abbr }).from(teams)
@@ -45,6 +47,7 @@ export default async function NewsPage({ params, searchParams }: PageProps<'/off
   if (!all) base.push(mine.length ? inArray(news.teamId, mine) : sql`false`);
   if (team === 'league') base.push(isNull(news.teamId));
   else if (/^\d+$/.test(team)) base.push(eq(news.teamId, Number(team)));
+  if (kind) base.push(eq(news.kind, kind));
   if (q) {
     const like = `%${q.replace(/[%_\\]/g, m => `\\${m}`)}%`;
     base.push(or(ilike(news.title, like), ilike(news.summary, like))!);
@@ -73,7 +76,7 @@ export default async function NewsPage({ params, searchParams }: PageProps<'/off
 
   const link = (p: Record<string, string | number | undefined>) => {
     const u = new URLSearchParams();
-    const merged = { tab, team, q, ...p };
+    const merged = { tab, team, q, kind, ...p };
     for (const [k, v] of Object.entries(merged)) if (v && !(k === 'tab' && v === 'all') && !(k === 'page' && String(v) === '1')) u.set(k, String(v));
     const s = u.toString();
     return `${o.base}/news${s ? `?${s}` : ''}`;
@@ -84,7 +87,7 @@ export default async function NewsPage({ params, searchParams }: PageProps<'/off
     { key: 'scheduled', label: 'Scheduled', count: counts.scheduled },
     { key: 'published', label: 'Published', count: counts.published },
   ].map(t => ({ ...t, href: link({ tab: t.key, page: undefined }) }));
-  const filtered = !!(team || q);
+  const filtered = !!(team || q || kind);
 
   return (
     <>
@@ -108,8 +111,13 @@ export default async function NewsPage({ params, searchParams }: PageProps<'/off
             {teamRows.filter(t => all || mine.includes(t.id)).map(t => <option key={t.id} value={t.id}>{teamName.get(t.id)}</option>)}
           </Select>
         )}
+        <Select name="kind" defaultValue={kind} aria-label="Kind of story" className="w-auto min-w-0 flex-1 sm:max-w-44 sm:flex-none">
+          <option value="">Stories and recaps</option>
+          <option value="recap">Game recaps only</option>
+          <option value="story">Stories only</option>
+        </Select>
         <Button type="submit" variant="secondary">Show</Button>
-        {filtered && <Link href={link({ team: '', q: '', page: undefined })} className="text-sm font-medium text-slate-500 hover:text-slate-800">Clear</Link>}
+        {filtered && <Link href={link({ team: '', q: '', kind: '', page: undefined })} className="text-sm font-medium text-slate-500 hover:text-slate-800">Clear</Link>}
       </form>
 
       <Card>
