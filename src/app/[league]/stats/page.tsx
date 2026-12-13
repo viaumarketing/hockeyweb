@@ -20,7 +20,8 @@ import { goalieStatsFor, leadersFor, seasonTeamList, skaterStatsFor, teamStatsFo
 import { href, listSeasons, pickSeason } from '@/lib/leagues';
 import { leagueFeatures } from '@/lib/leagues/features';
 import { intParam, one, siteOr404, typeParam } from '@/lib/site/params';
-import { GOALIE_COLUMNS, SKATER_COLUMNS, sortRows, TEAM_COLUMNS, visibleColumns, type SortDir } from '@/lib/site/stat-columns';
+import type { SortDir } from '@/lib/site/stat-columns';
+import { goalieTable, skaterTable, teamTable } from '@/lib/site/stat-tables';
 import { findTeam } from '@/lib/site/teams';
 
 const PER_PAGE = 50;
@@ -76,14 +77,7 @@ export default async function StatsPage({ params, searchParams }: PageProps<'/[l
   const sortProps = (key: string | null, d: SortDir) => ({ key, dir: d, link: (k: string, nd: SortDir) => link({ sort: k, dir: nd, page: null }) });
 
   if (tab === 'skaters') {
-    let rows = skAll.filter(r => r.position !== 'G' && r.gp > 0);
-    if (team) rows = rows.filter(r => r.teamId === team.id);
-    if (pos === 'D') rows = rows.filter(r => r.position === 'D');
-    if (pos === 'F') rows = rows.filter(r => r.position !== 'D');
-    const cols = visibleColumns(SKATER_COLUMNS, rows);
-    const key = cols.some(c => c.key === sortKey) ? sortKey! : 'pts';
-    const d = dir ?? 'desc';
-    rows = sortRows(rows, cols, key, d, (a, b) => b.pts - a.pts || b.g - a.g || a.gp - b.gp || a.lastName.localeCompare(b.lastName));
+    const { rows, cols, key, dir: d } = skaterTable(skAll, { teamId: team?.id, pos, sort: sortKey, dir });
     count = rows.length;
     pages = Math.max(1, Math.ceil(count / PER_PAGE));
     const at = Math.min(page, pages);
@@ -103,12 +97,7 @@ export default async function StatsPage({ params, searchParams }: PageProps<'/[l
       />
     );
   } else if (tab === 'goalies') {
-    let rows = gAll.filter(r => r.gp > 0);
-    if (team) rows = rows.filter(r => r.teamId === team.id);
-    const cols = visibleColumns(GOALIE_COLUMNS, rows);
-    const key = cols.some(c => c.key === sortKey) ? sortKey! : 'w';
-    const d = dir ?? (cols.find(c => c.key === key)?.lowFirst ? 'asc' : 'desc');
-    rows = sortRows(rows, cols, key, d, (a, b) => b.w - a.w || (a.gaa ?? 99) - (b.gaa ?? 99) || a.lastName.localeCompare(b.lastName));
+    const { rows, cols, key, dir: d } = goalieTable(gAll, { teamId: team?.id, sort: sortKey, dir });
     count = rows.length;
     pages = Math.max(1, Math.ceil(count / PER_PAGE));
     const at = Math.min(page, pages);
@@ -125,10 +114,7 @@ export default async function StatsPage({ params, searchParams }: PageProps<'/[l
       />
     );
   } else {
-    const cols = visibleColumns(TEAM_COLUMNS, tAll);
-    const key = cols.some(c => c.key === sortKey) ? sortKey! : 'gfpg';
-    const d = dir ?? (cols.find(c => c.key === key)?.lowFirst ? 'asc' : 'desc');
-    const rows = sortRows(tAll, cols, key, d, (a, b) => b.gfpg - a.gfpg || a.team.name.localeCompare(b.team.name));
+    const { rows, cols, key, dir: d } = teamTable(tAll, { sort: sortKey, dir });
     count = rows.filter(r => r.gp > 0).length;
     table = (
       <StatTable

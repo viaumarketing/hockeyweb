@@ -1,0 +1,59 @@
+// GET /api/v2/leagues/:slug/teams/:team?season=: a team (by slug or id), its place, its roster
+// with each player's season, its last results and its next games.
+import { goalieStatsFor, scheduleFor, skaterStatsFor, teamRoster } from '@/lib/hockey/queries';
+import { leagueAbsoluteUrl } from '@/lib/leagues';
+import { absolute, ApiError, apiLeague, apiSeason, gameJson, json, preflight, route, seasonJson, statLine, teamJson } from '@/lib/site/api';
+import { GOALIE_COLUMNS, SKATER_COLUMNS } from '@/lib/site/stat-columns';
+import { findTeam, teamPlace } from '@/lib/site/teams';
+import { mediaUrl } from '@/lib/storage-url';
+
+export const dynamic = 'force-dynamic';
+export const OPTIONS = preflight;
+
+export const GET = route<{ slug: string; team: string }>(async (url, { slug, team: key }) => {
+  const league = await apiLeague(slug);
+  const team = await findTeam(league.id, key);
+  if (!team) throw new ApiError(404, 'The league has no team with that slug or id.');
+  const season = await apiSeason(league, url);
+  const [place, roster, games, skaters, goalies, site] = await Promise.all([
+    teamPlace(league, season.id, team.id),
+    teamRoster(league.id, season.id, team.id),
+    scheduleFor(league, season.id, { teamId: team.id }),
+    skaterStatsFor(league, season.id),
+    goalieStatsFor(league, season.id),
+    leagueAbsoluteUrl(league),
+  ]);
+  const regulation = league.rules.periods.count;
+  const sk = new Map(skaters.filter(r => r.teamId === team.id).map(r => [r.playerId, r]));
+  const gl = new Map(goalies.filter(r => r.teamId === team.id).map(r => [r.playerId, r]));
+  const played = games.filter(g => g.status === 'final');
+  const next = games.filter(g => g.status === 'scheduled' || g.status === 'live');
+  return json({
+    season: seasonJson(season),
+    team: {
+      ...teamJson(team),
+      website: team.website,
+      tickets: team.ticketsUrl,
+      social: team.social,
+      founded: team.founded,
+      url: `${site}/teams/${team.slug}`,
+    },
+    standing: place ? {
+      rank: place.row.rank, division: place.divName, divisionPlace: place.divRank, clinched: place.clinched?.mark ?? null,
+      gp: place.row.gp, w: place.row.w, l: place.row.l, otl: place.row.otl, sol: place.row.sol, t: place.row.t, pts: place.row.pts,
+      gf: place.row.gf, ga: place.row.ga, home: place.row.homeRec, away: place.row.awayRec, last10: place.row.l10, streak: place.row.streak,
+    } : null,
+    roster: roster.filter(r => r.status !== 'released' && r.status !== 'traded').map(r => {
+      const p = r.player;
+      const s = p.position === 'G' ? gl.get(p.id) : sk.get(p.id);
+      return {
+        id: p.id, firstName: p.firstName, lastName: p.lastName, number: r.number, position: p.position, letter: r.letter, status: r.status,
+        shoots: p.shoots, height: p.height, weight: p.weight, hometown: p.hometown, photo: absolute(mediaUrl(p.photoKey)),
+        stats: s ? (p.position === 'G' ? statLine(GOALIE_COLUMNS, gl.get(p.id)!) : statLine(SKATER_COLUMNS, sk.get(p.id)!)) : null,
+        url: `${site}/players/${p.id}`,
+      };
+    }),
+    recent: played.slice(-5).reverse().map(g => gameJson(g, site, regulation)),
+    upcoming: next.slice(0, 5).map(g => gameJson(g, site, regulation)),
+  }, 120);
+});
