@@ -1,14 +1,11 @@
 // Where the scoring console meets modules built separately.
+import { suspendedPlayerIds } from '@/lib/people/discipline';
 
 /**
- * HOOK POINT (people module): the players serving a suspension in this game, who are left out of
- * the default lineups and can't be dressed. The people module provides
- * suspendedPlayerIds(leagueId, gameId) in src/lib/people/discipline.ts; wire it in here:
- *
- *   return suspendedPlayerIds(leagueId, gameId);
- *
- * Until then nobody counts as suspended, except players whose roster status is "suspended".
+ * The players serving a suspension in this game (the discipline office keeps them): left out of
+ * the default lineups and can't be dressed. Players whose roster status is "suspended" are
+ * handled by the console itself.
  */
-export async function suspendedForGame(_leagueId: number, _gameId: number): Promise<number[]> {
-  return [];
+export async function suspendedForGame(leagueId: number, gameId: number): Promise<number[]> {
+  return [...(await suspendedPlayerIds(leagueId, gameId))];
 }
