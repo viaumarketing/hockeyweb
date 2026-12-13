@@ -23,19 +23,28 @@ images. Everything else (email, payments, video) is optional and switched on by 
 3. Add a service from this GitHub repository and choose the branch to deploy (`V2`).
    `railway.json` tells Railway to build with the `Dockerfile` and to check `/api/health`
    before a deployment takes traffic.
+4. Generate a domain for the service (Settings → Networking) with target port **3000**, the port
+   the image listens on.
+
+Set the variables (§2) before the first deployment, or redeploy once they are in.
 
 ## 2. Variables on the web service
 
 | Variable | Value | Notes |
 | --- | --- | --- |
 | `DATABASE_URL` | `${{Postgres.DATABASE_URL}}` | The private network address. No TLS is needed there; the public proxy address (`*.proxy.rlwy.net`) gets TLS automatically. Override with `DATABASE_SSL=disable\|require\|verify`. |
-| Bucket credentials | Add them from the Bucket with the **AWS SDK** preset | The preset sets `AWS_ENDPOINT_URL`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_S3_BUCKET_NAME`, `AWS_DEFAULT_REGION` and `AWS_S3_URL_STYLE`, which Sportnex reads as they are. You can instead set `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_ENDPOINT` (`https://storage.railway.app`) and `S3_REGION` from the Bucket's Credentials tab. |
+| `S3_BUCKET` | `${{sportnex-files.BUCKET}}` | References to the Bucket's own variables (the Bucket here is named `sportnex-files`; use your Bucket's name), so the service always has its current keys. |
+| `S3_ACCESS_KEY_ID` | `${{sportnex-files.ACCESS_KEY_ID}}` | |
+| `S3_SECRET_ACCESS_KEY` | `${{sportnex-files.SECRET_ACCESS_KEY}}` | |
+| `S3_ENDPOINT` | `${{sportnex-files.ENDPOINT}}` | New Buckets answer at `https://t3.storageapi.dev` with virtual-host addresses (`<bucket>.t3.storageapi.dev`), which is what Sportnex uses unless `S3_FORCE_PATH_STYLE=true`. |
+| `S3_REGION` | `${{sportnex-files.REGION}}` | Railway's plain names (`BUCKET`, `ACCESS_KEY_ID`, …) and the `AWS_*` names work too. |
 | `APP_URL` | `https://hockey.example.com` | The platform's address, used in emails and payment pages. Defaults to the service's Railway domain. |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | your email, a long password | Creates the platform owner on first start. Without them the deploy log prints a one-time `/setup?code=…` link instead. Remove them after the first start. |
 | `BASE_DOMAIN` | `hockey.example.com` | Optional. Gives every league `<slug>.hockey.example.com` (see §5). |
 
-Railway provides `PORT` and `RAILWAY_PUBLIC_DOMAIN`; nothing else is required. Every variable is
-listed in [`.env.example`](../.env.example).
+The image listens on `PORT` (3000 unless set). Railway provides `RAILWAY_PUBLIC_DOMAIN`, which
+`APP_URL` falls back to; nothing else is required. Every variable is listed in
+[`.env.example`](../.env.example).
 
 ### Optional services
 

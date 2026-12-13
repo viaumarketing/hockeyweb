@@ -76,7 +76,9 @@ The first line the importer prints says where images are going, so check it.
 **From your computer, with the public addresses** (the simplest way):
 
 - Database: in the Postgres service on Railway, go to **Variables** and copy `DATABASE_PUBLIC_URL`
-  (its host ends in `.proxy.rlwy.net`). TLS is turned on automatically for that host. `DATABASE_SSL`
+  (its host ends in `.proxy.rlwy.net`). If it isn't there, the database has no public address yet:
+  turn on a TCP proxy for port 5432 under the Postgres service's Settings → Networking, and turn it
+  off again after the import. TLS is turned on automatically for that host. `DATABASE_SSL`
   (`require`, `verify` or `disable`) overrides it.
 - Bucket: copy the bucket's credentials into `S3_BUCKET`, `S3_ACCESS_KEY_ID`,
   `S3_SECRET_ACCESS_KEY`, `S3_ENDPOINT` and `S3_REGION`. Railway's own names (`BUCKET`,
@@ -84,7 +86,7 @@ The first line the importer prints says where images are going, so check it.
 
 ```sh
 export DATABASE_URL='postgresql://postgres:…@….proxy.rlwy.net:…/railway'
-export S3_BUCKET='…' S3_ACCESS_KEY_ID='…' S3_SECRET_ACCESS_KEY='…' S3_ENDPOINT='https://storage.railway.app'
+export S3_BUCKET='…' S3_ACCESS_KEY_ID='…' S3_SECRET_ACCESS_KEY='…' S3_ENDPOINT='https://t3.storageapi.dev'
 
 npm run import:v1 -- --db ~/Downloads/league-2026-12-12-1930.db --uploads ./uploads \
   --v1-url https://www.yourleague.ca --slug tjhl --owner-email you@example.com --dry-run
