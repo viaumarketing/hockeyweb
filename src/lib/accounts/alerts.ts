@@ -2,10 +2,12 @@
 // score, and games postponed or cancelled. Each is opt-in (account → Following & alerts), goes to a
 // confirmed address only, and carries a link (and the List-Unsubscribe headers) that turns it off
 // in one click. alerts_sent holds one row per email sent, so a retried job never sends twice.
+// A league can turn its fans' alerts off, and choose the hour of the game-day email (Fans & alerts).
 import { and, asc, eq, inArray, isNotNull, isNull, lt, sql } from 'drizzle-orm';
 import { db } from '@/db';
 import { alertsSent, gameEvents, games, leagues, players, teamFollows, teams, users, venues } from '@/db/schema';
-import type { AlertPrefs } from '@/db/schema/types';
+import type { AlertPrefs, LeagueSettings } from '@/db/schema/types';
+import { fanAlertSettings, GAMEDAY_UNTIL } from './alert-settings';
 import { hmac, safeEqual } from '@/lib/auth/tokens';
 import { addDays, formatDay, formatTime, localParts, todayIn } from '@/lib/dates';
 import { env } from '@/lib/env';
@@ -19,8 +21,8 @@ import { platformKey } from './keys';
 // ---------------------------------------------------------------------------------------------
 
 export type EmailAlertKind = 'gameday' | 'finals' | 'changes';
-/** The alert settings as stored, with the one this module adds (emails about postponed games). */
-export type Prefs = AlertPrefs & { emailChanges?: boolean };
+/** The alert settings as stored. */
+export type Prefs = AlertPrefs;
 type EmailPref = 'emailGameDay' | 'emailFinals' | 'emailChanges';
 
 export const EMAIL_ALERTS: { kind: EmailAlertKind; pref: EmailPref; label: string; hint: string; name: string }[] = [
@@ -40,6 +42,14 @@ export function emailAlertsOn(raw: unknown): Record<EmailAlertKind, boolean> {
   return { gameday: p.emailGameDay === true, finals: p.emailFinals === true, changes: p.emailChanges === true };
 }
 
+/** Change some settings, keeping every other one as it is. */
+export async function setAlertPrefs(userId: number, patch: Partial<Record<keyof AlertPrefs, boolean>>): Promise<void> {
+  const clean = Object.fromEntries(Object.entries(patch).filter(([, v]) => typeof v === 'boolean'));
+  if (!Object.keys(clean).length) return;
+  await db.update(users).set({ alertPrefs: sql`coalesce(${users.alertPrefs}, '{}'::jsonb) || ${JSON.stringify(clean)}::jsonb` })
+    .where(eq(users.id, userId));
+}
+
 /** Change some alert emails, keeping every other setting (phone alerts, staff emails) as it is. */
 export async function setEmailAlerts(userId: number, on: Partial<Record<EmailAlertKind, boolean>>): Promise<void> {
   const patch: Partial<Record<EmailPref, boolean>> = {};
@@ -53,8 +63,10 @@ export async function setEmailAlerts(userId: number, on: Partial<Record<EmailAle
 // The link that turns them off
 // ---------------------------------------------------------------------------------------------
 
-export type UnsubscribeKind = EmailAlertKind | 'all';
-const UNSUB_KINDS: UnsubscribeKind[] = ['gameday', 'finals', 'changes', 'all'];
+/** office: the league office's emails to its staff; report: the daily report; all: every alert email. */
+export type UnsubscribeKind = EmailAlertKind | 'office' | 'report' | 'all';
+const UNSUB_KINDS: UnsubscribeKind[] = ['gameday', 'finals', 'changes', 'office', 'report', 'all'];
+const UNSUB_NAMES: Record<'office' | 'report' | 'all', string> = { office: 'league office emails', report: 'daily report emails', all: 'alert emails' };
 
 async function unsubSig(userId: number, kind: UnsubscribeKind): Promise<string> {
   return hmac(await platformKey('alerts.unsubscribe'), `unsub:${userId}:${kind}`).slice(0, 32);
@@ -84,14 +96,17 @@ export async function readUnsubscribeToken(token: unknown): Promise<UnsubscribeL
   if (!UNSUB_KINDS.includes(kind) || !safeEqual(m[3], await unsubSig(userId, kind))) return null;
   const [u] = await db.select({ id: users.id, email: users.email }).from(users).where(eq(users.id, userId)).limit(1);
   if (!u) return null;
-  return { userId, kind, email: u.email, name: kind === 'all' ? 'alert emails' : EMAIL_ALERTS.find(a => a.kind === kind)!.name };
+  const name = kind === 'office' || kind === 'report' || kind === 'all' ? UNSUB_NAMES[kind] : EMAIL_ALERTS.find(a => a.kind === kind)!.name;
+  return { userId, kind, email: u.email, name };
 }
 
-/** Turn one kind of alert email off, or all of them. */
+/** Turn one kind of alert email off, or all of them (office emails and the daily report too). */
 export async function turnOffEmails(userId: number, kind: UnsubscribeKind): Promise<void> {
-  const off: Partial<Record<EmailAlertKind, boolean>> = {};
-  for (const a of EMAIL_ALERTS) if (kind === 'all' || kind === a.kind) off[a.kind] = false;
-  await setEmailAlerts(userId, off);
+  const off: Partial<Record<keyof AlertPrefs, boolean>> = {};
+  for (const a of EMAIL_ALERTS) if (kind === 'all' || kind === a.kind) off[a.pref] = false;
+  if (kind === 'all' || kind === 'office') off.staffEmail = false;
+  if (kind === 'all' || kind === 'report') off.dailyReport = false;
+  await setAlertPrefs(userId, off);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -109,21 +124,21 @@ export function deliverable(email: string): boolean {
 }
 
 /** Claim an email before sending it: false when it was sent already (or is being sent). */
-export async function claimAlert(key: string, info: { kind: string; leagueId?: number | null; gameId?: number | null; title?: string | null }): Promise<boolean> {
+export async function claimAlert(key: string, info: { kind: string; leagueId?: number | null; gameId?: number | null; title?: string | null; emails?: number }): Promise<boolean> {
   const rows = await db.insert(alertsSent).values({
-    key, kind: info.kind, leagueId: info.leagueId ?? null, gameId: info.gameId ?? null, title: info.title?.slice(0, 300) ?? null, emails: 1,
+    key, kind: info.kind, leagueId: info.leagueId ?? null, gameId: info.gameId ?? null, title: info.title?.slice(0, 300) ?? null, emails: info.emails ?? 1,
   }).onConflictDoNothing().returning({ key: alertsSent.key });
   return rows.length > 0;
 }
 
-async function releaseAlert(key: string): Promise<void> {
+export async function releaseAlert(key: string): Promise<void> {
   await db.delete(alertsSent).where(eq(alertsSent.key, key));
 }
 
-/** Old rows: kept 60 days (long enough that no job retries past it). */
+/** Old email rows (fans', the office's, the daily report's): kept 60 days, long enough that no job retries past it. */
 export async function pruneAlerts(now = Date.now()): Promise<number> {
   const gone = await db.delete(alertsSent)
-    .where(and(lt(alertsSent.createdAt, new Date(now - 60 * 86_400_000)), sql`${alertsSent.kind} like 'email-%'`))
+    .where(and(lt(alertsSent.createdAt, new Date(now - 60 * 86_400_000)), sql`(${alertsSent.kind} like 'email-%' or ${alertsSent.kind} like 'office-%' or ${alertsSent.kind} like 'report%')`))
     .returning({ key: alertsSent.key });
   return gone.length;
 }
@@ -156,23 +171,24 @@ async function sendAlert(fan: Fan, kind: EmailAlertKind, m: { subject: string; h
 }
 
 type TeamBits = { id: number; city: string; name: string; abbr: string };
-interface GameInfo {
+export interface GameInfo {
   g: typeof games.$inferSelect;
   home: TeamBits;
   away: TeamBits;
-  league: { id: number; slug: string; name: string; shortName: string | null; timezone: string; status: string };
+  league: { id: number; slug: string; name: string; shortName: string | null; timezone: string; status: string; settings: LeagueSettings };
   venue: string | null;
 }
 
-async function gameInfo(gameId: number): Promise<GameInfo | null> {
+/** A game to tell fans about: null when its league isn't running or has turned its fans' alerts off. */
+export async function gameInfo(gameId: number): Promise<GameInfo | null> {
   const [g] = await db.select().from(games).where(eq(games.id, gameId)).limit(1);
   if (!g) return null;
-  const [league] = await db.select({ id: leagues.id, slug: leagues.slug, name: leagues.name, shortName: leagues.shortName, timezone: leagues.timezone, status: leagues.status })
+  const [league] = await db.select({ id: leagues.id, slug: leagues.slug, name: leagues.name, shortName: leagues.shortName, timezone: leagues.timezone, status: leagues.status, settings: leagues.settings })
     .from(leagues).where(eq(leagues.id, g.leagueId)).limit(1);
   const ts = await db.select({ id: teams.id, city: teams.city, name: teams.name, abbr: teams.abbr }).from(teams).where(inArray(teams.id, [g.homeTeamId, g.awayTeamId]));
   const home = ts.find(t => t.id === g.homeTeamId);
   const away = ts.find(t => t.id === g.awayTeamId);
-  if (!league || !home || !away || league.status !== 'active') return null;
+  if (!league || !home || !away || league.status !== 'active' || !fanAlertSettings(league.settings).on) return null;
   let venue = g.venueName;
   if (!venue && g.venueId) venue = (await db.select({ name: venues.name }).from(venues).where(eq(venues.id, g.venueId)).limit(1))[0]?.name ?? null;
   return { g, home, away, league, venue };
@@ -208,7 +224,7 @@ export async function finalStory(x: GameInfo): Promise<{ title: string; lines: s
 }
 
 /** Today in the league, or yesterday (a late game ends after midnight). */
-function nearToday(day: string, tz: string, now: number, back: number, ahead: number): boolean {
+export function nearToday(day: string, tz: string, now: number, back: number, ahead: number): boolean {
   const today = todayIn(tz, now);
   return day >= addDays(today, -back) && day <= addDays(today, ahead);
 }
@@ -271,9 +287,6 @@ export async function sendChangeEmails(gameId: number, status: 'postponed' | 'ca
   return { sent };
 }
 
-const GAMEDAY_FROM = 8;
-const GAMEDAY_UNTIL = 20;
-
 function zoneAbbr(tz: string, at: number): string {
   try {
     return new Intl.DateTimeFormat('en-US', { timeZone: tz, timeZoneName: 'short' }).formatToParts(new Date(at)).find(p => p.type === 'timeZoneName')?.value || '';
@@ -283,9 +296,10 @@ function zoneAbbr(tz: string, at: number): string {
 }
 
 /**
- * Game-day emails: once a day for each fan who wants them, from 8 in the morning (their time
- * zone, or their team's) until 8 at night, about their teams' games still to come today. One email
- * whatever the number of teams and leagues. Runs every 15 minutes.
+ * Game-day emails: once a day for each fan who wants them, from the league's hour in the morning
+ * (8 unless it chose another; the fan's time zone, or their team's) until 8 at night, about their
+ * teams' games still to come today. One email whatever the number of teams and leagues. Runs every
+ * 15 minutes.
  */
 export async function sendGameDayEmails(now = Date.now()): Promise<{ sent: number }> {
   const fans = await db.select({
@@ -296,8 +310,9 @@ export async function sendGameDayEmails(now = Date.now()): Promise<{ sent: numbe
 
   // today's games still to come, in each league's own time
   const leagueIds = [...new Set(fans.map(f => f.leagueId))];
-  const ls = await db.select({ id: leagues.id, slug: leagues.slug, name: leagues.name, shortName: leagues.shortName, timezone: leagues.timezone })
-    .from(leagues).where(and(inArray(leagues.id, leagueIds), eq(leagues.status, 'active')));
+  const ls = (await db.select({ id: leagues.id, slug: leagues.slug, name: leagues.name, shortName: leagues.shortName, timezone: leagues.timezone, settings: leagues.settings })
+    .from(leagues).where(and(inArray(leagues.id, leagueIds), eq(leagues.status, 'active'))))
+    .map(l => ({ ...l, alerts: fanAlertSettings(l.settings) })).filter(l => l.alerts.on);
   if (!ls.length) return { sent: 0 };
   const today = new Map(ls.map(l => [l.id, localParts(now, l.timezone)]));
   const days = [...new Set([...today.values()].map(p => p.date))];
@@ -329,10 +344,11 @@ export async function sendGameDayEmails(now = Date.now()): Promise<{ sent: numbe
   const due: { fan: Fan; list: (typeof upcoming)[number][]; tz: string; key: string; date: string }[] = [];
   for (const { fan, games: gs } of people.values()) {
     const list = [...gs.values()].sort((a, b) => (a.startsAt?.getTime() ?? 0) - (b.startsAt?.getTime() ?? 0) || a.id - b.id);
-    const tz = fan.timezone || leagueOf.get(list[0].leagueId)!.timezone;
+    const first = leagueOf.get(list[0].leagueId)!;
+    const tz = fan.timezone || first.timezone;
     const local = localParts(now, tz);
     const hour = Number(local.time.slice(0, 2));
-    if (hour < GAMEDAY_FROM || hour >= GAMEDAY_UNTIL) continue;
+    if (hour < first.alerts.gamedayHour || hour >= GAMEDAY_UNTIL) continue;
     due.push({ fan, list, tz, key: `gameday:${local.date}:u${fan.id}`, date: local.date });
   }
   if (!due.length) return { sent: 0 };

@@ -10,7 +10,7 @@ const nextConfig: NextConfig = {
   // `Cache-Control: no-transform`, which the compressor respects. Pages are still compressed.
   compress: true,
   // Packages that talk to the network or load native code stay outside the server bundle.
-  serverExternalPackages: ['pg', 'pg-boss', '@aws-sdk/client-s3', '@aws-sdk/s3-request-presigner', 'stripe'],
+  serverExternalPackages: ['pg', 'pg-boss', '@aws-sdk/client-s3', '@aws-sdk/s3-request-presigner', 'stripe', 'web-push'],
   turbopack: {
     root: process.cwd(),
     rules: {

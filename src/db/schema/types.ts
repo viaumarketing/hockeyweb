@@ -68,7 +68,11 @@ export interface AlertPrefs {
   changes?: boolean;
   emailGameDay?: boolean;
   emailFinals?: boolean;
+  emailChanges?: boolean;
+  /** league office emails (trades, waivers, suspensions, penalties to review); on unless turned off */
   staffEmail?: boolean;
+  /** the same as phone alerts; on unless turned off */
+  staffPush?: boolean;
   dailyReport?: boolean;
 }
 

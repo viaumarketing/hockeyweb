@@ -8,10 +8,8 @@ import { gameEvents, games, incidentReports, penaltyReviews, players, seasons, s
 import { invalidateLeague } from '@/lib/cache';
 import { isIsoDay, todayIn } from '@/lib/dates';
 import { withFlash, type FormState } from '@/lib/forms';
-import { env } from '@/lib/env';
-import { sendMail } from '@/lib/mail';
 import { adminOffice, audited, idOf, type Office } from '@/lib/people/context';
-import { getSuspension, teamManagers } from '@/lib/people/discipline';
+import { getSuspension } from '@/lib/people/discipline';
 import { multiline, refuse } from '@/lib/people/forms';
 import { isKind, REPORT_DECISIONS, REPORT_KINDS } from '@/lib/people/suspensions';
 
@@ -111,24 +109,6 @@ async function readSuspension(o: Office, fd: FormData) {
   };
 }
 
-/** The team's managers hear about it (the office sees it on the page). */
-async function tellTeam(o: Office, teamId: number, id: number, who: string, length: string, infraction: string) {
-  try {
-    const managers = await teamManagers(o.league.id, teamId);
-    for (const m of managers) {
-      await sendMail({
-        to: m.email, userId: m.id, leagueId: o.league.id, kind: 'discipline',
-        subject: `${who} is suspended: ${length}`,
-        heading: `${who} is suspended`,
-        lines: [`The ${o.league.name} suspended ${who}: ${length}, for ${infraction}.`, 'The games are counted from the schedule; the game sheets and rosters show who can’t play.'],
-        button: { label: 'See the suspension', url: `${env.appUrl}/${o.league.slug}` },
-      });
-    }
-  } catch (err) {
-    console.warn(`[discipline] couldn’t tell the team about suspension ${id}:`, (err as Error).message);
-  }
-}
-
 export async function createSuspension(slug: string, _prev: FormState, fd: FormData): Promise<FormState> {
   const o = await adminOffice(slug);
   const r = await readSuspension(o, fd);
@@ -144,7 +124,6 @@ export async function createSuspension(slug: string, _prev: FormState, fd: FormD
   });
   invalidateLeague(o.league.id);
   const length = r.row.kind === 'games' ? `${r.row.games} game${r.row.games === 1 ? '' : 's'}` : r.row.kind === 'date' ? `until ${r.row.endDate}` : 'until the league lifts it';
-  await tellTeam(o, r.team.id, id, r.row.personName, length, r.row.infraction);
   redirect(withFlash(`${o.base}/discipline/suspensions/${id}`, { ok: `${r.row.personName} is suspended (${length}). Game sheets and rosters show it now.` }));
 }
 
