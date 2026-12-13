@@ -4,13 +4,18 @@ import Link from 'next/link';
 import { useActionState, useState } from 'react';
 import { AuthNotice } from '@/components/account/AuthShell';
 import { PasswordField } from '@/components/account/PasswordField';
-import { Field, Input } from '@/components/ui/Field';
+import { Field, Input, Select } from '@/components/ui/Field';
 import { Notice } from '@/components/ui/Notice';
 import { SubmitButton } from '@/components/ui/SubmitButton';
 import type { FormState } from '@/lib/forms';
 import { signupAction } from './actions';
 
-export function SignupForm({ next }: { next: string }) {
+export function SignupForm({ next, teams = [], team = null }: {
+  next: string;
+  /** teams to follow from the start, by league */
+  teams?: { league: string; options: { id: number; label: string }[] }[];
+  team?: number | null;
+}) {
   const [state, action] = useActionState<FormState, FormData>(signupAction, {});
   const [email, setEmail] = useState('');
   const [name, setName] = useState('');
@@ -40,6 +45,18 @@ export function SignupForm({ next }: { next: string }) {
           aria-invalid={fe.email ? true : undefined} onChange={e => setEmail(e.target.value)} />
       </Field>
       <PasswordField error={fe.password} email={email || state.values?.email} personName={name || state.values?.name} />
+      {teams.length > 0 && (
+        <Field label="Your team (optional)" htmlFor="team" hint="We’ll follow it for you: its games and scores come first, and you can turn on alerts.">
+          <Select id="team" name="team" defaultValue={String((state.values?.team as string | undefined) ?? team ?? '')}>
+            <option value="">No team for now</option>
+            {teams.map(g => (
+              <optgroup key={g.league} label={g.league}>
+                {g.options.map(o => <option key={o.id} value={o.id}>{o.label}</option>)}
+              </optgroup>
+            ))}
+          </Select>
+        </Field>
+      )}
       <SubmitButton className="w-full" size="lg" variant="accent" pendingText="Creating your account…">Create my account</SubmitButton>
       <p className="text-center text-xs text-slate-500">Free. Follow teams in any league, get alerts, and keep your passes in one place.</p>
     </form>

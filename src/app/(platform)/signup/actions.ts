@@ -1,6 +1,7 @@
 'use server';
 import { redirect } from 'next/navigation';
 import { sendAlreadyRegistered, sendVerifyEmail } from '@/lib/accounts/emails';
+import { followTeam } from '@/lib/accounts/follows';
 import { within } from '@/lib/accounts/limits';
 import { newPasswordProblem } from '@/lib/accounts/password-strength';
 import { signIn } from '@/lib/accounts/sessions';
@@ -15,7 +16,8 @@ export async function signupAction(_prev: FormState, fd: FormData): Promise<Form
   const email = normalizeEmail(String(fd.get('email') || ''));
   const password = String(fd.get('password') || '');
   const next = safeNext(fd.get('next'), '/my');
-  const values = { name, email };
+  const team = Number(fd.get('team')) || null;
+  const values = { name, email, team: team ? String(team) : '' };
   // a form filled in by a program (it fills the field people can't see): nothing happens
   if (String(fd.get('website') || '').trim()) return { ok: true, message: 'check-email', values: { email } };
   const fieldErrors: Record<string, string> = {};
@@ -33,6 +35,8 @@ export async function signupAction(_prev: FormState, fd: FormData): Promise<Form
     if (existing && !existing.disabledAt && (await within('emailTo', `exists:${email}`))) await sendAlreadyRegistered(existing);
     return { ok: true, message: 'check-email', values: { email } };
   }
+  // the team they picked, followed from the start (a team no longer playing is skipped)
+  if (team) await followTeam(user.id, team).catch(() => false);
   await sendVerifyEmail(user);
   await signIn(user.id);
   const to = next === '/my' ? '/my?welcome=1' : next;

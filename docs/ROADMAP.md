@@ -24,32 +24,23 @@
 | Game video, live and replays | Yes |
 | Video passes | Replaced by **packages**, which can cover many leagues, plus game passes |
 | Embeds, JSON API, calendar feeds | Yes (`/api/v2`, RSS, ICS, embeds) |
-| **Live draft room** | Not yet (see below) |
-| **Browser push alerts** | Not yet; email alerts only |
-| **Daily report email for team managers** | Not yet |
-| **Career milestones** (first goal, 100th point) on game pages | Not yet |
+| Live draft room | Yes: order (snake, standings, lottery), prospects, a live room with the clock, a public board and API |
+| Browser push alerts | Yes: game start, goals, finals and postponements, plus office alerts for staff |
+| Daily report email for team managers | Yes, at the league's hour, with a preview in the office |
+| Career milestones (first goal, 100th point) on game pages | Yes, once a league says its site has every game |
+| Team managers in trades, waivers and lists | Yes, from their own accounts |
+| Public suspensions, player lists, search, season archive | Yes |
+| Scoring console: incident reports, player shots and time on ice, shortcuts, opening offline | Yes |
 | Downloadable nightly backups | Covered by Railway's database backups ([guide](DEPLOY-RAILWAY.md#7-backups-and-operations)) |
 
 ## Next
 
-1. **Draft room.**
-   - A live board where teams pick in turn and fans follow along.
-   - The tables already exist: `drafts`, `draft_order`, `draft_picks` and `draft_prospects`.
-   - The V1 importer brings past drafts across, and trades already move draft picks.
-2. **Team managers in trades and lists.**
-   - Propose and answer trades, and edit protected lists, from their own accounts.
-   - Today the league office does this for them.
-3. **Browser push alerts.**
-   - A team's game starts, a goal, the final score.
-   - The `push_subscriptions` table exists; this needs a service worker and VAPID keys.
-4. **Daily report.** One morning email to each team manager with the day's trades, waivers and
-   suspensions.
-5. **Milestones.**
-   - A first goal, a 100th point or a hat trick, noted on the game page and in the recap.
-   - They would come from the totals the record book already computes.
-6. **Player search** across a league, and across the platform.
-7. **Console without a connection.** The scoring console already queues its changes on a weak
-   connection. A service worker would also let it open with no connection at all.
+1. **Drafted-by on player and team pages**, and draft pages in the sitemap.
+2. **Email a team when it's on the clock** in a live draft.
+3. **A directory of team websites** (`/<league>/sites`), and canonical addresses between a team
+   site's three addresses.
+4. **Push on iPhone** needs the site added to the Home Screen (iOS 16.4 or later); a short guide
+   for fans.
 
 ## Before going live
 

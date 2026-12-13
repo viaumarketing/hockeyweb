@@ -1,6 +1,7 @@
 // Following & alerts: the teams and leagues a person follows (they shape My Hockey and alerts),
-// finding more, and which alert emails they get.
-import { AlertTriangle, BellRing, Search, Star } from 'lucide-react';
+// finding more, which alert emails they get, alerts on their phone or computer, and (for people who
+// run a league or a team) the league office's emails and alerts.
+import { AlertTriangle, BellRing, Briefcase, Search, Smartphone, Star } from 'lucide-react';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { FollowToggle } from '@/components/account/FollowToggle';
@@ -9,14 +10,21 @@ import { Card, CardBody, CardHeader } from '@/components/ui/Card';
 import { Empty } from '@/components/ui/Empty';
 import { SubmitButton } from '@/components/ui/SubmitButton';
 import { PillLinks } from '@/components/ui/Tabs';
+import { wantsReport, wantsStaffEmail, wantsStaffPush } from '@/lib/accounts/alert-settings';
 import { EMAIL_ALERTS, emailAlertsOn } from '@/lib/accounts/alerts';
 import { followedLeagueIds, followedTeams, teamsToPick } from '@/lib/accounts/follows';
+import { PUSH_ALERTS, pushAlertsOn } from '@/lib/accounts/game-push';
+import { devicesOf, vapidPublicKey } from '@/lib/accounts/push';
 import { userById } from '@/lib/accounts/users';
 import { requireViewer } from '@/lib/auth/viewer';
 import { cx } from '@/lib/cx';
+import { relativeTime } from '@/lib/dates';
 import { listLeagues } from '@/lib/leagues';
 import { resendVerifyAction } from '../actions';
+import { removeDeviceFormAction, savePushAlertsAction, saveStaffAlertsAction } from './actions';
 import { AlertsForm } from './AlertsForm';
+import { DeviceAlerts } from './DeviceAlerts';
+import { PrefsForm } from './PrefsForm';
 
 export const metadata = { title: 'Following & alerts', robots: { index: false } };
 
@@ -25,13 +33,18 @@ export default async function FollowingPage({ searchParams }: PageProps<'/accoun
   const user = await userById(viewer.id);
   if (!user) redirect('/login');
   const sp = await searchParams;
-  const [mine, leagueIds, leagues] = await Promise.all([followedTeams(user.id), followedLeagueIds(user.id), listLeagues()]);
+  const [mine, leagueIds, leagues, devices, publicKey] = await Promise.all([
+    followedTeams(user.id), followedLeagueIds(user.id), listLeagues(), devicesOf(user.id), vapidPublicKey(),
+  ]);
   const wanted = typeof sp.league === 'string' ? sp.league : mine[0]?.leagueSlug;
   const pick = leagues.find(l => l.slug === wanted) ?? leagues[0] ?? null;
   const pickTeams = pick ? await teamsToPick(pick.id) : [];
   const highlight = Number(sp.team) || null;
   const followingIds = new Set(mine.map(t => t.id));
   const on = emailAlertsOn(user.alertPrefs);
+  const pushOn = pushAlertsOn(user.alertPrefs);
+  const manager = viewer.memberships.some(m => m.role === 'team');
+  const staff = manager || viewer.memberships.some(m => m.role === 'admin');
   const byLeague = new Map<string, typeof mine>();
   for (const t of mine) byLeague.set(t.leagueName, [...(byLeague.get(t.leagueName) || []), t]);
   const followedLeagues = leagues.filter(l => leagueIds.includes(l.id));
@@ -84,6 +97,52 @@ export default async function FollowingPage({ searchParams }: PageProps<'/accoun
           <AlertsForm options={EMAIL_ALERTS.map(a => ({ kind: a.kind, label: a.label, hint: a.hint, on: on[a.kind] }))} />
         </CardBody>
       </Card>
+
+      <Card>
+        <div id="devices" className="scroll-mt-24" />
+        <CardHeader title="Alerts on your phone or computer" subtitle="Goals, final scores and more about the teams you follow, even when the site isn’t open."
+          action={<Smartphone className="size-5 text-slate-400" aria-hidden />} />
+        <CardBody className="space-y-5">
+          <DeviceAlerts publicKey={publicKey} endpoints={devices.map(d => d.endpoint)} />
+          {devices.length > 0 && (
+            <div>
+              <p className="eyebrow mb-2">Devices with alerts on</p>
+              <ul className="divide-y divide-slate-100 rounded-xl border border-slate-200">
+                {devices.map(d => (
+                  <li key={d.id} className="flex items-center gap-3 px-4 py-2.5 text-sm">
+                    <span className="min-w-0 flex-1">
+                      <span className="font-semibold text-slate-900">{d.device || 'A browser'}</span>
+                      <span className="block text-xs text-slate-500">Turned on {relativeTime(d.createdAt)}{d.lastOkAt ? ` · last alert ${relativeTime(d.lastOkAt)}` : ''}</span>
+                    </span>
+                    <form action={removeDeviceFormAction}>
+                      <input type="hidden" name="id" value={d.id} />
+                      <SubmitButton variant="ghost" size="sm" pendingText="Removing…">Remove</SubmitButton>
+                    </form>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          <PrefsForm action={savePushAlertsAction} legend="Alert me about my teams" button="Save phone alerts"
+            options={PUSH_ALERTS.map(a => ({ name: a.pref, label: a.label, hint: a.hint, on: pushOn[a.pref] }))} />
+        </CardBody>
+      </Card>
+
+      {staff && (
+        <Card>
+          <CardHeader title="League office alerts" subtitle="For the leagues and teams you help run." action={<Briefcase className="size-5 text-slate-400" aria-hidden />} />
+          <CardBody>
+            <PrefsForm action={saveStaffAlertsAction} legend="League office alerts" button="Save office alerts" options={[
+              { name: 'staffEmail', label: 'Office emails', hint: 'Trades, waivers, suspensions and penalties to review.', on: wantsStaffEmail(user.alertPrefs) },
+              { name: 'staffPush', label: 'Office alerts on my devices', hint: 'The same, on the devices where alerts are on.', on: wantsStaffPush(user.alertPrefs) },
+              {
+                name: 'dailyReport', label: 'Daily report', on: wantsReport(user.alertPrefs, !manager),
+                hint: manager ? 'A morning email with the last day’s trades, waivers and suspensions, and what’s waiting for you.' : 'A morning email with the last day’s trades, waivers and suspensions, when your league sends it to its admins.',
+              },
+            ]} />
+          </CardBody>
+        </Card>
+      )}
 
       <Card>
         <CardHeader title="Find teams" subtitle="Follow teams in any league on the platform." action={<Search className="size-5 text-slate-400" aria-hidden />} />

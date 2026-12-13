@@ -89,6 +89,11 @@ export const env = {
   get mailFrom() {
     return first('MAIL_FROM');
   },
+  /** the wait between two messages sent to Resend (its limit is 2 a second); 550 ms unless set */
+  get mailGapMs() {
+    const n = Number(first('MAIL_GAP_MS'));
+    return Number.isFinite(n) && n >= 0 ? Math.min(n, 60_000) : 550;
+  },
   get cloudflareAccountId() {
     return first('CLOUDFLARE_ACCOUNT_ID');
   },

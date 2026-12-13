@@ -8,6 +8,7 @@ import { BRAND, isSportnex } from '@/lib/brand';
 import { platformName } from '@/lib/commerce/settings';
 import { env } from '@/lib/env';
 import { defineJob, enqueue } from '@/lib/jobs';
+import { waitMailTurn } from '@/lib/mail-pace';
 import { escapeHtml as esc, isEmail, safeColor } from '@/lib/text';
 
 const KEEP_DAYS = 90;
@@ -148,6 +149,7 @@ defineJob<DeliverJob>({
     const headers = unsubscribe ? { 'List-Unsubscribe': `<${unsubscribe}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } : undefined;
     let why = '';
     try {
+      await waitMailTurn(); // spaced out: Resend takes two a second
       const r = await fetch(env.resendApiUrl, {
         method: 'POST',
         headers: { Authorization: `Bearer ${env.resendApiKey}`, 'Content-Type': 'application/json' },
