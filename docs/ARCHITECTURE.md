@@ -29,7 +29,7 @@ in the console), Cloudflare Stream (no video) and the Claude API (template recap
 | `src/app/office/[league]` | The league office. |
 | `src/app/score/[gameId]` | The scoring console and game sheet. |
 | `src/app/admin` | The platform console (packages, promo codes, sales, revenue, leagues, users, email, system, settings). |
-| `src/app/api` | Health, live updates, the scoring API, Stripe and video webhooks, and the public API (`/api/v2`). |
+| `src/app/api` | Health, live updates, the scoring API, Stripe and video webhooks, game share pictures (`/api/og`) and the public API (`/api/v2`). |
 | `src/app/embed`, `src/app/media` | Embeddable widgets; uploaded files. |
 | `src/lib` | Everything that is not a page, by subject: `hockey` (standings, stats, playoffs, penalties), `scoring`, `site`, `office`, `people`, `commerce`, `video`, `accounts`, `auth`, `live`, `import-v1`. |
 | `src/db` | The Drizzle schema (`schema/*.ts`), the connection, migrations and the audit actor. |
@@ -120,6 +120,7 @@ on a schedule:
 | `scoring.simulate` | Every minute | Plays the demo leagues' games (only leagues marked demo). |
 | `video.sync` | Every 2 minutes | Checks cameras and recordings with Cloudflare Stream. |
 | `people.news-due` | Every 5 minutes | Publishes scheduled news. |
+| `people.waivers` | Every 5 minutes | Closes waiver claims: a claimed player goes to the league to decide, an unclaimed one is released. |
 | `commerce.reconcile` | Every 10 minutes | Checks pending checkouts and subscriptions with Stripe. |
 | `accounts.game-day` | Every 15 minutes | Sends fans' game-day emails. |
 | `housekeeping` | Hourly | Clears expired sessions, sign-in links and rate limits, and old email and Stripe records. |

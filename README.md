@@ -7,9 +7,12 @@ A platform for hockey leagues: many leagues on one site, live scoring, stats, ga
 
 **For fans**
 - Every league has its own website: scores, schedule, standings with clinching marks, stats and
-  leaders, team pages, player profiles, a game centre for every game, playoff brackets and news.
+  leaders, team pages, player profiles, a game centre for every game, playoff brackets, news,
+  transactions, awards and an all-time record book.
 - It works on a league's own subdomain or domain. A team can have a domain of its own.
 - Pages update live while games are on, with no refresh.
+- Every game link shows a picture of the score when it is shared, and leagues can download it for
+  Instagram, Facebook or X.
 - One account across every league: follow teams, get a game-day email and finals, and see "My
   Hockey" on a phone.
 - Live games and replays, unlocked by a package (one league, a bundle, or every league), a pass
@@ -24,12 +27,14 @@ A platform for hockey leagues: many leagues on one site, live scoring, stats, ga
 - News (drafts and scheduled stories), sponsors, a media library, staff with invitations, and
   branding with custom domains.
 - Discipline: suspensions, a penalty review list and referees' incident reports.
+- Trades (two to four teams, with undo), waivers with the league's own rule, protected and
+  affiliate lists, and awards that fill in from the stats.
 - Cameras and video, its own passes and packages, sales and watch-time reports, and a history of
   every change.
 
 **For scorekeepers**
-- A tablet console for the clock, goals, assists, penalties, shots, goalies and shootouts. It keeps
-  working through a weak connection.
+- A start page (`/score`) with today's games, then a tablet console for the clock, goals,
+  assists, penalties, shots, goalies and shootouts. It keeps working through a weak connection.
 - A signed game sheet, and a recap written when the game goes final (by a template, or by Claude
   with an Anthropic key).
 
