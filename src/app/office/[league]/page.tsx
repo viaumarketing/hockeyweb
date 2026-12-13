@@ -14,6 +14,7 @@ import { formatDay, relativeTime } from '@/lib/dates';
 import { leagueTeams } from '@/lib/hockey/queries';
 import { getCurrentSeason } from '@/lib/leagues';
 import { office } from '@/lib/office/context';
+import { attentionItems, officeAttention } from '@/lib/office/attention';
 import { dashboardData, recentChanges, type ActionItem } from '@/lib/office/dashboard';
 import { cx } from '@/lib/cx';
 
@@ -28,11 +29,13 @@ const TONE: Record<ActionItem['tone'], { icon: typeof Info; box: string }> = {
 export default async function OfficeDashboard({ params }: PageProps<'/office/[league]'>) {
   const o = await office((await params).league);
   const season = await getCurrentSeason(o.league.id);
-  const [d, changes, tm] = await Promise.all([
+  const [d, changes, tm, attention] = await Promise.all([
     dashboardData(o, season),
     o.isAdmin ? recentChanges(o.league.id, 8) : Promise.resolve([]),
     leagueTeams(o.league.id),
+    officeAttention(o.league, season).catch(() => null),
   ]);
+  const items = [...d.items, ...(attention ? attentionItems(attention, o, o.base) : [])];
   const canScore = (g: Parameters<typeof canScoreGame>[1]) => canScoreGame(o.viewer, g);
   const b = o.base;
 
@@ -113,9 +116,9 @@ export default async function OfficeDashboard({ params }: PageProps<'/office/[le
 
             <Card>
               <CardHeader title="Needs attention" />
-              {d.items.length ? (
+              {items.length ? (
                 <ul className="divide-y divide-slate-100">
-                  {d.items.map(item => {
+                  {items.map(item => {
                     const t = TONE[item.tone];
                     const Icon = t.icon;
                     return (

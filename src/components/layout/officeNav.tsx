@@ -1,12 +1,15 @@
 // The league office menu, by role. Icons are passed as elements so the client sidebar can show them.
 import {
-  Award, BarChart3, CalendarDays, ClipboardList, CreditCard, Gavel, History, Home, Image, LayoutGrid, ListOrdered,
+  Award, BarChart3, BellRing, CalendarDays, ClipboardList, CreditCard, Gavel, History, Home, Image, LayoutGrid, ListOrdered,
   MapPin, Megaphone, Newspaper, Repeat, Settings, Shield, Shirt, Trophy, UserCog, Video, Whistle,
 } from 'lucide-react';
 import type { NavGroup } from './SideNav';
 import type { LeagueRole } from '@/db/schema/leagues';
 
-export function officeNav(slug: string, roles: { admin: boolean; editor: boolean; scorekeeper: boolean; team: boolean }): NavGroup[] {
+/** badges: counts to show, by the item's path after the office's (movement, playoffs, discipline...). */
+export function officeNav(
+  slug: string, roles: { admin: boolean; editor: boolean; scorekeeper: boolean; team: boolean }, badges: Record<string, string | number> = {},
+): NavGroup[] {
   const b = `/office/${slug}`;
   const groups: NavGroup[] = [{ items: [{ href: b, label: 'Dashboard', icon: <Home />, exact: true }] }];
   const games: NavGroup = { label: 'Game day', items: [
@@ -46,10 +49,17 @@ export function officeNav(slug: string, roles: { admin: boolean; editor: boolean
     ] });
     groups.push({ label: 'Settings', items: [
       { href: `${b}/settings`, label: 'League settings', icon: <Settings /> },
+      { href: `${b}/fans`, label: 'Fans & alerts', icon: <BellRing /> },
       { href: `${b}/rules`, label: 'Rules & standings', icon: <ListOrdered /> },
       { href: `${b}/staff`, label: 'Staff & roles', icon: <UserCog /> },
       { href: `${b}/history`, label: 'Change history', icon: <History /> },
     ] });
+  }
+  for (const g of groups) {
+    for (const item of g.items) {
+      const badge = badges[item.href.slice(b.length + 1).split('/')[0]];
+      if (badge && !item.badge) item.badge = badge;
+    }
   }
   return groups;
 }

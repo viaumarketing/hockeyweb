@@ -9,7 +9,8 @@ import { LeagueMark } from '@/components/league/LeagueMark';
 import { officeLeaguesFor } from '@/lib/auth/office';
 import { isLeagueAdmin, roleLabel, rolesIn } from '@/lib/auth/permissions';
 import { requireLeagueStaff } from '@/lib/auth/viewer';
-import { getLeagueBySlug } from '@/lib/leagues';
+import { getCurrentSeason, getLeagueBySlug } from '@/lib/leagues';
+import { officeAttention, officeBadges } from '@/lib/office/attention';
 import { contrastText, safeColor } from '@/lib/text';
 
 export async function generateMetadata({ params }: LayoutProps<'/office/[league]'>) {
@@ -23,6 +24,10 @@ export default async function OfficeLayout({ children, params }: LayoutProps<'/o
   const viewer = await requireLeagueStaff(league.id);
   const office = await officeLeaguesFor(viewer);
   const flags = roleFlags(rolesIn(viewer, league.id), isLeagueAdmin(viewer, league.id));
+  // the menu's counts: one cached read per league
+  const attention = await officeAttention(league, await getCurrentSeason(league.id)).catch(() => null);
+  const teamIds = viewer.memberships.filter(m => m.leagueId === league.id && m.role === 'team' && m.teamId).map(m => m.teamId!);
+  const badges = attention ? officeBadges(attention, { isAdmin: flags.admin, isScorekeeper: flags.scorekeeper, teamIds }) : {};
   const primary = safeColor(league.primaryColor, '#0b2346');
   const style = { '--brand': primary, '--brand-contrast': contrastText(primary) } as CSSProperties;
   const header = (
@@ -38,7 +43,7 @@ export default async function OfficeLayout({ children, params }: LayoutProps<'/o
     <div style={style} className="min-h-dvh bg-slate-50 lg:flex">
       <SideNav
         header={header}
-        groups={officeNav(league.slug, flags)}
+        groups={officeNav(league.slug, flags, badges)}
         footer={
           <div className="space-y-2">
             <a href={`/${league.slug}`} className="flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-100">
