@@ -26,7 +26,7 @@ export default async function ListsPage({ params }: PageProps<'/office/[league]/
 
   return (
     <>
-      <PageHeader title="Player lists" crumbs={[{ href: `${o.base}/movement`, label: 'Trades, lists & draft' }, { label: 'Player lists' }]} />
+      <PageHeader title="Player lists" crumbs={[{ href: `${o.base}/movement`, label: 'Trades, waivers & lists' }, { label: 'Player lists' }]} />
       <SectionTabs tabs={movementTabs(o.base, { trades: (tc.pending ?? 0) + (tc.league ?? 0), waivers: wc.on + wc.decide })} active="lists" />
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <div className="grid min-w-0 grid-cols-1 content-start gap-6">

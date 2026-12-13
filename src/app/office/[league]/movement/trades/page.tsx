@@ -45,7 +45,7 @@ export default async function TradesPage({ params, searchParams }: PageProps<'/o
     <>
       <PageHeader
         title="Trades"
-        crumbs={[{ href: `${o.base}/movement`, label: 'Trades, lists & draft' }, { label: 'Trades' }]}
+        crumbs={[{ href: `${o.base}/movement`, label: 'Trades, waivers & lists' }, { label: 'Trades' }]}
         actions={<ButtonLink href={`${base}/new`} icon={<Plus className="size-4" />}>New trade</ButtonLink>}
       />
       <SectionTabs tabs={movementTabs(o.base, { trades: waiting, waivers: wc.on + wc.decide })} active="trades" />

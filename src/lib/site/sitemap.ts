@@ -11,7 +11,7 @@ import { getCurrentSeason, type League } from '@/lib/leagues';
 
 const PAGES: [string, number][] = [
   ['/', 1], ['/scores', 0.9], ['/schedule', 0.8], ['/standings', 0.8], ['/stats', 0.7], ['/teams', 0.7],
-  ['/playoffs', 0.6], ['/news', 0.7], ['/records', 0.5], ['/about', 0.4],
+  ['/playoffs', 0.6], ['/news', 0.7], ['/records', 0.5], ['/awards', 0.5], ['/transactions', 0.5], ['/about', 0.4],
 ];
 
 /** `prefix` is '' on the league's own host and '/<slug>' on the platform's. */

@@ -128,7 +128,7 @@ export default async function ListPage({ params, searchParams }: PageProps<'/off
       <PageHeader
         eyebrow={LIST_KINDS[list.kind] ?? 'List'}
         title={list.name}
-        crumbs={[{ href: base, label: 'Trades, lists & draft' }, { href: `${base}/lists`, label: 'Player lists' }, { label: list.name }]}
+        crumbs={[{ href: base, label: 'Trades, waivers & lists' }, { href: `${base}/lists`, label: 'Player lists' }, { label: list.name }]}
         subtitle={list.description || LIST_KIND_HINT[list.kind]}
       />
       <PillLinks

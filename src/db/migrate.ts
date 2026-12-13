@@ -23,24 +23,10 @@ export async function runMigrations(): Promise<void> {
     await client.query('select pg_advisory_lock($1)', [LOCK_ID]);
     try {
       await migrate(db, { migrationsFolder: migrationsFolder() });
-      await applyPending(client);
     } finally {
       await client.query('select pg_advisory_unlock($1)', [LOCK_ID]);
     }
   } finally {
     client.release();
-  }
-}
-
-/**
- * Schema changes still in development (drizzle/pending/*.sql), run after the migrations on every
- * start. Each file must be safe to run again ("add column if not exists"). Before a release they
- * are folded into a numbered migration and the folder is emptied.
- */
-async function applyPending(client: { query: (sql: string) => Promise<unknown> }): Promise<void> {
-  const dir = path.join(migrationsFolder(), 'pending');
-  if (!fs.existsSync(dir)) return;
-  for (const f of fs.readdirSync(dir).filter(f => f.endsWith('.sql')).sort()) {
-    await client.query(fs.readFileSync(path.join(dir, f), 'utf8'));
   }
 }

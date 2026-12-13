@@ -27,7 +27,7 @@ export default async function WaiverRulePage({ params }: PageProps<'/office/[lea
     <>
       <PageHeader
         title="Waiver rule"
-        crumbs={[{ href: base, label: 'Trades, lists & draft' }, { href: `${base}/waivers`, label: 'Waivers' }, { label: 'The rule' }]}
+        crumbs={[{ href: base, label: 'Trades, waivers & lists' }, { href: `${base}/waivers`, label: 'Waivers' }, { label: 'The rule' }]}
         subtitle="Which players released from a protected list go on waivers, how long claims stay open and who gets the first claim."
       />
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">

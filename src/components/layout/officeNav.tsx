@@ -23,9 +23,9 @@ export function officeNav(slug: string, roles: { admin: boolean; editor: boolean
       ...(roles.admin ? [
         { href: `${b}/venues`, label: 'Venues', icon: <MapPin /> },
         { href: `${b}/playoffs`, label: 'Playoffs', icon: <Trophy /> },
-        { href: `${b}/movement`, label: 'Trades, lists & draft', icon: <Repeat /> },
+        { href: `${b}/movement`, label: 'Trades, waivers & lists', icon: <Repeat /> },
         { href: `${b}/discipline`, label: 'Discipline', icon: <Gavel /> },
-        { href: `${b}/awards`, label: 'Awards & records', icon: <Award /> },
+        { href: `${b}/awards`, label: 'Awards', icon: <Award /> },
       ] : []),
     ] });
   }

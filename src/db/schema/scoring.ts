@@ -1,5 +1,5 @@
 // Tables of the scoring console beyond the core game sheet (games, game_events, game_shots...).
-// While in development their SQL is in drizzle/pending/scoring.sql.
+// Created by migration 0003_modules.sql.
 import { boolean, index, integer, pgTable, smallint } from 'drizzle-orm/pg-core';
 import { createdAt, id } from './_helpers';
 import { leagues } from './leagues';

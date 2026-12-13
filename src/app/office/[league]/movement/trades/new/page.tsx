@@ -96,7 +96,7 @@ export default async function NewTradePage({ params, searchParams }: PageProps<'
     <>
       <PageHeader
         title="New trade"
-        crumbs={[{ href: base, label: 'Trades, lists & draft' }, { href: `${base}/trades`, label: 'Trades' }, { label: 'New trade' }]}
+        crumbs={[{ href: base, label: 'Trades, waivers & lists' }, { href: `${base}/trades`, label: 'Trades' }, { label: 'New trade' }]}
         subtitle="Pick the teams, then what each one gives. Approving it moves the players to their new rosters, with their list rights and the rest of any suspension."
       />
       <Card className="mb-6">

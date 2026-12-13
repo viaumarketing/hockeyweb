@@ -6,7 +6,7 @@ import { href, type Site } from '@/lib/leagues';
 import { LeagueMark } from './LeagueMark';
 import { LeagueNav } from './LeagueNav';
 
-export async function LeagueHeader({ site, hasPlayoffs, hasVideo }: { site: Site; hasPlayoffs: boolean; hasVideo: boolean }) {
+export async function LeagueHeader({ site, hasPlayoffs, hasVideo, hasMoves = false }: { site: Site; hasPlayoffs: boolean; hasVideo: boolean; hasMoves?: boolean }) {
   const { league } = site;
   // custom domains don't share the platform's sign-in cookie
   const viewer = site.mode === 'domain' ? null : await getViewer();
@@ -19,6 +19,7 @@ export async function LeagueHeader({ site, hasPlayoffs, hasVideo }: { site: Site
     { href: href(site, '/teams'), label: 'Teams' },
     ...(hasPlayoffs ? [{ href: href(site, '/playoffs'), label: 'Playoffs' }] : []),
     { href: href(site, '/news'), label: 'News' },
+    ...(hasMoves ? [{ href: href(site, '/transactions'), label: 'Transactions' }] : []),
     ...(hasVideo ? [{ href: href(site, '/watch'), label: 'Watch' }] : []),
   ];
   return (

@@ -22,6 +22,13 @@
       "when": 1797133762056,
       "tag": "0002_audit",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797143412661,
+      "tag": "0003_modules",
+      "breakpoints": true
     }
   ]
 }

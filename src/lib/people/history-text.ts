@@ -105,7 +105,7 @@ export const roleName = (r: string | null | undefined) => (r ? ROLE_NAMES[r] ?? 
 
 const SECTIONS: Record<string, string> = {
   settings: 'League settings', rules: 'Rules & standings', staff: 'Staff & roles', history: 'Change history',
-  news: 'News', sponsors: 'Sponsors', media: 'Media library', discipline: 'Discipline', movement: 'Trades, lists & draft',
+  news: 'News', sponsors: 'Sponsors', media: 'Media library', discipline: 'Discipline', movement: 'Trades, waivers & lists',
   awards: 'Awards & records', games: 'Games & scoring', schedule: 'Schedule builder', officials: 'Officials',
   seasons: 'Seasons & divisions', teams: 'Teams', players: 'Players & rosters', venues: 'Venues', playoffs: 'Playoffs',
   video: 'Cameras & video', store: 'Passes & packages', reports: 'Reports',

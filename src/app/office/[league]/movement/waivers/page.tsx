@@ -40,7 +40,7 @@ export default async function WaiversPage({ params }: PageProps<'/office/[league
     <>
       <PageHeader
         title="Waivers"
-        crumbs={[{ href: `${o.base}/movement`, label: 'Trades, lists & draft' }, { label: 'Waivers' }]}
+        crumbs={[{ href: `${o.base}/movement`, label: 'Trades, waivers & lists' }, { label: 'Waivers' }]}
         actions={<ButtonLink href={`${base}/rule`} variant="secondary" icon={<Settings2 className="size-4" />}>The rule</ButtonLink>}
       />
       <SectionTabs tabs={movementTabs(o.base, { trades: (tc.pending ?? 0) + (tc.league ?? 0), waivers: open.length })} active="waivers" />

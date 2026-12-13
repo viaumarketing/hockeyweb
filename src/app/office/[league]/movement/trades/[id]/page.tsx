@@ -39,7 +39,7 @@ export default async function TradePage({ params }: PageProps<'/office/[league]/
       <PageHeader
         eyebrow={`Trade #${t.id}`}
         title={tradeTitle(teamIds, teams)}
-        crumbs={[{ href: base, label: 'Trades, lists & draft' }, { href: `${base}/trades`, label: 'Trades' }, { label: `Trade #${t.id}` }]}
+        crumbs={[{ href: base, label: 'Trades, waivers & lists' }, { href: `${base}/trades`, label: 'Trades' }, { label: `Trade #${t.id}` }]}
         actions={<Badge tone={TRADE_TONE[t.status]} className="text-sm">{TRADE_STATUS[t.status]}</Badge>}
       />
 

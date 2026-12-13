@@ -49,7 +49,7 @@ export default async function WaiverPage({ params }: PageProps<'/office/[league]
       <PageHeader
         eyebrow="Waivers"
         title={w.name}
-        crumbs={[{ href: base, label: 'Trades, lists & draft' }, { href: `${base}/waivers`, label: 'Waivers' }, { label: w.name }]}
+        crumbs={[{ href: base, label: 'Trades, waivers & lists' }, { href: `${base}/waivers`, label: 'Waivers' }, { label: w.name }]}
         subtitle={`Released by the ${full(w.teamId)}${w.listName ? ` from their ${w.listName}` : ''}.`}
         actions={<Badge tone={WAIVER_TONE[w.status]} className="text-sm">{WAIVER_STATUS[w.status]}</Badge>}
       />

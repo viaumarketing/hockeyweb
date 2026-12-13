@@ -41,7 +41,7 @@ export default async function LeagueLayout({ children, params }: LayoutProps<'/[
   const features = await leagueFeatures(league.id, season?.id ?? null);
   return (
     <div style={style} className="flex min-h-dvh flex-col">
-      <LeagueHeader site={site} hasPlayoffs={features.hasPlayoffs} hasVideo={features.hasVideo} />
+      <LeagueHeader site={site} hasPlayoffs={features.hasPlayoffs} hasVideo={features.hasVideo} hasMoves={features.hasMoves} />
       <ScoreStrip site={site} />
       <main className="flex-1">{children}</main>
       <LeagueFooter site={site} />

@@ -21,7 +21,7 @@ import { whenText } from '@/lib/people/waiver-rule';
 import { leagueWaivers, settleWaivers } from '@/lib/people/waivers';
 import { movementTabs } from './tabs';
 
-export const metadata: Metadata = { title: 'Trades, lists & draft' };
+export const metadata: Metadata = { title: 'Trades, waivers & lists' };
 
 export default async function MovementPage({ params }: PageProps<'/office/[league]/movement'>) {
   const o = await adminOffice((await params).league);
@@ -45,7 +45,7 @@ export default async function MovementPage({ params }: PageProps<'/office/[leagu
   return (
     <>
       <PageHeader
-        title="Trades, lists & draft"
+        title="Trades, waivers & lists"
         subtitle="Trades between teams, players on waivers, and the protected and affiliate lists each team keeps."
         actions={<ButtonLink href={`${base}/trades/new`} icon={<Plus className="size-4" />}>New trade</ButtonLink>}
       />
