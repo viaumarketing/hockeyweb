@@ -108,7 +108,7 @@ export default async function RosterPage({ params, searchParams }: PageProps<'/o
       <tr key={r.rosterId}>
         <td className="w-20">
           <input type="hidden" name="row" value={r.rosterId} />
-          <Input name={`number_${r.rosterId}`} defaultValue={r.number ?? ''} inputMode="numeric" maxLength={2} aria-label={`${p.firstName} ${p.lastName} number`} className="h-9 w-16 text-center" disabled={!!locked} />
+          <Input name={`number_${r.rosterId}`} defaultValue={r.number ?? ''} inputMode="numeric" maxLength={2} aria-label={`${p.firstName} ${p.lastName} number`} className="h-9 !w-16 text-center" disabled={!!locked} />
         </td>
         <td>
           <Link href={`${o.base}/players/${p.id}`} className="flex items-center gap-2.5">
@@ -125,7 +125,7 @@ export default async function RosterPage({ params, searchParams }: PageProps<'/o
           </Select>
         </td>
         <td>
-          <Select name={`letter_${r.rosterId}`} defaultValue={r.letter ?? ''} aria-label="Letter" className="h-9 w-20" disabled={!!locked}>
+          <Select name={`letter_${r.rosterId}`} defaultValue={r.letter ?? ''} aria-label="Letter" className="h-9 !w-20" disabled={!!locked}>
             <option value="">–</option>
             <option value="C">C</option>
             <option value="A">A</option>
@@ -230,7 +230,7 @@ export default async function RosterPage({ params, searchParams }: PageProps<'/o
                               <span className="block truncate text-sm font-semibold">{p.firstName} {p.lastName} <span className="font-normal text-slate-500">· {p.position}</span></span>
                               <span className="block truncate text-xs text-slate-500">{elsewhere ? `On the ${elsewhere.city} ${elsewhere.name} roster` : 'Not on a roster this season'}{p.birthdate ? ` · born ${p.birthdate}` : ''}</span>
                             </span>
-                            <Input name="number" placeholder="#" inputMode="numeric" maxLength={2} aria-label="Number" className="h-9 w-14 text-center" />
+                            <Input name="number" placeholder="#" inputMode="numeric" maxLength={2} aria-label="Number" className="h-9 !w-14 text-center" />
                             <Select name="status" defaultValue={elsewhere ? 'ap' : 'active'} aria-label="Status" className="h-9 w-auto">
                               <option value="active">Active</option>
                               <option value="ap">Affiliate (AP)</option>
@@ -255,7 +255,7 @@ export default async function RosterPage({ params, searchParams }: PageProps<'/o
                     <TextField name="firstName" label="First name" required maxLength={60} autoComplete="off" />
                     <TextField name="lastName" label="Last name" required maxLength={60} autoComplete="off" />
                   </div>
-                  <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+                  <div className="grid grid-cols-2 gap-4 sm:grid-cols-4 lg:grid-cols-2 2xl:grid-cols-4">
                     <SelectField name="position" label="Position" defaultValue="F">
                       {Object.entries(POSITIONS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
                     </SelectField>
@@ -267,7 +267,7 @@ export default async function RosterPage({ params, searchParams }: PageProps<'/o
                       <option value="">–</option><option value="C">C</option><option value="A">A</option>
                     </SelectField>
                   </div>
-                  <div className="grid gap-4 sm:grid-cols-3">
+                  <div className="grid gap-4 sm:grid-cols-3 lg:grid-cols-2 2xl:grid-cols-3">
                     <TextField name="birthdate" label="Birth date" type="date" />
                     <TextField name="hometown" label="Hometown" maxLength={80} />
                     <SelectField name="status" label="Status" defaultValue="active">

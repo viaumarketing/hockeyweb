@@ -12,6 +12,7 @@ import { leagueTeams, standingsFor } from '@/lib/hockey/queries';
 import { firstRound, normalizeFormat, planPlayoffs, type Format, type Plan } from '@/lib/hockey/playoffs';
 import type { Standings } from '@/lib/hockey/standings';
 import type { League, SeasonRow } from '@/lib/leagues';
+import { emitGameEvent } from '@/lib/game-events';
 import { publishGame } from '@/lib/live/publish';
 import { teamName } from '@/lib/text';
 import {
@@ -312,7 +313,10 @@ export async function syncAfterResult(gameId: number): Promise<void> {
   const changed = await syncSeries(g.leagueId, g.seriesId);
   if (!changed.length) return;
   invalidateLeague(g.leagueId);
-  for (const c of changed) await publishGame(c.id, c.change).catch(() => {});
+  for (const c of changed) {
+    await publishGame(c.id, c.change).catch(() => {});
+    await emitGameEvent({ kind: c.kind, gameId: c.id, leagueId: g.leagueId }).catch(() => {});
+  }
 }
 
 /** The series' teams as names, for confirmations. */

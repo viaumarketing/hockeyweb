@@ -64,7 +64,7 @@ export default async function VenuesPage({ params }: PageProps<'/office/[league]
                           {(n > 0 || home.length > 0) && others.length > 0 ? (
                             <label className="flex items-center gap-2 text-slate-700">
                               Move its games and teams to
-                              <Select name="into" defaultValue="" className="h-8 w-44 py-0 text-xs">
+                              <Select name="into" defaultValue="" className="h-8 !w-44 py-0 text-xs">
                                 <option value="">No venue</option>
                                 {others.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}
                               </Select>

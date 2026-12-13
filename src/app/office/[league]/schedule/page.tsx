@@ -135,15 +135,16 @@ export default async function ScheduleBuilderPage({ params, searchParams }: Page
                 <label className="flex items-center gap-2 text-sm">
                   <input type="radio" name="mm" value="all" defaultChecked={p.matchups.mode === 'all'} className="accent-[var(--brand)]" />
                   Every pair meets
-                  <Input name="mall" type="number" min={1} max={12} defaultValue={p.matchups.all} className="h-8 w-16" aria-label="Times every pair meets" />
+                  <Input name="mall" type="number" min={1} max={12} defaultValue={p.matchups.all} className="h-8 !w-16" aria-label="Times every pair meets" />
                   times
                 </label>
                 <label className="flex flex-wrap items-center gap-2 text-sm">
                   <input type="radio" name="mm" value="division" defaultChecked={p.matchups.mode === 'division'} className="accent-[var(--brand)]" />
                   Division rivals meet
-                  <Input name="mdiv" type="number" min={0} max={12} defaultValue={p.matchups.div} className="h-8 w-16" aria-label="Times division rivals meet" />
+                  <Input name="mdiv" type="number" min={0} max={12} defaultValue={p.matchups.div} className="h-8 !w-16" aria-label="Times division rivals meet" />
                   times, other teams
-                  <Input name="moth" type="number" min={0} max={12} defaultValue={p.matchups.other} className="h-8 w-16" aria-label="Times teams in other divisions meet" />
+                  <Input name="moth" type="number" min={0} max={12} defaultValue={p.matchups.other} className="h-8 !w-16" aria-label="Times teams in other divisions meet" />
+                  times
                 </label>
                 {!hasDivisions && p.matchups.mode === 'division' && <p className="text-xs text-amber-700">No divisions in this season: every pair counts as division rivals.</p>}
               </fieldset>
@@ -208,14 +209,14 @@ export default async function ScheduleBuilderPage({ params, searchParams }: Page
             </div>
             <fieldset>
               <legend className="mb-2 text-sm font-medium text-slate-800">Game days and start times</legend>
-              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
                 {WEEK.map(d => (
                   <div key={d} className="flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2">
                     <label className="flex flex-1 cursor-pointer items-center gap-2 text-sm font-medium">
                       <input type="checkbox" name="day" value={d} defaultChecked={p.days.includes(d)} className="size-4 accent-[var(--brand)]" />
                       {DAYS_LONG[d]}
                     </label>
-                    <Input name={`t${d}`} type="time" defaultValue={p.times[d]} className="h-8 w-28" aria-label={`${DAYS_LONG[d]} start time`} />
+                    <Input name={`t${d}`} type="time" defaultValue={p.times[d]} className="h-8 !w-32 shrink-0" aria-label={`${DAYS_LONG[d]} start time`} />
                   </div>
                 ))}
               </div>
@@ -233,7 +234,7 @@ export default async function ScheduleBuilderPage({ params, searchParams }: Page
           <CardBody className="flex flex-wrap items-end gap-x-8 gap-y-4">
             <label className="block text-sm font-medium text-slate-800">
               Game type
-              <Select name="type" defaultValue={p.gameType} className="mt-1.5 w-48">
+              <Select name="type" defaultValue={p.gameType} className="mt-1.5 !w-48">
                 <option value="regular">Regular season</option>
                 <option value="exhibition">Exhibition</option>
               </Select>

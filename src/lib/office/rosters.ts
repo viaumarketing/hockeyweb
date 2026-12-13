@@ -323,6 +323,7 @@ export function planRosterImport(rows: SheetRow[], ctx: ImportContext): ImportRo
     byName.set(k, [...(byName.get(k) || []), p]);
   }
   const seen = new Set<string>();
+  const matched = new Set<number>();
   const out: ImportRow[] = [];
   for (const r of rows) {
     const { f, problems } = readRosterRow(r.raw);
@@ -354,6 +355,12 @@ export function planRosterImport(rows: SheetRow[], ctx: ImportContext): ImportRo
       }
       continue;
     }
+    // two rows for one player (one with a birthdate, one without) would fight over the roster
+    if (matched.has(match.id)) {
+      row.notes.unshift('Listed twice in the file.');
+      continue;
+    }
+    matched.add(match.id);
     row.playerId = match.id;
     const entry = ctx.roster.get(match.id);
     const playerChanges: string[] = [];

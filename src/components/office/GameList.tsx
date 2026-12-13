@@ -60,18 +60,18 @@ export function GameList({ games, base, canScore, venueName, showDate = true, re
       {games.map(g => {
         const score = canScore(g) && (g.status === 'scheduled' || g.status === 'live' || g.status === 'final');
         return (
-          <li key={g.id} className={cx('flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 sm:flex-nowrap sm:px-5', g.status === 'cancelled' && 'opacity-60')}>
-            <div className="w-24 shrink-0 text-sm sm:w-28">
+          <li key={g.id} className={cx('grid grid-cols-[5.5rem_minmax(0,1fr)] items-center gap-x-3 gap-y-2 px-4 py-3 sm:flex sm:gap-x-4 sm:px-5', g.status === 'cancelled' && 'opacity-60')}>
+            <div className="text-sm sm:w-28 sm:shrink-0">
               {showDate && <div className="font-semibold text-slate-900">{formatDay(g.date, 'short')}</div>}
               <div className="text-slate-500">{g.status === 'live' || g.status === 'final' ? (g.gameNumber ? `Game ${g.gameNumber}` : formatTime(g.time)) : formatTime(g.time)}</div>
             </div>
-            <Link href={`${base}/games/${g.id}`} className="min-w-0 flex-1 rounded-md hover:bg-slate-50 focus-visible:bg-slate-50">
+            <Link href={`${base}/games/${g.id}`} className="min-w-0 rounded-md hover:bg-slate-50 focus-visible:bg-slate-50 sm:flex-1">
               <Matchup g={g} />
               <span className="mt-1 block truncate text-xs text-slate-500">
                 {[g.gameType !== 'regular' ? (g.gameType === 'playoff' ? `Playoffs${g.gameNumber ? ` · ${g.gameNumber}` : ''}` : 'Exhibition') : null, venueName?.(g), g.ifNecessary ? 'if necessary' : null].filter(Boolean).join(' · ')}
               </span>
             </Link>
-            <div className="flex shrink-0 items-center gap-2 sm:w-56 sm:justify-end">
+            <div className="col-start-2 flex items-center gap-2 empty:hidden sm:w-56 sm:shrink-0 sm:justify-end">
               <GameStatus g={g} regulation={regulation} />
               {score ? (
                 <ButtonLink href={`/score/${g.id}`} size="sm" variant={g.status === 'live' ? 'accent' : g.status === 'final' ? 'secondary' : 'primary'} icon={g.status === 'final' ? <ClipboardEdit className="size-4" /> : <PlayCircle className="size-4" />}>

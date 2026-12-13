@@ -64,15 +64,15 @@ export function BoxScore({ d }: { d: GameDetail }) {
           <ol className="divide-y divide-slate-100 rounded-lg border border-slate-200">
             {d.goals.map(gl => (
               <li key={gl.id} className="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-3 py-2 text-sm">
-                <span className="w-16 shrink-0 tabular-nums text-slate-500">{gl.periodLabel} {gl.time}</span>
+                <span className="w-20 shrink-0 whitespace-nowrap tabular-nums text-slate-500">{gl.periodLabel} {gl.time}</span>
                 <span className="w-10 shrink-0 font-semibold">{gl.team.abbr}</span>
-                <span className="min-w-0 flex-1">
+                <span className="order-last min-w-0 basis-full sm:order-none sm:basis-auto sm:flex-1">
                   <span className="font-semibold text-slate-900">{who(gl.scorer)}</span>
                   <span className="text-slate-500">
                     {gl.a1 ? ` (${who(gl.a1)}${gl.a2 ? `, ${who(gl.a2)}` : ''})` : ' (unassisted)'}
                   </span>
                 </span>
-                <span className="flex shrink-0 items-center gap-1.5">
+                <span className="ml-auto flex shrink-0 items-center gap-1.5">
                   {gl.strength && gl.strength !== 'EV' && <Badge tone="blue">{gl.strength}</Badge>}
                   {gl.emptyNet && <Badge>EN</Badge>}
                   {gl.gwg && <Badge tone="green">GWG</Badge>}
@@ -90,13 +90,13 @@ export function BoxScore({ d }: { d: GameDetail }) {
           <ol className="divide-y divide-slate-100 rounded-lg border border-slate-200">
             {d.penalties.map(p => (
               <li key={p.id} className="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-3 py-2 text-sm">
-                <span className="w-16 shrink-0 tabular-nums text-slate-500">{p.periodLabel} {p.time}</span>
+                <span className="w-20 shrink-0 whitespace-nowrap tabular-nums text-slate-500">{p.periodLabel} {p.time}</span>
                 <span className="w-10 shrink-0 font-semibold">{p.team.abbr}</span>
-                <span className="min-w-0 flex-1">
+                <span className="order-last min-w-0 basis-full sm:order-none sm:basis-auto sm:flex-1">
                   <span className="font-medium text-slate-900">{p.player ? who(p.player) : 'Bench'}</span>
                   <span className="text-slate-500"> · {p.infraction || 'Penalty'}{p.servedBy ? `, served by ${who(p.servedBy)}` : ''}</span>
                 </span>
-                <span className="flex shrink-0 items-center gap-1.5">
+                <span className="ml-auto flex shrink-0 items-center gap-1.5">
                   {p.review && <Badge tone="amber">Review</Badge>}
                   <span className="tabular-nums text-slate-600">{p.pim ?? 0} min</span>
                 </span>
