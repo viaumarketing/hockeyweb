@@ -19,6 +19,9 @@ export default async function LoginPage({ searchParams }: PageProps<'/login'>) {
       <Card className="mt-8">
         <CardBody className="p-6 sm:p-8">
           <LoginForm next={next} />
+          <p className="mt-4 border-t border-slate-100 pt-4 text-center text-sm text-slate-600">
+            No password handy? <Link href={`/magic${sp.next ? `?next=${encodeURIComponent(String(sp.next))}` : ''}`} className="link">Email me a sign-in link</Link>
+          </p>
         </CardBody>
       </Card>
       <p className="mt-6 text-center text-sm text-slate-600">

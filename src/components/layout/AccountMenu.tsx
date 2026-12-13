@@ -1,5 +1,5 @@
 // The signed-in person's menu (or Sign in), shown in every header.
-import { ChevronDown, CreditCard, LayoutDashboard, LogOut, Settings, Shield, Star, User } from 'lucide-react';
+import { ChevronDown, CreditCard, House, LayoutDashboard, LogOut, Settings, Shield, Star, User } from 'lucide-react';
 import Link from 'next/link';
 import { Avatar } from '@/components/ui/Avatar';
 import { Menu, MenuDivider, MenuItem, MenuLabel } from '@/components/ui/Menu';
@@ -45,6 +45,7 @@ export function AccountMenu({ viewer, officeLeagues = [], absolute = false, tone
         <p className="truncate text-xs text-slate-500">{viewer.email}</p>
       </div>
       <div className="py-1">
+        <MenuItem href={app('/my', absolute)} icon={<House />}>My Hockey</MenuItem>
         <MenuItem href={app('/account', absolute)} icon={<User />}>Your account</MenuItem>
         <MenuItem href={app('/account/following', absolute)} icon={<Star />}>Teams you follow</MenuItem>
         <MenuItem href={app('/account/purchases', absolute)} icon={<CreditCard />}>Packages &amp; passes</MenuItem>
