@@ -6,6 +6,7 @@ import { notFound } from 'next/navigation';
 import { ImageDown, MapPin, Newspaper, Whistle } from 'lucide-react';
 import { LiveRefresh } from '@/components/live/LiveRefresh';
 import { GoalieTable, Lineup, PenaltySummary, PeriodTable, ScoringSummary, TeamCompare, ThreeStars } from '@/components/site/game/BoxScore';
+import { GameSuspensionsCard } from '@/components/site/Discipline';
 import { GameHeader } from '@/components/site/game/GameHeader';
 import { PlayersToWatch, SeasonSeries, TaleOfTheTape } from '@/components/site/game/Preview';
 import { Page } from '@/components/site/Section';
@@ -14,8 +15,9 @@ import { Card, CardHeader } from '@/components/ui/Card';
 import { Notice } from '@/components/ui/Notice';
 import { GameVideo } from '@/components/video/GameVideo';
 import { formatDay, formatTime, todayIn } from '@/lib/dates';
-import { gameDetail, getGame, headToHead, standingsFor, type GameRow, type TeamLite } from '@/lib/hockey/queries';
+import { gameDetail, getGame, headToHead, leagueTeams, standingsFor, type GameRow, type TeamLite } from '@/lib/hockey/queries';
 import { href } from '@/lib/leagues';
+import { gameDiscipline, penaltySuspension } from '@/lib/site/discipline';
 import { gameCrew, gameVenue, matchup } from '@/lib/site/game';
 import { mapUrl } from '@/lib/site/links';
 import { recapFor } from '@/lib/site/news';
@@ -76,14 +78,17 @@ export default async function GamePage({ params }: PageProps<'/[league]/games/[i
   if (!d) notFound();
   const g = d.game;
   const played = g.status === 'live' || g.status === 'final';
-  const [sd, venue, crew, recap, preview, series] = await Promise.all([
+  const [sd, venue, crew, recap, preview, series, discipline, teamMap] = await Promise.all([
     standingsFor(league, g.seasonId),
     gameVenue(g),
     played ? gameCrew(g.id) : Promise.resolve([]),
     g.status === 'final' ? recapFor(league.id, g.id) : Promise.resolve(null),
     played ? Promise.resolve(null) : matchup(league, g),
     played ? headToHead(league, g.seasonId, g.homeTeamId, g.awayTeamId) : Promise.resolve(null),
+    gameDiscipline(league.id, g.id),
+    leagueTeams(league.id),
   ]);
+  const sitting = (tid: number) => discipline.serving.filter(x => x.teamId === tid);
   const record = (t: TeamLite) => {
     if (g.gameType !== 'regular') return null;
     const r = sd.rows.find(x => x.team.id === t.id);
@@ -124,10 +129,10 @@ export default async function GamePage({ params }: PageProps<'/[league]/games/[i
             {played ? (
               <>
                 <ScoringSummary d={d} playerHref={playerHref} />
-                <PenaltySummary d={d} playerHref={playerHref} />
+                <PenaltySummary d={d} playerHref={playerHref} susp={(eid, pid) => penaltySuspension(discipline, eid, pid)} />
                 <GoalieTable d={d} playerHref={playerHref} />
-                <Lineup d={d} team={d.away} playerHref={playerHref} />
-                <Lineup d={d} team={d.home} playerHref={playerHref} />
+                <Lineup d={d} team={d.away} playerHref={playerHref} sitting={sitting(d.away.id)} />
+                <Lineup d={d} team={d.home} playerHref={playerHref} sitting={sitting(d.home.id)} />
               </>
             ) : preview ? (
               <>
@@ -147,6 +152,7 @@ export default async function GamePage({ params }: PageProps<'/[league]/games/[i
             {played && <PeriodTable d={d} />}
             {played && <TeamCompare d={d} />}
             {g.status === 'final' && <ThreeStars d={d} playerHref={playerHref} />}
+            <GameSuspensionsCard d={discipline} teams={teamMap} final={g.status === 'final'} playerHref={playerHref} suspensionsHref={href(site, '/suspensions')} />
             {h2h && <SeasonSeries g={g} series={h2h} gameHref={gameHref} />}
             {crew.length > 0 && (
               <Card>
