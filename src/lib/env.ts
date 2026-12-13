@@ -59,7 +59,8 @@ export const env = {
       secretAccessKey,
       endpoint: first('S3_ENDPOINT', 'ENDPOINT', 'AWS_ENDPOINT_URL_S3', 'AWS_ENDPOINT_URL') || 'https://storage.railway.app',
       region: first('S3_REGION', 'REGION', 'AWS_REGION', 'AWS_DEFAULT_REGION') || 'auto',
-      forcePathStyle: truthy(first('S3_FORCE_PATH_STYLE')),
+      // Railway's AWS SDK preset sets AWS_S3_URL_STYLE=virtual; some clients use path-style
+      forcePathStyle: truthy(first('S3_FORCE_PATH_STYLE')) || /^path$/i.test(first('AWS_S3_URL_STYLE', 'AWS_S3_ADDRESSING_STYLE') || ''),
     };
   },
   /** stream: files go through the app (cacheable, default) | redirect: to a presigned bucket link */
