@@ -34,7 +34,7 @@ export interface Cursor { at: string; tx: number }
 const STAMP = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(\.\d{1,6})?[+-]\d{2}(:?\d{2})?$/;
 export const cursorText = (c: Cursor) => `${c.at}~${c.tx}`;
 export function parseCursor(v: unknown): Cursor | null {
-  const m = /^(.+)~(\d{1,18})$/.exec(String(v ?? ''));
+  const m = /^(.+)~(-?\d{1,18})$/.exec(String(v ?? ''));
   if (!m || !STAMP.test(m[1])) return null;
   return { at: m[1], tx: Number(m[2]) };
 }

@@ -23,7 +23,7 @@ function SponsorFields({ s, teamOptions, tiers, library }: {
 }) {
   const listId = `tiers-${s?.id ?? 'new'}`;
   return (
-    <div className="grid gap-5 md:grid-cols-[minmax(0,1fr)_16rem]">
+    <div className="grid grid-cols-1 gap-5 md:grid-cols-[minmax(0,1fr)_16rem]">
       <div className="grid content-start gap-4 sm:grid-cols-2">
         <TextField name="name" label="Name" value={s?.name} maxLength={120} required className="sm:col-span-2" />
         <TextField name="url" label="Website" value={s?.url} maxLength={300} placeholder="example.com" inputMode="url" />

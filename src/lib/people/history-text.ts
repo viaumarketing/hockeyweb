@@ -426,6 +426,9 @@ function detailsOf(table: string, col: string, from: unknown, to: unknown, op: O
   return [d];
 }
 
+/** Columns not worth a line when a new row starts them at zero. */
+const QUIET_ZERO = new Set(['served_adjust', 'sort_order']);
+
 /** The columns a change set (insert) or changed (update), in words. */
 export function details(c: Change, N: Names, leave: string[] = []): Detail[] {
   if (c.op === 'delete') return [];
@@ -435,6 +438,7 @@ export function details(c: Change, N: Names, leave: string[] = []): Detail[] {
   for (const col of Object.keys(n)) {
     if (leave.includes(col) || HIDE.has(col) || TABLE_HIDE[c.table]?.includes(col)) continue;
     if (c.op === 'update' && same(o[col], n[col])) continue;
+    if (c.op === 'insert' && QUIET_ZERO.has(col) && Number(n[col]) === 0) continue;
     out.push(...detailsOf(c.table, col, o[col], n[col], c.op, N, row));
   }
   return out;

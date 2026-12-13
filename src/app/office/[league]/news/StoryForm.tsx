@@ -33,7 +33,7 @@ export async function StoryForm({ o, story }: { o: Office; story: NewsRow | null
 
   return (
     <StateForm action={saveStory.bind(null, o.league.slug, story?.id ?? null)}>
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="min-w-0 space-y-6">
           <Card>
             <CardBody className="space-y-5">

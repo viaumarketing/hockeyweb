@@ -97,7 +97,7 @@ export default async function NewsPage({ params, searchParams }: PageProps<'/off
 
       <form className="mb-4 flex flex-wrap items-center gap-2" action={`${o.base}/news`}>
         {tab !== 'all' && <input type="hidden" name="tab" value={tab} />}
-        <div className="relative min-w-0 flex-1 sm:max-w-xs">
+        <div className="relative w-full sm:w-auto sm:min-w-0 sm:max-w-xs sm:flex-1">
           <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" aria-hidden />
           <Input name="q" defaultValue={q} placeholder="Search headlines" aria-label="Search headlines" className="pl-9" />
         </div>

@@ -142,7 +142,7 @@ function BrandingFields({ look }: { look: LeagueLook }) {
   useEffect(() => () => { if (file) URL.revokeObjectURL(file); }, [file]);
   const logo = file || (remove ? null : look.logoUrl);
   return (
-    <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
+    <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
       <div className="space-y-5">
         <Field label="Logo" htmlFor="f-logo" error={s.fieldErrors?.logo} hint="A square PNG or SVG with a transparent background works best. Up to 8 MB.">
           <div className="flex items-center gap-3">

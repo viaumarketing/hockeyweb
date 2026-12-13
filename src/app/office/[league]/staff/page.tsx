@@ -60,7 +60,7 @@ export default async function StaffPage({ params }: PageProps<'/office/[league]/
   return (
     <>
       <PageHeader title="Staff & roles" subtitle="The people who run the league with you. Everyone signs in with their own account; an invitation gives them their role once they accept it." />
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="min-w-0 space-y-6">
           <Card>
             <CardHeader title="Invite someone" subtitle={`They get an email with a link that works for ${INVITE_DAYS} days. New people create their account from it.`} />
@@ -82,14 +82,14 @@ export default async function StaffPage({ params }: PageProps<'/office/[league]/
                 {invites.map(i => (
                   <li key={i.tokenHash} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 sm:px-6">
                     <span className="grid size-9 shrink-0 place-items-center rounded-full bg-slate-100 text-slate-500"><Mail className="size-4" /></span>
-                    <div className="min-w-0 flex-1">
+                    <div className="min-w-0 flex-1 basis-56">
                       <p className="truncate font-medium text-slate-900">{i.email}</p>
                       <p className="text-xs text-slate-500">
                         <Badge tone={ROLE_TONE[i.role]} className="mr-1.5">{i.role === 'team' ? `Team manager · ${i.teamName ?? 'a team'}` : ROLE_LABELS[i.role]}</Badge>
                         Sent {relativeTime(i.createdAt)}{i.invitedByName ? ` by ${i.invitedByName}` : ''} · works until {formatStamp(i.expiresAt, league.timezone)}
                       </p>
                     </div>
-                    <div className="flex items-center gap-1">
+                    <div className="ml-auto flex items-center gap-1">
                       <form action={resendInvite.bind(null, league.slug, i.tokenHash)}>
                         <SubmitButton variant="ghost" size="sm" icon={<RefreshCw className="size-4" />} pendingText="Sending…">Resend</SubmitButton>
                       </form>
