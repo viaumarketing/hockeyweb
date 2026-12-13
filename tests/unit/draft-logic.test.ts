@@ -7,6 +7,7 @@ import {
   pickTimeText, picksAfter, pickUsed, planPicks, readOrder, reverseStandings, samePerson, secondsLeft, turnNote, type PickLike,
 } from '@/lib/draft/logic';
 import { readProspectSheet } from '@/lib/draft/sheet';
+import { describe as describeChanges, type Change, type Data, type Names } from '@/lib/people/history-text';
 
 describe('the order of picks', () => {
   it('is the same every round in a straight draft', () => {
@@ -200,5 +201,33 @@ describe('a prospect sheet', () => {
     const r = readProspectSheet('Rank,Team\n1,Kingston');
     expect('error' in r && r.error).toMatch(/No column for the names/);
     expect('error' in readProspectSheet('')).toBe(true);
+  });
+});
+
+describe('draft picks in the change history', () => {
+  const rows: Record<string, Record<string, Data>> = {
+    teams: { 1: { id: 1, city: 'Avon', name: 'Club', abbr: 'AVO' } },
+    drafts: { 3: { id: 3, name: 'Bantam Draft' } },
+    draft_picks: { 9: { id: 9, draft_id: 3, team_id: 1, round: 1, pick: 2 } },
+  };
+  const N: Names = { base: '/office/test', tz: 'UTC', periods: 3, get: (t, id) => rows[t]?.[String(id)] ?? null };
+  const change = (txId: number, old: Data, now: Data): Change => ({
+    id: txId, userId: 7, actorName: 'League Office', actorRole: 'admin', via: 'office: drafts/3', rowId: '9', gameId: null, playerId: null, teamId: null,
+    seasonId: null, table: 'draft_picks', op: 'update', txId, at: new Date(Date.UTC(2026, 5, 1, 19, txId)), old, new: now,
+  });
+
+  it('says who was picked, and which pick was undone', () => {
+    const saves = describeChanges([
+      change(1, { player_name: null, player_id: null }, { player_name: 'Sam Reid', player_id: 4 }),
+      change(2, { player_name: 'Sam Reid', player_id: 4 }, { player_name: null, player_id: null }),
+      change(3, { skipped: false }, { skipped: true }),
+    ], N);
+    const text = saves.flatMap(s => s.lines.map(l => l.text));
+    expect(text).toEqual(expect.arrayContaining([
+      expect.stringMatching(/^AVO picked Sam Reid in the draft .*Bantam Draft.* \(round 1, pick 2\)$/),
+      expect.stringMatching(/^Undid AVO’s pick of Sam Reid in the draft/),
+      expect.stringMatching(/^Skipped AVO’s pick/),
+    ]));
+    expect(saves[0].lines[0].href).toBe('/office/test/drafts');
   });
 });

@@ -27,6 +27,7 @@ export function officeNav(slug: string, roles: { admin: boolean; editor: boolean
         { href: `${b}/discipline`, label: 'Discipline', icon: <Gavel /> },
         { href: `${b}/awards`, label: 'Awards', icon: <Award /> },
       ] : []),
+      { href: `${b}/drafts`, label: 'Draft', icon: <ListOrdered /> },
     ] });
   }
   if (roles.admin || roles.editor || roles.team) {

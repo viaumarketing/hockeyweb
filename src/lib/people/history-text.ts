@@ -826,12 +826,15 @@ function lineFor(c: Change, N: Names): Built | null {
     }
     case 'draft_picks': {
       const d = nameOf(N, 'drafts', N.get('draft_picks', c.rowId)?.draft_id ?? was.draft_id);
-      const who = str(was.player_name) || (was.player_id != null ? playerText(N, was.player_id) : '');
-      L.href = `${b}/movement`;
+      const named = (v: Data) => str(v.player_name) || (v.player_id != null ? playerText(N, v.player_id) : '');
+      const who = named(n) || named(was);
+      const at = `in the draft ${d} (round ${str(was.round)}, pick ${str(was.pick)})`;
+      const undone = (changed('player_name') || changed('player_id')) && n.player_name == null && n.player_id == null;
+      L.href = `${b}/drafts`;
       if (c.op === 'update' && (changed('player_name') || changed('player_id') || changed('entry_id')) && who) {
-        L.text = `${abbrText(N, was.team_id)} picked ${str(n.player_name) || who} in the draft ${d} (round ${str(was.round)}, pick ${str(was.pick)})`;
-      } else if (c.op === 'update' && changed('skipped') && n.skipped) L.text = `Skipped ${abbrText(N, was.team_id)}’s pick in the draft ${d} (round ${str(was.round)}, pick ${str(was.pick)})`;
-      else { L.text = `${verb} a pick in the draft ${d} (round ${str(was.round)}, pick ${str(was.pick)})`; if (c.op === 'update') L.details = details(c, N); }
+        L.text = undone ? `Undid ${abbrText(N, was.team_id)}’s pick of ${named(was)} ${at}` : `${abbrText(N, was.team_id)} picked ${who} ${at}`;
+      } else if (c.op === 'update' && changed('skipped')) L.text = `${n.skipped ? 'Skipped' : 'Put back'} ${abbrText(N, was.team_id)}’s pick ${at}`;
+      else { L.text = `${verb} a pick ${at}`; if (c.op === 'update') L.details = details(c, N); }
       break;
     }
     case 'season_teams': {
@@ -882,7 +885,7 @@ function lineFor(c: Change, N: Names): Built | null {
       L.href = ({
         sponsors: `${b}/sponsors`, penalty_classes: `${b}/rules/penalties`, penalty_types: `${b}/rules/penalties`,
         award_types: `${b}/awards`, teams: cur ? `${b}/history?team=${c.rowId}` : null, divisions: `${b}/seasons`,
-        venues: `${b}/venues`, officials: `${b}/officials`, player_lists: cur ? `${b}/movement/lists/${c.rowId}` : `${b}/movement/lists`, drafts: `${b}/movement`,
+        venues: `${b}/venues`, officials: `${b}/officials`, player_lists: cur ? `${b}/movement/lists/${c.rowId}` : `${b}/movement/lists`, drafts: cur ? `${b}/drafts/${c.rowId}` : `${b}/drafts`,
         cameras: `${b}/video`, packages: `${b}/store`, package_prices: `${b}/store`, promo_codes: `${b}/store`,
         playoff_series: `${b}/playoffs`, home_dates: `${b}/schedule`, staff: `${b}/teams`,
       } as Record<string, string | null>)[c.table] ?? null;
