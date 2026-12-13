@@ -1,17 +1,22 @@
 // Demo data for the people module, added after the core demo (src/server/demo/seed.ts) in the
 // same transaction. Keep it deterministic: use ctx.random, not Math.random.
 // The first league gets discipline to deal with (a suspension being served, one served, a penalty
-// waiting for review, incident reports), a pending invitation, a draft and a scheduled story, and
-// a change history: the saves its office made over the last weeks, written as the triggers would
+// waiting for review, incident reports), a pending invitation, a draft and a scheduled story, player
+// movement (lists, waivers, trades, signings and releases), its season awards, and a change history: the saves its office made over the last weeks, written as the triggers would
 // have recorded them (the demo itself saves as nobody, so the triggers record nothing).
 import { and, asc, desc, eq, inArray, lte, ne, sql } from 'drizzle-orm';
 import type { Tx } from '@/db';
 import {
-  auditLog, gameEvents, gameLineups, games, incidentReports, leagueMembers, leagues, news, penaltyClasses, penaltyReviews,
-  rosterEntries, seasons, sponsors, suspensions, teams, users, userTokens,
+  auditLog, awardTypes, gameEvents, gameLineups, games, incidentReports, leagueMembers, leagues, listEntries, news, penaltyClasses, penaltyReviews,
+  playerLists, players, rosterEntries, rosterMoves, seasons, sponsors, suspensions, teams, tradeItems, trades, tradeTeams, users, userTokens,
+  waiverClaims, waivers,
 } from '@/db/schema';
 import { hashToken, newToken } from '@/lib/auth/tokens';
 import { addDays, todayIn, zonedToUtc } from '@/lib/dates';
+import { AUTO, STARTERS } from '@/lib/people/award-rules';
+import { playerItemText } from '@/lib/people/movement-text';
+import { canadianHolidays, closesAt, waiverRule } from '@/lib/people/waiver-rule';
+import { playerSearchName } from '@/lib/text';
 import type { DemoContext } from '../context';
 
 type Row = Record<string, unknown>;
@@ -139,10 +144,13 @@ export async function seed(ctx: DemoContext): Promise<void> {
     },
   ]);
 
+  // ---- player movement and awards ----
+  const mv = await seedMovement(tx, { leagueId, league, season, today, at, random, u, suspended: [p1, p2].filter(Boolean) });
+
   // ---- the change history ----
   await writeHistory(tx, {
     leagueId, today, at, nameOf, u, season: season.id, settings: (league.settings ?? {}) as Row, tagline: league.tagline,
-    s1: snake(s1 as unknown as Row), r1, s2, e3: e3.id, g1, g3,
+    s1: snake(s1 as unknown as Row), r1, s2, e3: e3.id, g1, g3, mv,
   });
 }
 
@@ -150,7 +158,7 @@ async function writeHistory(tx: Tx, h: {
   leagueId: number; today: string; at: (day: string, time: string) => Date; nameOf: (id: number) => string;
   u: DemoContext['users']; season: number; settings: Row; tagline: string | null;
   s1: Row; r1: typeof incidentReports.$inferSelect; s2: typeof suspensions.$inferSelect; e3: number;
-  g1: typeof games.$inferSelect; g3: typeof games.$inferSelect;
+  g1: typeof games.$inferSelect; g3: typeof games.$inferSelect; mv: MovementFacts | null;
 }) {
   const { leagueId, today, at, nameOf, u } = h;
   const txid = Number((await tx.execute<{ id: number }>(sql`select txid_current() as id`)).rows[0]?.id ?? 1);
@@ -241,6 +249,22 @@ async function writeHistory(tx: Tx, h: {
     }]);
   }
 
+  // player movement: the lists, a trade recorded and approved, a player put on waivers and claimed
+  if (h.mv) {
+    const { lists, trade, tradeItemsRows, waiver, claim } = h.mv;
+    save(at(addDays(today, -75), '10:05'), u.leagueAdminId, 'admin', 'office: movement/lists', lists.map(l => ({ table: 'player_lists', rowId: String(l.id), op: 'insert' as const, new: snake(l as unknown as Row) })));
+    if (trade) {
+      save(trade.decidedAt ?? trade.createdAt, u.leagueAdminId, 'admin', 'office: movement/trades', [
+        { table: 'trades', rowId: String(trade.id), op: 'insert', seasonId: trade.seasonId, new: snake({ ...trade, executed: undefined } as unknown as Row) },
+        ...tradeItemsRows.map(i => ({ table: 'trade_items', rowId: String(i.id), op: 'insert' as const, playerId: i.playerId, new: snake(i as unknown as Row) })),
+      ]);
+    }
+    if (waiver && claim) {
+      save(waiver.placedAt, u.leagueAdminId, 'admin', `office: movement/lists/${waiver.listId}`, [{ table: 'waivers', rowId: String(waiver.id), op: 'insert', teamId: waiver.teamId, seasonId: waiver.seasonId, new: snake(waiver as unknown as Row) }]);
+      save(claim.createdAt, u.leagueAdminId, 'admin', `office: movement/waivers/${waiver.id}`, [{ table: 'waiver_claims', rowId: String(claim.id), op: 'insert', teamId: claim.teamId, new: snake(claim as unknown as Row) }]);
+    }
+  }
+
   // the tagline, this morning
   if (h.tagline) {
     // this morning, or an hour ago when the demo is loaded before then
@@ -249,4 +273,247 @@ async function writeHistory(tx: Tx, h: {
     }]);
   }
   if (rows.length) await tx.insert(auditLog).values(rows);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Player movement: the waiver rule, a protected list and an affiliate list with each team's
+// prospects, players on waivers (one now, one claimed, one released), signings, a call-up and a
+// release, an approved trade (recorded as approving it would have), one waiting for the league and
+// one waiting for a team, and the season's awards.
+// ---------------------------------------------------------------------------------------------
+
+const FIRST = ['Liam', 'Noah', 'Owen', 'Ethan', 'Lucas', 'Jacob', 'Logan', 'Nathan', 'Carter', 'Mason', 'Hunter', 'Cole', 'Tyler', 'Félix', 'Samuel',
+  'Mathis', 'Zachary', 'Ryan', 'Dylan', 'Brody', 'Kieran', 'Jonah', 'Elliot', 'Cédric', 'Xavier', 'Gabriel', 'Isaac', 'Rhys', 'Declan', 'Wyatt'];
+const LAST = ['Tremblay', 'Gagnon', 'Côté', 'Bouchard', 'Gauthier', 'Morin', 'Lavoie', 'Fortin', 'Ouellet', 'Pelletier', 'Bélanger', 'Lévesque',
+  'Bergeron', 'Paquette', 'Girard', 'Simard', 'Caron', 'Beaulieu', 'Cloutier', 'Dubé', 'Poirier', 'Lapointe', 'Leclerc', 'Poulin', 'Thibault',
+  'Nadeau', 'Landry', 'Martel', 'Bédard', 'Grenier', 'Lessard', 'Bernier', 'MacDonald', 'Campbell', 'Fraser', 'Stewart', 'Henderson', 'Kowalski',
+  'Novak', 'Lindqvist', 'Kerr', 'Doherty', 'Sutherland', 'McKenna', 'Okafor', 'Brennan', 'Halvorsen', 'Petrov'];
+const TOWNS = ['Kemptville, ON', 'Smiths Falls, ON', 'Brockville, ON', 'Cornwall, ON', 'Pembroke, ON', 'Arnprior, ON', 'Kingston, ON', 'Belleville, ON',
+  'Hawkesbury, ON', 'Perth, ON', 'Gatineau, QC', 'Lévis, QC', 'Sherbrooke, QC', 'Rimouski, QC', 'Moncton, NB', 'Truro, NS', 'Massena, NY', 'Winnipeg, MB'];
+const SPOTS = ['C', 'LW', 'RW', 'D', 'D', 'G'];
+
+interface MovementFacts {
+  lists: Array<typeof playerLists.$inferSelect>;
+  trade: typeof trades.$inferSelect | null;
+  tradeItemsRows: Array<typeof tradeItems.$inferSelect>;
+  waiver: typeof waivers.$inferSelect | null;
+  claim: typeof waiverClaims.$inferSelect | null;
+}
+
+async function seedMovement(tx: Tx, m: {
+  leagueId: number; league: typeof leagues.$inferSelect; season: typeof seasons.$inferSelect; today: string;
+  at: (day: string, time: string) => Date; random: () => number; u: DemoContext['users']; suspended: number[];
+}): Promise<MovementFacts | null> {
+  const { leagueId, league, season, today, at, random, u } = m;
+  const tz = league.timezone;
+  const now = Date.now();
+  const before = (d: Date, slackMin = 5) => new Date(Math.min(d.getTime(), now - slackMin * 60_000));
+  const pick = <T,>(a: T[]): T => a[Math.floor(random() * a.length)];
+  const tm = await tx.select().from(teams).where(eq(teams.leagueId, leagueId)).orderBy(asc(teams.sortOrder), asc(teams.id));
+  if (tm.length < 6) return null;
+  const full = (t: { city: string; name: string }) => `${t.city} ${t.name}`.trim();
+
+  // the waiver rule: Ontario and Quebec players aged 15 to 17, two business days, the standings decide
+  const year = Number(today.slice(0, 4));
+  const holidays = [...canadianHolidays(year), ...canadianHolidays(year + 1)];
+  const settings = { on: true, places: ['ON', 'QC'], ageMin: 15, ageMax: 17, ageOn: 'season' as const, days: 2, hour: 17, order: 'standings' as const, holidays };
+  await tx.update(leagues).set({ settings: sql`coalesce(${leagues.settings}, '{}'::jsonb) || jsonb_build_object('waivers', ${JSON.stringify(settings)}::jsonb)` }).where(eq(leagues.id, leagueId));
+  const rule = waiverRule(settings, { seasonStart: season.startDate, today });
+
+  const lists = await tx.insert(playerLists).values([
+    {
+      leagueId, name: 'Protected list', slug: 'protected-list', kind: 'protected', maxSize: 20, exclusive: true, public: true, sortOrder: 10,
+      description: 'Each team holds the rights to up to 20 players not yet on its roster. A released Ontario or Quebec player aged 15 to 17 goes on waivers for two business days.',
+    },
+    {
+      leagueId, name: 'Affiliate list', slug: 'affiliate-list', kind: 'affiliate', maxSize: 12, exclusive: true, public: false, sortOrder: 20,
+      description: 'The players each team may call up to play as affiliates (AP), up to 12.',
+    },
+  ]).returning();
+  const [prot, aff] = lists;
+
+  // each team's prospects: names nobody else has
+  const taken = new Set((await tx.select({ f: players.firstName, l: players.lastName }).from(players).where(eq(players.leagueId, leagueId))).map(p => `${p.f} ${p.l}`));
+  const person = (born: [number, number]) => {
+    let first = '', last = '';
+    for (let i = 0; i < 50; i++) {
+      first = pick(FIRST); last = pick(LAST);
+      if (!taken.has(`${first} ${last}`)) break;
+    }
+    taken.add(`${first} ${last}`);
+    const y = born[0] + Math.floor(random() * (born[1] - born[0] + 1));
+    const birthdate = `${y}-${String(1 + Math.floor(random() * 12)).padStart(2, '0')}-${String(1 + Math.floor(random() * 28)).padStart(2, '0')}`;
+    return { firstName: first, lastName: last, position: pick(SPOTS), birthdate, hometown: pick(TOWNS) };
+  };
+  const minor = ['U18 AAA', 'U18 AA', 'U16 AAA', 'Midget AAA', 'High school prep'];
+  const entryRows: (typeof listEntries.$inferInsert)[] = [];
+  tm.forEach((t, ti) => {
+    for (let k = 0; k < 5; k++) {
+      const p = person([2009, 2011]);
+      entryRows.push({
+        leagueId, listId: prot.id, teamId: t.id, ...p, currentTeam: `${p.hometown.split(',')[0]} ${pick(minor)}`,
+        notes: k === 0 ? 'Top prospect: invite to the spring camp.' : null, addedBy: u.leagueAdminId, addedAt: before(at(addDays(today, -70 + ti * 3 + k), '19:30')),
+      });
+    }
+    for (let k = 0; k < 3; k++) {
+      const p = person([2007, 2009]);
+      entryRows.push({
+        leagueId, listId: aff.id, teamId: t.id, ...p, currentTeam: `${p.hometown.split(',')[0]} ${pick(['Junior B', 'Junior C', 'U18 AAA'])}`,
+        addedBy: u.leagueAdminId, addedAt: before(at(addDays(today, -60 + ti * 2 + k), '20:10')),
+      });
+    }
+  });
+  const entries = await tx.insert(listEntries).values(entryRows).returning();
+  const protectedOf = (teamId: number) => entries.filter(e => e.listId === prot.id && e.teamId === teamId);
+
+  // ---- waivers ----
+  const placeOn = async (teamIdx: number, placed: Date, ontario = true) => {
+    const e = protectedOf(tm[teamIdx].id)[1];
+    if (ontario) {
+      e.hometown = 'Kemptville, ON';
+      e.birthdate = `${rule.year - 16}-03-14`;
+      await tx.update(listEntries).set({ hometown: e.hometown, birthdate: e.birthdate }).where(eq(listEntries.id, e.id));
+    }
+    const clears = closesAt(placed, rule, tz).at;
+    const [w] = await tx.insert(waivers).values({
+      leagueId, entryId: e.id, listId: prot.id, teamId: e.teamId, seasonId: season.id, firstName: e.firstName!, lastName: e.lastName!, position: e.position,
+      birthdate: e.birthdate, hometown: e.hometown, reason: 'From Ontario, age 16', placedAt: placed, placedBy: u.leagueAdminId, clearsAt: clears, status: 'on',
+    }).returning();
+    return { w, e, clears };
+  };
+  // on waivers now, with a claim
+  const w1 = await placeOn(2, before(at(addDays(today, -1), '10:30')));
+  const [c1] = await tx.insert(waiverClaims).values({
+    waiverId: w1.w.id, teamId: tm[5].id, status: 'pending', note: 'Has skated with our U18 affiliate all fall.', createdBy: u.leagueAdminId,
+    createdAt: before(new Date(w1.w.placedAt.getTime() + 3 * 3600_000)),
+  }).returning();
+  // claimed off waivers twelve days ago
+  const w2 = await placeOn(3, at(addDays(today, -12), '11:00'));
+  const claims2 = await tx.insert(waiverClaims).values([
+    { waiverId: w2.w.id, teamId: tm[6].id, status: 'approved', createdBy: u.leagueAdminId, createdAt: new Date(w2.w.placedAt.getTime() + 2 * 3600_000), decidedBy: u.leagueAdminId, decidedAt: new Date(w2.clears.getTime() + 25 * 60_000) },
+    { waiverId: w2.w.id, teamId: tm[0].id, status: 'closed', createdBy: u.leagueAdminId, createdAt: new Date(w2.w.placedAt.getTime() + 5 * 3600_000), decidedAt: new Date(w2.clears.getTime() + 25 * 60_000) },
+  ]).returning();
+  await tx.update(listEntries).set({ teamId: tm[6].id, notes: `Claimed off waivers from the ${full(tm[3])}`, addedAt: new Date(w2.clears.getTime() + 25 * 60_000) }).where(eq(listEntries.id, w2.e.id));
+  await tx.update(waivers).set({ status: 'claimed', claimId: claims2[0].id, endedAt: new Date(w2.clears.getTime() + 25 * 60_000), endedBy: u.leagueAdminId }).where(eq(waivers.id, w2.w.id));
+  // nobody claimed this one: released
+  const w3 = await placeOn(4, at(addDays(today, -20), '15:00'));
+  await tx.delete(listEntries).where(eq(listEntries.id, w3.e.id));
+  await tx.update(waivers).set({ status: 'cleared', endedAt: w3.clears }).where(eq(waivers.id, w3.w.id));
+
+  // ---- roster moves: a signing, a call-up and a release ----
+  const [finalDay] = (await tx.execute<{ d: string | null }>(sql`select max(date)::text as d from games where league_id = ${leagueId} and status in ('final', 'live')`)).rows;
+  const lastPlayed = finalDay?.d ?? today;
+  const busy = new Set((await tx.execute<{ id: number }>(sql`
+    select distinct l.player_id as id from game_lineups l join games g on g.id = l.game_id
+    where g.league_id = ${leagueId} and g.status in ('final', 'live') and g.date >= ${addDays(today, -1)}`)).rows.map(r => Number(r.id)));
+  const rosterOf = async (teamId: number) => tx.select({ id: rosterEntries.id, playerId: rosterEntries.playerId, number: rosterEntries.number, status: rosterEntries.status, letter: rosterEntries.letter, position: players.position, first: players.firstName, last: players.lastName })
+    .from(rosterEntries).innerJoin(players, eq(players.id, rosterEntries.playerId))
+    .where(and(eq(rosterEntries.seasonId, season.id), eq(rosterEntries.teamId, teamId), eq(rosterEntries.status, 'active'))).orderBy(asc(rosterEntries.id));
+  const used = new Set<number>(m.suspended);
+  const freeNumber = (rows: { number: string | null }[], want: string) => {
+    const nums = new Set(rows.map(r => r.number));
+    for (const n of [want, '27', '34', '36', '38', '41', '44', '47', '52', '55', '58', '61']) if (!nums.has(n)) return n;
+    return null;
+  };
+  const sign = async (teamIdx: number, status: 'active' | 'ap', day: string) => {
+    const t = tm[teamIdx];
+    const p = person(status === 'ap' ? [2008, 2009] : [2005, 2007]);
+    const [pl] = await tx.insert(players).values({ leagueId, firstName: p.firstName, lastName: p.lastName, searchName: playerSearchName(p.firstName, p.lastName), position: p.position === 'G' ? 'C' : p.position, birthdate: p.birthdate, hometown: p.hometown }).returning();
+    await tx.insert(rosterEntries).values({ leagueId, seasonId: season.id, teamId: t.id, playerId: pl.id, number: freeNumber(await rosterOf(t.id), '29'), status, createdAt: at(day, '12:00') });
+    await tx.insert(rosterMoves).values({ leagueId, seasonId: season.id, teamId: t.id, playerId: pl.id, kind: status === 'ap' ? 'ap' : 'added', date: day, createdBy: u.leagueAdminId, createdAt: before(at(day, '12:00')) });
+    used.add(pl.id);
+  };
+  await sign(2, 'active', addDays(today, -9));
+  await sign(5, 'ap', addDays(today, -4));
+  const relTeam = await rosterOf(tm[7].id);
+  const rel = [...relTeam].reverse().find(r => r.position !== 'G' && !used.has(r.playerId) && !busy.has(r.playerId) && !r.letter);
+  if (rel) {
+    const [lp] = (await tx.execute<{ d: string | null }>(sql`select max(g.date)::text as d from game_lineups l join games g on g.id = l.game_id where l.player_id = ${rel.playerId} and g.status in ('final', 'live')`)).rows;
+    const day = lp?.d && lp.d >= addDays(today, -6) ? (lp.d < today ? addDays(lp.d, 1) : today) : addDays(today, -6);
+    await tx.update(rosterEntries).set({ status: 'released' }).where(eq(rosterEntries.id, rel.id));
+    await tx.insert(rosterMoves).values({ leagueId, seasonId: season.id, teamId: tm[7].id, playerId: rel.playerId, kind: 'released', date: day, createdBy: u.leagueAdminId, createdAt: before(at(day, '13:15')) });
+    used.add(rel.playerId);
+  }
+
+  // ---- trades ----
+  const choose = async (teamIdx: number, want: (pos: string) => boolean) => {
+    const rows = await rosterOf(tm[teamIdx].id);
+    const r = rows.find(x => want(x.position) && !used.has(x.playerId) && !busy.has(x.playerId) && !x.letter) ?? rows.find(x => !used.has(x.playerId) && x.position !== 'G');
+    if (r) used.add(r.playerId);
+    return r ?? null;
+  };
+  const itemText = (r: { position: string; first: string; last: string }) => playerItemText({ position: r.position, firstName: r.first, lastName: r.last });
+  const rightsText = (e: { firstName: string | null; lastName: string | null }) => `Rights to ${e.firstName} ${e.lastName} (${prot.name})`;
+
+  // approved, effective the day after the last game played (today at the latest)
+  const eff = lastPlayed < today ? addDays(lastPlayed, 1) : today;
+  const x = await choose(0, pos => pos !== 'D' && pos !== 'G');
+  const y = await choose(1, pos => pos === 'D');
+  const right = protectedOf(tm[1].id)[3];
+  let trade: typeof trades.$inferSelect | null = null;
+  let tradeItemsRows: Array<typeof tradeItems.$inferSelect> = [];
+  if (x && y && right) {
+    const decided = before(at(eff, '11:20'), 30);
+    const created = new Date(decided.getTime() - 26 * 3600_000);
+    const done = { date: eff, seasonId: season.id, rosters: [] as Array<Record<string, unknown>>, moves: [] as number[], picks: [], entries: [{ id: right.id, teamId: tm[1].id }], suspensionMoves: [] };
+    for (const [r, from, to] of [[x, tm[0], tm[1]], [y, tm[1], tm[0]]] as const) {
+      done.rosters.push({ id: r.id, before: { status: r.status, letter: r.letter, number: r.number } });
+      await tx.update(rosterEntries).set({ status: 'traded', letter: null }).where(eq(rosterEntries.id, r.id));
+      const there = await rosterOf(to.id);
+      const [n] = await tx.insert(rosterEntries).values({ leagueId, seasonId: season.id, teamId: to.id, playerId: r.playerId, number: there.some(z => z.number === r.number) ? null : r.number, status: 'active', createdAt: decided }).returning({ id: rosterEntries.id });
+      done.rosters.push({ id: n.id, created: true });
+      const [mv] = await tx.insert(rosterMoves).values({ leagueId, seasonId: season.id, teamId: to.id, playerId: r.playerId, kind: 'moved', otherTeamId: from.id, date: eff, createdBy: u.leagueAdminId, createdAt: decided }).returning({ id: rosterMoves.id });
+      done.moves.push(mv.id);
+    }
+    await tx.update(listEntries).set({ teamId: tm[0].id }).where(eq(listEntries.id, right.id));
+    [trade] = await tx.insert(trades).values({
+      leagueId, status: 'approved', seasonId: season.id, createdBy: u.leagueAdminId, createdAt: created, decidedBy: u.leagueAdminId, decidedAt: decided,
+      effectiveDate: eff, executed: done, notes: 'Agreed by both general managers on the phone; confirmed by email.',
+    }).returning();
+    await tx.insert(tradeTeams).values([tm[0], tm[1]].map(t => ({ tradeId: trade!.id, teamId: t.id, status: 'accepted', decidedBy: u.leagueAdminId, decidedAt: decided })));
+    tradeItemsRows = await tx.insert(tradeItems).values([
+      { tradeId: trade.id, fromTeamId: tm[0].id, toTeamId: tm[1].id, kind: 'player', playerId: x.playerId, description: itemText(x) },
+      { tradeId: trade.id, fromTeamId: tm[1].id, toTeamId: tm[0].id, kind: 'player', playerId: y.playerId, description: itemText(y) },
+      { tradeId: trade.id, fromTeamId: tm[1].id, toTeamId: tm[0].id, kind: 'list', entryId: right.id, description: rightsText(right) },
+    ]).returning();
+  }
+
+  // every team agreed: waiting for the league
+  const a = await choose(3, pos => pos === 'D');
+  const b2 = await choose(5, pos => pos !== 'G' && pos !== 'D');
+  if (a && b2) {
+    const created = before(at(addDays(today, -2), '15:40'));
+    const [t2] = await tx.insert(trades).values({ leagueId, status: 'league', seasonId: season.id, createdBy: u.leagueAdminId, createdAt: created, notes: 'Both teams confirmed by email.' }).returning();
+    await tx.insert(tradeTeams).values([tm[3], tm[5]].map(t => ({ tradeId: t2.id, teamId: t.id, status: 'accepted', decidedBy: u.leagueAdminId, decidedAt: before(new Date(created.getTime() + 20 * 3600_000)) })));
+    await tx.insert(tradeItems).values([
+      { tradeId: t2.id, fromTeamId: tm[3].id, toTeamId: tm[5].id, kind: 'player', playerId: a.playerId, description: itemText(a) },
+      { tradeId: t2.id, fromTeamId: tm[5].id, toTeamId: tm[3].id, kind: 'player', playerId: b2.playerId, description: itemText(b2) },
+    ]);
+  }
+
+  // waiting for a team's answer
+  const c = await choose(2, pos => pos !== 'G');
+  const rights5 = protectedOf(tm[4].id)[2];
+  if (c && rights5) {
+    const created = before(at(addDays(today, -1), '14:05'));
+    const [t3] = await tx.insert(trades).values({ leagueId, status: 'pending', seasonId: season.id, createdBy: u.leagueAdminId, createdAt: created }).returning();
+    await tx.insert(tradeTeams).values([
+      { tradeId: t3.id, teamId: tm[2].id, status: 'accepted', decidedBy: u.leagueAdminId, decidedAt: before(new Date(created.getTime() + 2 * 3600_000)) },
+      { tradeId: t3.id, teamId: tm[4].id, status: 'pending' },
+    ]);
+    await tx.insert(tradeItems).values([
+      { tradeId: t3.id, fromTeamId: tm[2].id, toTeamId: tm[4].id, kind: 'player', playerId: c.playerId, description: itemText(c) },
+      { tradeId: t3.id, fromTeamId: tm[4].id, toTeamId: tm[2].id, kind: 'list', entryId: rights5.id, description: rightsText(rights5) },
+      { tradeId: t3.id, fromTeamId: tm[4].id, toTeamId: tm[2].id, kind: 'other', description: 'Future considerations' },
+    ]);
+  }
+
+  // ---- the season's awards (the usual ones; the stats fill some in) ----
+  await tx.insert(awardTypes).values(STARTERS.map((s, i) => ({
+    leagueId, name: s.name || AUTO[s.auto!].name, description: s.description ?? null, auto: s.auto ?? null,
+    winner: s.auto ? AUTO[s.auto].winner : s.winner ?? 'player', sortOrder: (i + 1) * 10, active: true,
+  })));
+  await tx.update(leagues).set({ settings: sql`coalesce(${leagues.settings}, '{}'::jsonb) || '{"awardsReady": true}'::jsonb` }).where(eq(leagues.id, leagueId));
+
+  return { lists, trade, tradeItemsRows, waiver: w1.w, claim: c1 };
 }
