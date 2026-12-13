@@ -1,0 +1,189 @@
+# How HockeyWeb V2 is built
+
+One Next.js app, one PostgreSQL database and one file bucket. The same app serves every league's
+website, the league offices, the scoring console, the store and the platform console. A second copy
+can run the background jobs (see [DEPLOY-RAILWAY.md](DEPLOY-RAILWAY.md#4-scaling)).
+
+```
+ fans, staff ──► Railway edge ──► proxy.ts ──► Next.js pages, server actions, API routes
+                                (which league?)          │
+                                                         ▼
+                                     src/lib (rules, queries, access, commerce, video)
+                                       │            │                 │
+                                       ▼            ▼                 ▼
+                                   PostgreSQL ◄── pg-boss jobs    Railway Bucket (/media)
+                                       │ LISTEN/NOTIFY
+                                       ▼
+                         /api/live (Server-Sent Events) ──► open pages update live
+```
+
+Outside services are optional and each has a fallback: Stripe (demo checkout), Resend (an outbox
+in the console), Cloudflare Stream (no video) and the Claude API (template recaps).
+
+## Folders
+
+| Folder | What is there |
+| --- | --- |
+| `src/app/(platform)` | The platform's pages: home, scores, leagues, watch, packages, checkout, sign-in and accounts. |
+| `src/app/[league]` | A league's website: home, scores, schedule, standings, stats, teams, players, games, playoffs, news, watch, about. |
+| `src/app/office/[league]` | The league office. |
+| `src/app/score/[gameId]` | The scoring console and game sheet. |
+| `src/app/admin` | The platform console (packages, promo codes, sales, revenue, leagues, users, email, system, settings). |
+| `src/app/api` | Health, live updates, the scoring API, Stripe and video webhooks, and the public API (`/api/v2`). |
+| `src/app/embed`, `src/app/media` | Embeddable widgets; uploaded files. |
+| `src/lib` | Everything that is not a page, by subject: `hockey` (standings, stats, playoffs, penalties), `scoring`, `site`, `office`, `people`, `commerce`, `video`, `accounts`, `auth`, `live`, `import-v1`. |
+| `src/db` | The Drizzle schema (`schema/*.ts`), the connection, migrations and the audit actor. |
+| `src/server` | Start-up (`boot.ts`), the job list (`jobs.ts`, `tasks/*`) and the demo leagues (`demo/*`). |
+| `src/components` | UI by area; `ui` holds the shared kit. |
+| `drizzle` | SQL migrations (`0000_…`, `0001_…`), applied in order at start-up. |
+| `scripts` | `migrate`, `seed`, `reset`, `worker` and `import-v1`. |
+| `tests` | Vitest: `unit` (no database) and `integration` (a real PostgreSQL test database). |
+
+## Leagues and addresses
+
+Every league-owned row carries a `league_id`. A league's site is found from its address:
+
+- `hockeyweb.app/tjhl/…`: the path, always available.
+- `tjhl.hockeyweb.app/…`: a subdomain, when `BASE_DOMAIN` is set.
+- `www.tjhl.ca/…`: a custom domain from `league_domains`. A domain can also point at one team,
+  which gives that team its own site.
+
+`src/proxy.ts` runs before each request and never touches the database. It rewrites subdomains and
+custom domains onto `/[league]` and sets the `x-hw-*` headers. It also sends sign-in, accounts,
+checkout and the offices back to the platform's own address. `resolveSite()` turns the request into a
+`Site`, and `href(site, path)` builds links that work in all three forms.
+
+## People and permissions
+
+- **Platform roles** (`users.platform_role`): `owner` and `admin`. They may do everything,
+  everywhere.
+- **League roles** (`league_members`): `admin` (the league office), `editor` (news and media),
+  `scorekeeper` (games) and `team` (one team's roster, news and games).
+
+The checks are pure functions in `src/lib/auth/permissions.ts`; the guards in `viewer.ts` stop a
+page or a save.
+
+- **Sessions**: a hashed token in a cookie, with a row in `sessions`.
+- **Passwords**: scrypt.
+- **Two-step sign-in**: a code from a phone app (TOTP), with backup codes for a lost phone.
+- **Email links**: verify, reset, magic and invite tokens are single-use (`user-tokens.ts`).
+- **Rate limits**: kept in a Postgres table, so they hold across instances.
+
+## Who can watch: `src/lib/commerce/access.ts`
+
+There is one answer to "may this person see this?". `entitlementsFor(user)` reads the user's
+purchases once per request: packages (a league list or every league), game passes and gifts.
+
+- `videoAccess(viewer, league, {kind, gameId})` applies the league's video setting (free, account
+  or package) and reports why access was given or what is missing (sign in, or buy).
+- `featureAccess` does the same for features other than video.
+- `packagesCovering(leagueId)` and `gamePassOffer` give the store what to offer in its place.
+
+Every page, the player and the API ask this module, never the tables. See [PACKAGES.md](PACKAGES.md).
+
+## Payments
+
+- Checkout uses Stripe Checkout sessions. Each package gets its own Stripe product, created on
+  first sale (`stripe-sync.ts`).
+- The webhook (`/api/stripe/webhook`) verifies the signature and records each event once in
+  `stripe_events`. A `stripe.event` job then applies it to `purchases` and `payments`, with
+  retries.
+- A job (`commerce.reconcile`, every 10 minutes) catches anything the webhook missed.
+- Money is stored as integer cents.
+
+## Live updates
+
+A score saved on any instance reaches every open page within about a second.
+
+1. Saving a goal writes the row, then calls `publishGame()`.
+2. That sends `NOTIFY hw_live` with the topic, for example `game:42`.
+3. Every app instance keeps one `LISTEN` connection (`src/lib/live/bus.ts`).
+4. Each instance pushes the message to its browsers on `/api/live` as Server-Sent Events.
+
+Topics are `game:<id>`, `league:<id>`, `team:<id>`, `draft:<id>` and `live`. No Redis is needed.
+
+**Cache.** Standings, stats and leaders are cached in memory with `cached(key, deps, fn)`. A change
+sends `NOTIFY hw_cache` with the scopes it affects (`league:<id>`, `results:<id>`, `game:<id>`,
+`platform`), and every instance drops what it held for them.
+
+## Background jobs
+
+pg-boss runs the queue inside PostgreSQL. `defineJob()` declares a job; `enqueue()` adds work. Jobs
+run in the web service unless `RUN_WORKER=false`.
+
+Some jobs are queued by actions rather than a clock: `game.event`, `stripe.event`, `scoring.recap`,
+`accounts.final-email`, `accounts.change-email`, `video.camera` and `people.news-live`. These run
+on a schedule:
+
+| Job | When | Does |
+| --- | --- | --- |
+| `scoring.simulate` | Every minute | Plays the demo leagues' games (only leagues marked demo). |
+| `video.sync` | Every 2 minutes | Checks cameras and recordings with Cloudflare Stream. |
+| `people.news-due` | Every 5 minutes | Publishes scheduled news. |
+| `commerce.reconcile` | Every 10 minutes | Checks pending checkouts and subscriptions with Stripe. |
+| `accounts.game-day` | Every 15 minutes | Sends fans' game-day emails. |
+| `housekeeping` | Hourly | Clears expired sessions, sign-in links and rate limits, and old email and Stripe records. |
+| `scoring.prune`, `accounts.prune-alerts` | Nightly | Trims old console requests and alert records. |
+
+**Game events.** The scoring console calls `emitGameEvent()` when a game starts, a goal or penalty
+is entered, a period ends, the game goes final (or is reopened), or it is rescheduled, postponed or
+cancelled. Each module listens with `onGameEvent()`:
+
+- The office keeps playoff series up to date.
+- Scoring writes the recap.
+- Accounts emails followers.
+- Video starts and stops recordings.
+- Discipline puts a penalty on the review list and emails the league's admins.
+
+A listener's failure never stops the others.
+
+## Change history
+
+Every table has the `hw_audit()` trigger (migration `0002_audit.sql`). When a save runs inside
+`withActor(userId, …)`, the trigger writes the old and new row to `audit_log`. The office's history
+page tells it as sentences. A new table needs the trigger: copy the
+statement from `0002_audit.sql` into its migration.
+
+## Files
+
+`src/lib/storage.ts` writes to the S3-compatible bucket from `S3_*` or Railway's `AWS_*` variables.
+Without a bucket it writes to `DATA_DIR/media`. Files are served at `/media/<key>`, either through
+the app with long cache headers or as presigned redirects (`MEDIA_DELIVERY=redirect`). Images are
+checked by their content, not their name.
+
+## Start-up
+
+`src/instrumentation.ts` calls `boot()` once per process:
+
+1. Apply migrations under an advisory lock (`MIGRATE_ON_START`).
+2. Make sure a platform owner exists: from `ADMIN_EMAIL` and `ADMIN_PASSWORD`, or a one-time
+   `/setup` link printed in the log.
+3. Load the demo leagues into an empty database when `DEMO_DATA=true`.
+4. Start the live-update listener and the job runner.
+
+`/api/health` answers 200 once the database responds; Railway waits for it before switching traffic.
+
+## Working on the code
+
+```bash
+npm run dev          # http://localhost:3000 (needs PostgreSQL: DATABASE_URL)
+npm run typecheck    # next typegen && tsc
+npm test             # unit tests, plus integration tests when TEST_DATABASE_URL's server is up
+npm run db:generate  # after changing src/db/schema: writes the next migration
+npm run db:reset     # drop everything and migrate (add -- --seed for the demo leagues)
+```
+
+- **Next.js 16.**
+  - `src/proxy.ts` replaces middleware.
+  - `params`, `searchParams`, `cookies()` and `headers()` are async.
+  - Page props come from `next typegen` (`PageProps<'/route'>`).
+  - Route files may export only handlers and config.
+  - `'use server'` files may export only async functions.
+  - Read `node_modules/next/dist/docs/` before relying on older habits.
+- **A new feature area.**
+  - Its jobs go in `src/server/tasks/<area>.ts`, imported by `src/server/jobs.ts`.
+  - Its demo data goes in `src/server/demo/modules/<area>.ts`; `seed(ctx)` runs inside the demo
+    transaction.
+  - Its reactions to games go through `onGameEvent()`.
+- **Schema changes.** Run `npm run db:generate`, review the SQL, and add the audit trigger for new
+  tables. Migrations must keep working on a database that already has data.

@@ -1,0 +1,109 @@
+# HockeyWeb V2
+
+A platform for hockey leagues: many leagues on one site, live scoring, stats, game video, and
+**packages** that sell fans access to several leagues at once.
+
+## What it does
+
+**For fans**
+- Every league has its own website: scores, schedule, standings with clinching marks, stats and
+  leaders, team pages, player profiles, a game centre for every game, playoff brackets and news.
+- It works on a league's own subdomain or domain. A team can have a domain of its own.
+- Pages update live while games are on, with no refresh.
+- One account across every league: follow teams, get a game-day email and finals, and see "My
+  Hockey" on a phone.
+- Live games and replays, unlocked by a package (one league, a bundle, or every league), a pass
+  for one game, or for free, as each league chooses.
+
+**For leagues** (the league office)
+- Seasons, divisions, teams, rosters (with spreadsheet import), players, venues, officials and
+  crews.
+- The schedule, with home dates, a generator and CSV import, and the playoffs built from the
+  standings.
+- Rules: points, tiebreakers, periods, penalties and the playoff format.
+- News (drafts and scheduled stories), sponsors, a media library, staff with invitations, and
+  branding with custom domains.
+- Discipline: suspensions, a penalty review list and referees' incident reports.
+- Cameras and video, its own passes and packages, sales and watch-time reports, and a history of
+  every change.
+
+**For scorekeepers**
+- A tablet console for the clock, goals, assists, penalties, shots, goalies and shootouts. It keeps
+  working through a weak connection.
+- A signed game sheet, and a recap written when the game goes final (by a template, or by Claude
+  with an Anthropic key).
+
+**For the platform owner** (the platform console)
+- Packages and prices (recurring with trials, or one-time for N days or until a date).
+- Promo codes, sales and subscribers with refunds and gifts.
+- A revenue share between leagues based on what fans actually watched.
+- Leagues, users, the email outbox, system health and settings.
+
+**For developers**
+- A public JSON API (`/api/v2`), RSS and calendar feeds, and embeddable scoreboards and standings.
+
+## What changed from V1
+
+| | V1 | V2 |
+| --- | --- | --- |
+| Leagues | One per installation | Any number on one platform, each with its own address |
+| Selling video | Passes for one league | Packages across leagues (selected or all), bundles, trials, promo codes, game passes, revenue share |
+| Database | One SQLite file | PostgreSQL, with every change logged |
+| Files | Local disk | Railway Bucket (S3-compatible), local disk as a fallback |
+| Scaling | One process | Any number of instances; live updates and caches stay in step through PostgreSQL |
+| Accounts | One per league | One across every league, with magic links and two-step sign-in |
+| Stack | Express, EJS | Next.js 16, React 19, TypeScript, Drizzle, Tailwind |
+
+A V1 league moves over with `npm run import:v1` ([guide](docs/MIGRATING-FROM-V1.md)).
+
+## Run it on your computer
+
+You need **Node.js 22.12+** and **PostgreSQL 16+**.
+
+```bash
+npm install
+cp .env.example .env.local        # set DATABASE_URL
+DEMO_DATA=true npm run dev        # http://localhost:3000
+```
+
+On an empty database, `DEMO_DATA=true` loads three demo leagues:
+- the Great Lakes JHL, the Prairie Senior Women's League and the Coastal U15 AAA League;
+- seasons with results up to today and games playing live;
+- video, news, and four packages on sale.
+
+Every demo account uses the password `hockeyweb-demo`:
+
+| Sign in as | Can do |
+| --- | --- |
+| `owner@example.com` | Everything: the platform console, every league |
+| `commissioner@example.com` | The Great Lakes and Prairie league offices |
+| `scorekeeper@example.com` | Score Great Lakes games |
+| `editor@example.com` | Great Lakes news and media |
+| `coach@example.com` | One Great Lakes team |
+| `fan@example.com` | A fan with the All-Access Pass |
+
+Checkout runs in demo mode without a Stripe key, and emails wait in the console's outbox without a
+Resend key.
+
+```bash
+npm test             # unit tests; integration tests too when TEST_DATABASE_URL's server is up
+npm run typecheck
+npm run build
+```
+
+## Put it on Railway
+
+1. Create a Railway project with PostgreSQL, a Bucket, and this repository as a service.
+2. Point the service at the database and the bucket.
+3. Set `ADMIN_EMAIL` and `ADMIN_PASSWORD`.
+
+The Dockerfile and `railway.json` do the rest: migrations, the health check and restarts. The
+step-by-step guide is [docs/DEPLOY-RAILWAY.md](docs/DEPLOY-RAILWAY.md).
+
+## Documentation
+
+- [Deploying on Railway](docs/DEPLOY-RAILWAY.md): services, variables, domains, scaling, backups.
+- [Packages](docs/PACKAGES.md): selling access, prices, promo codes, game passes, the revenue share.
+- [Moving a league from V1](docs/MIGRATING-FROM-V1.md).
+- [Architecture](docs/ARCHITECTURE.md): how the code is organized, for developers.
+- [Roadmap](docs/ROADMAP.md): what is planned next.
