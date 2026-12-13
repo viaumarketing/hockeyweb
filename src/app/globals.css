@@ -1,0 +1,163 @@
+@import 'tailwindcss';
+
+/*
+  Design tokens. Every league site sets --brand and --accent (and their contrast colours) from the
+  league's colours on its layout, so one set of components dresses itself in each league's colours.
+  The platform's own pages use the defaults below.
+*/
+:root {
+  --brand: #0b1f3a;
+  --brand-contrast: #ffffff;
+  --accent: #e11d48;
+  --accent-contrast: #ffffff;
+  --ice: #f4f7fb;
+  --live: #ef4444;
+  --radius: 0.875rem;
+}
+
+@theme inline {
+  --color-brand: var(--brand);
+  --color-brand-contrast: var(--brand-contrast);
+  --color-brand-soft: color-mix(in oklab, var(--brand) 9%, white);
+  --color-brand-line: color-mix(in oklab, var(--brand) 22%, white);
+  --color-accent: var(--accent);
+  --color-accent-contrast: var(--accent-contrast);
+  --color-accent-soft: color-mix(in oklab, var(--accent) 12%, white);
+  --color-ice: var(--ice);
+  --color-live: var(--live);
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-display: var(--font-barlow), var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --radius-card: var(--radius);
+}
+
+@theme {
+  --animate-live: live-pulse 1.6s ease-in-out infinite;
+  --animate-fade-in: fade-in 0.2s ease-out;
+  --shadow-card: 0 1px 2px rgb(15 23 42 / 0.06), 0 1px 3px rgb(15 23 42 / 0.04);
+  --shadow-lift: 0 10px 30px -12px rgb(15 23 42 / 0.25);
+
+  @keyframes live-pulse {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.35; transform: scale(0.8); }
+  }
+  @keyframes fade-in {
+    from { opacity: 0; transform: translateY(4px); }
+    to { opacity: 1; transform: none; }
+  }
+}
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+    text-rendering: optimizeLegibility;
+  }
+  body {
+    @apply bg-ice text-slate-900 antialiased;
+    font-feature-settings: 'cv11', 'ss01';
+  }
+  /* numbers line up in tables and scoreboards */
+  table, .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+  :focus-visible {
+    outline: 2px solid color-mix(in oklab, var(--brand) 70%, #3b82f6);
+    outline-offset: 2px;
+  }
+  ::selection {
+    background: color-mix(in oklab, var(--accent) 25%, white);
+  }
+  [hidden] {
+    display: none !important;
+  }
+}
+
+@layer components {
+  /* the score font: condensed, heavy, tabular */
+  .score {
+    @apply font-display font-extrabold tabular-nums leading-none tracking-tight;
+  }
+  .eyebrow {
+    @apply text-[0.6875rem] font-semibold uppercase tracking-[0.12em] text-slate-500;
+  }
+  .card {
+    @apply rounded-card border border-slate-200/80 bg-white shadow-card;
+  }
+  .link {
+    @apply font-medium text-brand underline-offset-2 hover:underline;
+  }
+
+  /* data tables: stats, standings, office lists */
+  .data-table {
+    @apply w-full border-collapse text-sm;
+  }
+  .data-table th {
+    @apply whitespace-nowrap border-b border-slate-200 bg-slate-50/80 px-3 py-2 text-left text-[0.6875rem] font-semibold uppercase tracking-wider text-slate-500;
+  }
+  .data-table td {
+    @apply whitespace-nowrap border-b border-slate-100 px-3 py-2.5;
+  }
+  .data-table tbody tr:hover td {
+    @apply bg-slate-50/70;
+  }
+  .data-table .num {
+    @apply text-right tabular-nums;
+  }
+  .data-table th.num {
+    @apply text-right;
+  }
+  .data-table .sticky-col {
+    @apply sticky left-0 z-[1] bg-white;
+  }
+  .data-table tbody tr:hover .sticky-col {
+    @apply bg-slate-50;
+  }
+
+  /* long-form text: news stories, league pages, recaps */
+  .prose-hw {
+    @apply max-w-none text-[1.0625rem] leading-relaxed text-slate-700;
+  }
+  .prose-hw h2 {
+    @apply mt-8 mb-3 font-display text-2xl font-bold text-slate-900;
+  }
+  .prose-hw h3 {
+    @apply mt-6 mb-2 font-display text-xl font-bold text-slate-900;
+  }
+  .prose-hw h4 {
+    @apply mt-5 mb-2 font-semibold text-slate-900;
+  }
+  .prose-hw p {
+    @apply my-4;
+  }
+  .prose-hw a {
+    @apply font-medium text-brand underline underline-offset-2;
+  }
+  .prose-hw ul {
+    @apply my-4 list-disc pl-6;
+  }
+  .prose-hw ol {
+    @apply my-4 list-decimal pl-6;
+  }
+  .prose-hw li {
+    @apply my-1;
+  }
+  .prose-hw blockquote {
+    @apply my-5 border-l-4 border-accent pl-4 text-slate-600 italic;
+  }
+  .prose-hw hr {
+    @apply my-8 border-slate-200;
+  }
+  .prose-hw code {
+    @apply rounded bg-slate-100 px-1.5 py-0.5 text-[0.9em];
+  }
+  .prose-hw img {
+    @apply my-6 rounded-xl;
+  }
+
+  /* scroll rows (score strip) without a visible scrollbar */
+  .no-scrollbar {
+    scrollbar-width: none;
+  }
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+}

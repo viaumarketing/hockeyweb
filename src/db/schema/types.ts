@@ -1,0 +1,84 @@
+// Shapes of the JSON columns. Every field is optional in storage: code reads them through
+// `leagueSettings()` (src/lib/leagues/settings.ts), which fills in the defaults.
+
+export type VideoAccess = 'free' | 'account' | 'package';
+
+export interface LeagueSettings {
+  /** Points for each result. Default 2-1-1-1 (win, OT loss, shootout loss, tie). */
+  points?: { win?: number; otl?: number; sol?: number; tie?: number };
+  /** Period count and length, overtime and shootout. */
+  periods?: { count?: number; minutes?: number; otMinutes?: number; playoffOtMinutes?: number; shootout?: boolean };
+  /** Standings order: keys from TIEBREAKERS (src/lib/hockey/standings.ts). */
+  tiebreakers?: string[];
+  /** Clinched / eliminated marks in the standings. */
+  clinch?: { show?: boolean };
+  /** Who can watch this league's game video, and the price of a single-game pass. */
+  video?: {
+    access?: VideoAccess;
+    gamePass?: { enabled?: boolean; amount?: number; currency?: string };
+  };
+  /** Affiliate (AP) player game limit, shown beside AP players' games played. */
+  apGameLimit?: number | null;
+  /** Minutes at or above which a penalty goes to the discipline review list. */
+  reviewMinutes?: number;
+  /** Game recaps written when a game goes final. */
+  recaps?: { mode?: 'draft' | 'publish' | 'off'; writer?: 'template' | 'claude' };
+  /** Default puck-drop time for new games (HH:MM, league time). */
+  defaultGameTime?: string;
+  /** Waiver rule (see the waivers module). */
+  waivers?: Record<string, unknown>;
+  /** Free-form extras a module keeps for itself. */
+  [key: string]: unknown;
+}
+
+export interface SocialLinks {
+  facebook?: string;
+  instagram?: string;
+  x?: string;
+  youtube?: string;
+  tiktok?: string;
+}
+
+/** How a season's playoffs work, as saved (every field optional; see normalizeFormat in lib/hockey/playoffs). */
+export interface PlayoffFormat {
+  /** who qualifies: top of each division / conference / the league, or division leaders plus wild cards */
+  qualify?: 'division' | 'conference' | 'league' | 'wildcard';
+  /** teams per division (division, wildcard) or per conference (conference) */
+  perGroup?: number;
+  /** teams in the league (league) */
+  total?: number;
+  /** wild cards per conference, or league-wide without conferences */
+  wildcards?: number;
+  /** where teams play each other until one is left */
+  bracket?: 'division' | 'conference' | 'league';
+  /** division winners get the top seeds when the bracket is wider than a division */
+  winnersFirst?: boolean;
+  /** after each round the best seed left plays the lowest */
+  reseed?: boolean;
+  /** home-ice pattern for the higher seed */
+  home?: '2-2-1-1-1' | '2-3-2' | 'alt';
+  /** each round, first round first */
+  rounds?: { name?: string; bestOf?: number }[];
+}
+
+export interface AlertPrefs {
+  gameStart?: boolean;
+  goals?: boolean;
+  finals?: boolean;
+  changes?: boolean;
+  emailGameDay?: boolean;
+  emailFinals?: boolean;
+  staffEmail?: boolean;
+  dailyReport?: boolean;
+}
+
+/** Where a camera sends its video. The stream key is secret: shown to the league office only. */
+export interface CameraIngest {
+  rtmpsUrl?: string;
+  streamKey?: string;
+  srtUrl?: string;
+  webRtcUrl?: string;
+}
+
+/** What a package gives the people who buy it. */
+export type PackageFeature = 'live' | 'replays' | 'premium_stats' | 'ad_free' | 'downloads';

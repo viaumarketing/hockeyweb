@@ -1,0 +1,72 @@
+// The signed-in person's menu (or Sign in), shown in every header.
+import { ChevronDown, CreditCard, LayoutDashboard, LogOut, Settings, Shield, Star, User } from 'lucide-react';
+import Link from 'next/link';
+import { Avatar } from '@/components/ui/Avatar';
+import { Menu, MenuDivider, MenuItem, MenuLabel } from '@/components/ui/Menu';
+import { displayName, isPlatformAdmin, type Viewer } from '@/lib/auth/permissions';
+import { cx } from '@/lib/cx';
+import { env } from '@/lib/env';
+
+/** Account links always point at the platform (league sites may be on their own domains). */
+const app = (path: string, absolute: boolean) => (absolute ? `${env.appUrl}${path}` : path);
+
+export function AccountMenu({ viewer, officeLeagues = [], absolute = false, tone = 'dark', next }: {
+  viewer: Viewer | null;
+  officeLeagues?: { slug: string; name: string }[];
+  /** links to the platform's own address (on custom domains) */
+  absolute?: boolean;
+  tone?: 'dark' | 'light';
+  next?: string;
+}) {
+  if (!viewer) {
+    return (
+      <Link
+        href={app(`/login${next ? `?next=${encodeURIComponent(next)}` : ''}`, absolute)}
+        className={cx('rounded-lg px-3 py-1.5 text-sm font-semibold', tone === 'dark' ? 'bg-white/10 text-white hover:bg-white/20' : 'bg-slate-900 text-white hover:bg-slate-700')}
+      >
+        Sign in
+      </Link>
+    );
+  }
+  const name = displayName(viewer);
+  return (
+    <Menu
+      buttonClassName={cx('py-1 pl-1 pr-2', tone === 'dark' ? 'text-white hover:bg-white/10' : 'text-slate-800 hover:bg-slate-100')}
+      label={
+        <>
+          <Avatar name={name} size={30} />
+          <span className="hidden max-w-36 truncate text-sm font-semibold sm:inline">{name}</span>
+          <ChevronDown className="size-4 opacity-60" aria-hidden />
+        </>
+      }
+    >
+      <div className="border-b border-slate-100 px-3.5 pb-2.5 pt-1.5">
+        <p className="truncate font-semibold text-slate-900">{name}</p>
+        <p className="truncate text-xs text-slate-500">{viewer.email}</p>
+      </div>
+      <div className="py-1">
+        <MenuItem href={app('/account', absolute)} icon={<User />}>Your account</MenuItem>
+        <MenuItem href={app('/account/following', absolute)} icon={<Star />}>Teams you follow</MenuItem>
+        <MenuItem href={app('/account/purchases', absolute)} icon={<CreditCard />}>Packages &amp; passes</MenuItem>
+        <MenuItem href={app('/account/security', absolute)} icon={<Settings />}>Sign-in &amp; security</MenuItem>
+      </div>
+      {(officeLeagues.length > 0 || isPlatformAdmin(viewer)) && (
+        <>
+          <MenuDivider />
+          {officeLeagues.length > 0 && <MenuLabel>League office</MenuLabel>}
+          {officeLeagues.slice(0, 6).map(l => (
+            <MenuItem key={l.slug} href={app(`/office/${l.slug}`, absolute)} icon={<LayoutDashboard />}>{l.name}</MenuItem>
+          ))}
+          {isPlatformAdmin(viewer) && <MenuItem href={app('/admin', absolute)} icon={<Shield />}>Platform console</MenuItem>}
+        </>
+      )}
+      <MenuDivider />
+      <form action={app('/logout', absolute)} method="post">
+        <button type="submit" className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left hover:bg-slate-50 [&_svg]:size-4 [&_svg]:text-slate-400">
+          <LogOut />
+          Sign out
+        </button>
+      </form>
+    </Menu>
+  );
+}

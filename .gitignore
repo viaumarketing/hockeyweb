@@ -1,7 +1,25 @@
+# dependencies
 node_modules/
+
+# next.js
+.next/
+out/
+next-env.d.ts
+*.tsbuildinfo
+
+# local data (storage fallback, backups) and env
 data/
-*.db
-*.db-wal
-*.db-shm
 .env
+.env.local
+.env*.local
+
+# tests
+test-results/
+playwright-report/
+coverage/
+
+# OS
 .DS_Store
+
+# agent worktrees
+.claude/worktrees/

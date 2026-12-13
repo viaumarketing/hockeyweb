@@ -1,0 +1,82 @@
+// Runs before every request. It maps a league's own address onto the platform's pages:
+//
+//   hockeyweb.app/tjhl/standings      → /tjhl/standings       (path: always works)
+//   tjhl.hockeyweb.app/standings      → /tjhl/standings       (subdomain, with BASE_DOMAIN set)
+//   www.tjhl.ca/standings             → /~tjhl.ca/standings   (custom domain; the league layout
+//                                                              finds the league by its domain)
+//
+// It never touches the database. Sign-in, accounts, checkout and the offices always live on the
+// platform's own address, so a custom domain sends those there.
+import { NextResponse, type NextRequest } from 'next/server';
+
+const PLATFORM_ONLY = /^\/(login|logout|signup|forgot|reset|verify|account|my|packages|checkout|office|admin|score|two-step|setup|magic|invite|unsubscribe)(\/|$)/;
+const SHARED = /^\/(_next|api|media|embed|brand|fonts|favicon\.ico|icon|apple-icon|robots\.txt|sitemap\.xml|manifest\.webmanifest|sw\.js)(\/|$|\.)/;
+
+function hostOf(req: NextRequest): string {
+  const raw = req.headers.get('x-forwarded-host') || req.headers.get('host') || req.nextUrl.host || '';
+  return raw.split(',')[0].trim().toLowerCase().replace(/:\d+$/, '');
+}
+
+function platformUrl(): URL | null {
+  const u = process.env.APP_URL || process.env.PUBLIC_URL || (process.env.RAILWAY_PUBLIC_DOMAIN ? `https://${process.env.RAILWAY_PUBLIC_DOMAIN}` : '');
+  try {
+    return u ? new URL(u) : null;
+  } catch {
+    return null;
+  }
+}
+
+function isPlatformHost(host: string, base: string | undefined): boolean {
+  if (!host || host === 'localhost' || /^127\.|^\[?::1\]?$|^0\.0\.0\.0$/.test(host)) return true;
+  if (host.endsWith('.up.railway.app') || host.endsWith('.railway.app')) return true;
+  const app = platformUrl();
+  if (app && (host === app.hostname.toLowerCase() || host === `www.${app.hostname.toLowerCase()}`)) return true;
+  if (base && (host === base || host === `www.${base}`)) return true;
+  for (const h of String(process.env.PLATFORM_HOSTS || '').split(',')) if (h.trim() && h.trim().toLowerCase() === host) return true;
+  return false;
+}
+
+export function proxy(req: NextRequest) {
+  const host = hostOf(req);
+  const { pathname, search } = req.nextUrl;
+  const base = process.env.BASE_DOMAIN?.toLowerCase().replace(/^\.+/, '');
+
+  // what the app sees: never trust these from the visitor
+  const headers = new Headers(req.headers);
+  headers.delete('x-hw-site');
+  headers.delete('x-hw-site-host');
+  headers.set('x-hw-path', pathname + search);
+
+  if (isPlatformHost(host, base)) {
+    return NextResponse.next({ request: { headers } });
+  }
+
+  let key: string;
+  let kind: 'sub' | 'domain';
+  if (base && host.endsWith(`.${base}`)) {
+    const sub = host.slice(0, -(base.length + 1));
+    if (!sub || sub === 'www' || sub.includes('.')) return NextResponse.next({ request: { headers } });
+    key = sub;
+    kind = 'sub';
+  } else {
+    key = `~${host.replace(/^www\./, '')}`;
+    kind = 'domain';
+  }
+
+  if (PLATFORM_ONLY.test(pathname)) {
+    const app = platformUrl();
+    if (app && app.hostname !== host) return NextResponse.redirect(new URL(pathname + search, app), 307);
+    return NextResponse.next({ request: { headers } });
+  }
+  if (SHARED.test(pathname)) return NextResponse.next({ request: { headers } });
+
+  headers.set('x-hw-site', kind);
+  headers.set('x-hw-site-host', host);
+  const url = req.nextUrl.clone();
+  url.pathname = `/${encodeURIComponent(key)}${pathname === '/' ? '' : pathname}`;
+  return NextResponse.rewrite(url, { request: { headers } });
+}
+
+export const config = {
+  matcher: ['/((?!_next/static|_next/image).*)'],
+};
