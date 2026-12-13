@@ -6,6 +6,7 @@ import { news } from '@/db/schema';
 import { invalidateLeague } from '@/lib/cache';
 import { onGameEvent } from '@/lib/game-events';
 import { defineJob, enqueue } from '@/lib/jobs';
+import { sendDailyReports } from '@/lib/people/daily-report';
 import { reviewAlert, sweepOfficeAlerts } from '@/lib/people/staff-alerts';
 import { settleWaivers } from '@/lib/people/waivers';
 
@@ -70,6 +71,16 @@ defineJob<{ leagueId?: number }>({
   retryLimit: 0,
   async run(data) {
     await sweepOfficeAlerts(new Date(), data?.leagueId ?? null);
+  },
+});
+
+// The daily report: each league's goes at its hour, once a day per person, on days with news.
+defineJob({
+  name: 'people.daily-report',
+  cron: '*/15 * * * *',
+  retryLimit: 0,
+  async run() {
+    await sendDailyReports();
   },
 });
 
