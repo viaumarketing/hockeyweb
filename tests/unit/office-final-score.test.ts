@@ -3,9 +3,10 @@ import { describe, expect, it } from 'vitest';
 import { finalScoreProblem } from '@/lib/office/games';
 
 const today = '2026-11-10';
-const reg = { gameType: 'regular', date: '2026-11-06' } as const;
-const po = { gameType: 'playoff', date: '2026-11-06' } as const;
-const check = (g: typeof reg | typeof po, homeScore: number, awayScore: number, finalType: 'REG' | 'OT' | 'SO', shootout = true) =>
+type G = { gameType: 'regular' | 'playoff'; date: string };
+const reg: G = { gameType: 'regular', date: '2026-11-06' };
+const po: G = { gameType: 'playoff', date: '2026-11-06' };
+const check = (g: G, homeScore: number, awayScore: number, finalType: 'REG' | 'OT' | 'SO', shootout = true) =>
   finalScoreProblem(g, { homeScore, awayScore, finalType }, { today, shootout });
 
 describe('final score checks', () => {

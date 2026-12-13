@@ -7,6 +7,7 @@ import { TeamLogo } from '@/components/hockey/TeamLogo';
 import { SubmitButton } from '@/components/ui/SubmitButton';
 import { Card, CardBody, CardHeader } from '@/components/ui/Card';
 import { ActionForm } from './ActionForm';
+import { UnsavedGuard } from './client';
 import { ColorFields } from './ColorFields';
 import { CheckField, SelectField, TextAreaField, TextField } from './fields';
 
@@ -41,6 +42,7 @@ export function TeamForm({ action, team, venues, isAdmin, submitLabel }: {
   const t = team;
   return (
     <ActionForm action={action} className="space-y-6">
+      <UnsavedGuard />
       <div className="grid gap-6 lg:grid-cols-2">
         <Card>
           <CardHeader title="Team" subtitle={isAdmin ? undefined : 'The league office sets the team’s name, address and venue.'} />

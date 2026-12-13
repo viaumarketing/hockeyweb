@@ -4,6 +4,7 @@ import { Lock } from 'lucide-react';
 import type { FormState } from '@/lib/forms';
 import { SubmitButton } from '@/components/ui/SubmitButton';
 import { ActionForm } from './ActionForm';
+import { UnsavedGuard } from './client';
 import { CheckField, ConfirmWarnings, SelectField, TextAreaField, TextField } from './fields';
 
 export interface GameFormValues {
@@ -48,6 +49,7 @@ export function GameForm({ action, values, seasons, teams, venues, cameras, lock
 
   return (
     <ActionForm action={action}>
+      <UnsavedGuard />
       {teamsLocked && (
         <p className="flex items-start gap-2 rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-600">
           <Lock className="mt-0.5 size-4 shrink-0 text-slate-400" aria-hidden /> {teamsLocked}

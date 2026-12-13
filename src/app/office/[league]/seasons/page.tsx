@@ -92,6 +92,10 @@ export default async function SeasonsPage({ params }: PageProps<'/office/[league
                   {list.map(s => <option key={s.id} value={s.id}>Copy from {s.name}</option>)}
                 </SelectField>
               )}
+              {list.length > 0 && (
+                <CheckField name="copyRosters" label="Copy the teams’ rosters too" defaultChecked
+                  hint="When you copy a season: players keep their team, number and letter. Released and traded players stay behind." />
+              )}
               <CheckField name="isCurrent" label="Make it the current season" hint="The league’s site and the office show the current season first." defaultChecked={!list.length} />
               <SubmitButton icon={<Plus className="size-4" />} pendingText="Creating…">Create season</SubmitButton>
             </ActionForm>

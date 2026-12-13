@@ -6,7 +6,7 @@ import { db } from '@/db';
 import { players, rosterEntries, teams } from '@/db/schema';
 import { TeamLogo } from '@/components/hockey/TeamLogo';
 import { ActionForm } from '@/components/office/ActionForm';
-import { CsvFileInput, SeasonSelect } from '@/components/office/client';
+import { CsvFileInput, SearchAsYouType, SeasonSelect, UnsavedGuard } from '@/components/office/client';
 import { ConfirmWarnings, SelectField, TextAreaField, TextField } from '@/components/office/fields';
 import { RosterImportPreview } from '@/components/office/ImportPreview';
 import { Avatar } from '@/components/ui/Avatar';
@@ -162,6 +162,7 @@ export default async function RosterPage({ params, searchParams }: PageProps<'/o
           <CardHeader title={`${on.length} player${on.length === 1 ? '' : 's'}`} subtitle="Change numbers, statuses and letters, then save once. Tick a box to remove a player entered by mistake; set Released when a player leaves." />
           {on.length ? (
             <form action={saveRosterTable.bind(null, slug, team.id, season.id)}>
+              <UnsavedGuard />
               <div className="overflow-x-auto">
                 <table className="data-table">
                   <thead>
@@ -215,7 +216,7 @@ export default async function RosterPage({ params, searchParams }: PageProps<'/o
               <CardBody className="space-y-4">
                 <form method="get" className="flex gap-2" role="search">
                   <input type="hidden" name="season" value={season.id} />
-                  <Input name="find" defaultValue={find} placeholder="Search by name" aria-label="Search players by name" minLength={2} />
+                  <SearchAsYouType name="find" defaultValue={find} placeholder="Start typing a name" aria-label="Search players by name" />
                   <button type="submit" className={buttonClass('secondary', 'md')}><Search className="size-4" /> Find</button>
                 </form>
                 {find.length >= 2 && (results.length ? (
