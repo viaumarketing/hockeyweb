@@ -138,9 +138,29 @@ export function alertPrefs(raw: V1Value): AlertPrefs | null {
   set('changes', b('push', 'change'));
   set('emailGameDay', b('email', 'gameday'));
   set('emailFinals', b('email', 'final'));
+  set('emailChanges', b('email', 'change'));
   set('staffEmail', b('email', 'office'));
+  set('staffPush', b('push', 'office'));
   set('dailyReport', b('email', 'digest'));
   return Object.keys(out).length ? out : null;
+}
+
+/**
+ * V1's push keys (the secret "push.vapid": { publicKey, privateJwk }) in the form V2 keeps them
+ * ({ publicKey, privateKey }, both base64url). Null when missing or not keys.
+ */
+export function vapidFromV1(raw: V1Value): { publicKey: string; privateKey: string } | null {
+  const s = str(raw);
+  if (!s) return null;
+  try {
+    const j = JSON.parse(s) as { publicKey?: unknown; privateKey?: unknown; privateJwk?: { d?: unknown } };
+    const publicKey = typeof j.publicKey === 'string' ? j.publicKey : null;
+    const privateKey = typeof j.privateKey === 'string' ? j.privateKey : typeof j.privateJwk?.d === 'string' ? j.privateJwk.d : null;
+    if (publicKey && privateKey && /^[A-Za-z0-9_-]{86,88}$/.test(publicKey) && /^[A-Za-z0-9_-]{42,44}$/.test(privateKey)) return { publicKey, privateKey };
+  } catch {
+    /* not JSON */
+  }
+  return null;
 }
 
 /** V1's playoff format (snake_case, with derived numbers) as V2's PlayoffFormat. */

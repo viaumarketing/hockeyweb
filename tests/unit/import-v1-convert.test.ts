@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { verifyPassword } from '@/lib/auth/password';
 import {
   alertPrefs, auditOp, bool, clockTime, convertPasswordHash, day, domainOf, email, int, leagueFromSettings, localTime, msTime,
-  playoffFormat, purchaseStatus, social, utcTime,
+  playoffFormat, purchaseStatus, social, utcTime, vapidFromV1,
 } from '@/lib/import-v1/convert';
 import { resolveSettings } from '@/lib/hockey/settings';
 
@@ -158,8 +158,20 @@ describe('V1 formats', () => {
     expect(alertPrefs('{"push":{"start":true,"goal":false,"final":true},"email":{"gameday":false,"digest":true}}')).toEqual({
       gameStart: true, goals: false, finals: true, emailGameDay: false, dailyReport: true,
     });
+    // emails about postponed and cancelled games, and the office's phone alerts
+    expect(alertPrefs('{"push":{"office":false},"email":{"change":true,"office":false}}')).toEqual({ emailChanges: true, staffEmail: false, staffPush: false });
     expect(alertPrefs('{}')).toBeNull();
     expect(alertPrefs('nope')).toBeNull();
+  });
+
+  it('reads V1’s push keys in the form V2 keeps them', () => {
+    const publicKey = `B${'a'.repeat(86)}`;
+    const d = 'b'.repeat(43);
+    expect(vapidFromV1(JSON.stringify({ publicKey, privateJwk: { kty: 'EC', crv: 'P-256', d, x: 'x', y: 'y' } }))).toEqual({ publicKey, privateKey: d });
+    expect(vapidFromV1(JSON.stringify({ publicKey, privateKey: d }))).toEqual({ publicKey, privateKey: d });
+    expect(vapidFromV1(JSON.stringify({ publicKey: 'short', privateJwk: { d } }))).toBeNull();
+    expect(vapidFromV1('nope')).toBeNull();
+    expect(vapidFromV1(null)).toBeNull();
   });
 
   it('keeps web addresses only in social links, and finds domain names', () => {

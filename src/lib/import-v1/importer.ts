@@ -14,11 +14,12 @@ import type { CameraIngest, LeagueSettings } from '@/db/schema/types';
 import { addDays, zonedToUtc } from '@/lib/dates';
 import { ROSTER_STATUSES } from '@/lib/hockey/format';
 import { createDefaultPenalties } from '@/lib/hockey/penalties';
+import { parseSubscription } from '@/lib/accounts/push';
 import { slugProblem } from '@/lib/leagues';
 import { cleanUrl, playerSearchName, slugify } from '@/lib/text';
 import {
   alertPrefs, auditOp, bool, clockTime, color, convertPasswordHash, day, domainOf, email, int, leagueFromSettings, localTime,
-  msTime, playoffFormat, purchaseStatus, social, TABLE_NAMES, text, utcTime,
+  msTime, playoffFormat, purchaseStatus, social, TABLE_NAMES, text, utcTime, vapidFromV1,
 } from './convert';
 import { ImportReport } from './report';
 import { V1Source, type V1Row } from './source';
@@ -72,11 +73,10 @@ type IdMap = Map<number, number>;
 const NOT_IMPORTED: Record<string, string> = {
   sessions: 'sign-in sessions (everyone signs in again on V2)',
   user_tokens: 'password-reset and email links (they point at the V1 site)',
-  push_subs: 'browser alert subscriptions (they belong to V1\'s push keys: fans turn alerts on again)',
   console_requests: 'the scoring console\'s duplicate-request guard',
   email_log: 'the email log',
   alerts_sent: 'the record of alerts already sent',
-  secrets: 'V1\'s keys (V2 has its own)',
+  secrets: 'V1\'s keys (V2 has its own; V1\'s push keys come over with the alert subscriptions when they can)',
 };
 
 const norm = (s: string) => s.toLowerCase().replace(/\s+/g, ' ').trim();
@@ -281,6 +281,7 @@ class Run {
     await this.importAwards();
     await this.members();
     await this.follows();
+    await this.pushSubscriptions();
     await this.passes();
     await this.domains();
     await this.history();
@@ -1344,6 +1345,47 @@ class Run {
       const teamId = this.teams.get(Number(f.team_id));
       return userId == null || teamId == null ? [] : [{ userId, teamId, leagueId: this.leagueId }];
     }), true));
+  }
+
+  /**
+   * Phones and computers with V1's alerts on. They only work with the keys they were made with, so
+   * they come over with V1's push keys: when the platform has no keys yet, has the same ones, or
+   * has no devices on its own keys. Otherwise fans turn alerts on again.
+   */
+  private async pushSubscriptions() {
+    const rows = this.rows('push_subs');
+    if (!rows.length) return;
+    const keys = vapidFromV1(this.rows('secrets').find(r => r.key === 'push.vapid')?.value ?? null);
+    const skip = (why: string) => this.r.warn('skip-push_subs', `Not carried over: browser alert subscriptions (${why}: fans turn alerts on again)`, `${rows.length} push_subs`);
+    if (!keys) return skip('V1\'s push keys aren\'t in the file');
+    const [have] = await this.tx.select({ value: S.secrets.value }).from(S.secrets).where(eq(S.secrets.key, 'push.vapid')).for('update');
+    let current: { publicKey?: string; privateKey?: string } | null = null;
+    try {
+      current = have ? JSON.parse(have.value) : null;
+    } catch {
+      current = null;
+    }
+    const same = current?.publicKey === keys.publicKey && current?.privateKey === keys.privateKey;
+    if (!same && current?.publicKey) {
+      const [{ n }] = await this.tx.select({ n: sql<number>`count(*)::int` }).from(S.pushSubscriptions);
+      if (n > 0) return skip('the platform already sends alerts with its own push keys');
+    }
+    await this.step('push_subscriptions', rows.length, async () => {
+      if (!same) {
+        const value = JSON.stringify(keys);
+        await this.tx.insert(S.secrets).values({ key: 'push.vapid', value }).onConflictDoUpdate({ target: S.secrets.key, set: { value, updatedAt: this.now } });
+        this.r.log('  the platform now sends alerts with V1\'s push keys');
+      }
+      return this.put(S.pushSubscriptions, rows.flatMap(p => {
+        const userId = this.user(p.user_id);
+        const sub = parseSubscription({ endpoint: text(p.endpoint), keys: { p256dh: text(p.p256dh), auth: text(p.auth) } });
+        if (userId == null || !sub) return [];
+        return [{
+          userId, endpoint: sub.endpoint, p256dh: sub.keys.p256dh, auth: sub.keys.auth, device: text(p.device)?.slice(0, 80) ?? null,
+          createdAt: msTime(p.created_at) ?? this.now, lastOkAt: msTime(p.last_ok_at), fails: int(p.fails) ?? 0, lastError: text(p.last_error)?.slice(0, 300) ?? null,
+        }];
+      }), true);
+    });
   }
 
   /**
