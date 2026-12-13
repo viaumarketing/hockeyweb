@@ -572,6 +572,7 @@ export function applyCommand(input: Sheet, cmd: Command, ctx: ReduceContext): Re
       if (new Set(stars).size !== stars.length) fail('Pick three different players for the three stars');
       if (cmd.attendance !== undefined) g.attendance = cmd.attendance ?? null;
       if (cmd.notes !== undefined) g.notes = cmd.notes ? cmd.notes : null;
+      if (cmd.officials !== undefined) g.officials = cmd.officials ? cmd.officials : null;
       if (cmd.clockMode !== undefined && cmd.clockMode !== g.clockMode) {
         if (g.status === 'final') fail('This game is final. Reopen it to change the game sheet.');
         // switching to the arena clock: the running clock stops where it is
@@ -645,6 +646,17 @@ export function applyCommand(input: Sheet, cmd: Command, ctx: ReduceContext): Re
       s.signoffs = s.signoffs.filter(x => x.side !== cmd.side);
       if (cmd.side === 'referee') g.officialAt = null;
       break;
+    }
+
+    case 'report.file': {
+      // checked here so a report the server would refuse isn't queued; saved on the server only
+      if (cmd.teamId) team(cmd.teamId);
+      if (cmd.playerId) {
+        const who = name(cmd.playerId) || 'That player';
+        if (cmd.teamId) needOnTeam(cmd.teamId, cmd.playerId, who);
+        else if (!onTeam(H, cmd.playerId) && !onTeam(A, cmd.playerId)) fail(`${who} is not on either team`);
+      }
+      return { sheet: input, effects: [], change: 'edit', createdId: null };
     }
 
     case 'roster.add':

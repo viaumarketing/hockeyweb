@@ -148,17 +148,21 @@ export default async function GamePage({ params }: PageProps<'/[league]/games/[i
             {played && <TeamCompare d={d} />}
             {g.status === 'final' && <ThreeStars d={d} playerHref={playerHref} />}
             {h2h && <SeasonSeries g={g} series={h2h} gameHref={gameHref} />}
-            {crew.length > 0 && (
+            {(crew.length > 0 || (played && g.officials)) && (
               <Card>
                 <CardHeader title={<span className="flex items-center gap-2"><Whistle className="size-4 text-slate-400" aria-hidden />Officials</span>} />
-                <ul className="divide-y divide-slate-100 px-5">
-                  {crew.map((c, i) => (
-                    <li key={i} className="flex items-center justify-between gap-3 py-2.5 text-sm">
-                      <span className="font-medium text-slate-900">{c.name}{c.number ? <span className="text-slate-400"> #{c.number}</span> : null}</span>
-                      <span className="text-slate-500">{roleName(c.role)}</span>
-                    </li>
-                  ))}
-                </ul>
+                {crew.length > 0 && (
+                  <ul className="divide-y divide-slate-100 px-5">
+                    {crew.map((c, i) => (
+                      <li key={i} className="flex items-center justify-between gap-3 py-2.5 text-sm">
+                        <span className="font-medium text-slate-900">{c.name}{c.number ? <span className="text-slate-400"> #{c.number}</span> : null}</span>
+                        <span className="text-slate-500">{roleName(c.role)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {/* as the scorekeeper wrote them: a change on the night, or the names when none was assigned */}
+                {played && g.officials && <p className="px-5 pb-4 pt-1 text-sm text-slate-600">{crew.length ? `On the night: ${g.officials}` : g.officials}</p>}
               </Card>
             )}
             {venue && !played && (

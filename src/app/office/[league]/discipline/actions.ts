@@ -13,7 +13,8 @@ import { sendMail } from '@/lib/mail';
 import { adminOffice, audited, idOf, type Office } from '@/lib/people/context';
 import { getSuspension, teamManagers } from '@/lib/people/discipline';
 import { multiline, refuse } from '@/lib/people/forms';
-import { isKind, REPORT_DECISIONS, REPORT_KINDS } from '@/lib/people/suspensions';
+import { fileIncidentReport, queueIncidentAlert, ReportError } from '@/lib/people/reports';
+import { isKind, REPORT_DECISIONS } from '@/lib/people/suspensions';
 
 const text = (fd: FormData, k: string, max: number) => String(fd.get(k) ?? '').trim().slice(0, max);
 const num = (fd: FormData, k: string) => idOf(fd.get(k));
@@ -238,24 +239,20 @@ export async function fileReport(slug: string, _prev: FormState, fd: FormData): 
   if (teamId && teamId !== game.homeTeamId && teamId !== game.awayTeamId) return refuse(fd, 'Pick one of the two teams of the game.', 'teamId');
   const person = await readPerson(o, fd, teamId, true);
   if (person && 'error' in person) return refuse(fd, person.error, person.field);
-  const kind = text(fd, 'kind', 60);
-  if (!REPORT_KINDS.includes(kind)) return refuse(fd, 'Pick what it is about.', 'kind');
-  const reporter = text(fd, 'reporter', 120);
-  if (!reporter) return refuse(fd, 'Say who wrote the report.', 'reporter');
-  const body = multiline(text(fd, 'body', 10_000));
-  if (!body) return refuse(fd, 'Write what happened.', 'body');
-  let eventId = num(fd, 'eventId');
-  if (eventId) {
-    const [e] = await db.select({ id: gameEvents.id }).from(gameEvents).where(and(eq(gameEvents.id, eventId), eq(gameEvents.gameId, game.id))).limit(1);
-    eventId = e?.id ?? null;
+  // the same checks as a report sent from the scoring console (lib/people/reports.ts)
+  let id: number;
+  try {
+    id = await audited(o, 'discipline', tx => fileIncidentReport(tx, o.league.id, {
+      gameId: game.id, kind: text(fd, 'kind', 60), body: multiline(text(fd, 'body', 10_000)) ?? '', reporter: text(fd, 'reporter', 120),
+      teamId, playerId: person?.playerId ?? null, staffId: person?.staffId ?? null,
+      personName: person?.personType === 'other' ? person.personName : null, eventId: num(fd, 'eventId'), createdBy: o.viewer.id,
+    }));
+  } catch (err) {
+    if (err instanceof ReportError) return refuse(fd, err.message, err.field);
+    throw err;
   }
-  const id = await audited(o, 'discipline', async tx => {
-    const [row] = await tx.insert(incidentReports).values({
-      leagueId: o.league.id, gameId: game.id, eventId, teamId, playerId: person?.playerId ?? null, staffId: person?.staffId ?? null,
-      personName: person?.personName ?? null, kind, body, reporter, createdBy: o.viewer.id,
-    }).returning({ id: incidentReports.id });
-    return row.id;
-  });
+  // the other admins hear about it
+  await queueIncidentAlert(id, o.viewer.id);
   redirect(withFlash(`${o.base}/discipline/reports/${id}`, { ok: 'The report is filed. Decide on it here, or from the discipline page.' }));
 }
 

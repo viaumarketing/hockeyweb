@@ -85,6 +85,8 @@ export const CommandSchema = z.discriminatedUnion('type', [
     star1Id: optPlayer, star2Id: optPlayer, star3Id: optPlayer,
     attendance: z.number().int().min(0).max(250_000).nullable().optional(),
     notes: z.string().trim().max(5000).nullable().optional(),
+    /** a change on the night to the assigned crew, or the officials' names when none is assigned */
+    officials: z.string().trim().max(200).nullable().optional(),
     clockMode: z.enum(['run', 'arena']).optional(),
   }),
   z.object({ type: z.literal('game.final'), finalType: z.enum(['REG', 'OT', 'SO']), soWinnerTeamId: id.nullable().optional() }),
@@ -97,6 +99,26 @@ export const CommandSchema = z.discriminatedUnion('type', [
     signature: z.string().max(20_000).regex(/^[MLQCZ0-9.,\s-]*$/, 'That signature could not be read').nullable().optional(),
   }),
   z.object({ type: z.literal('signoff.remove'), side: z.enum(['away', 'home', 'referee']) }),
+  /**
+   * An incident report for the league's discipline review, written by the referee or a linesman
+   * at the console (the scorekeeper's tablet). Saved on the server (incident_reports), not on the
+   * game sheet; it waits in the device's queue like any command, so it can be written offline.
+   */
+  z.object({
+    type: z.literal('report.file'),
+    kind: z.string().trim().min(1, 'Choose what happened').max(60),
+    body: z.string().trim().min(1, 'Write what happened').max(5000),
+    /** who it is about: a team, a player or a staff member of either team, or someone named */
+    teamId: id.nullable().optional(),
+    playerId: id.nullable().optional(),
+    staffId: id.nullable().optional(),
+    personName: z.string().trim().max(80).nullable().optional(),
+    /** the penalty it is about */
+    eventId: rowId.nullable().optional(),
+    /** who wrote it: one of the game's officials, or a name */
+    officialId: id.nullable().optional(),
+    reporter: z.string().trim().max(120).nullable().optional(),
+  }),
   /**
    * A player added to a team for this game (an affiliate call-up, or someone new to the league):
    * they go on the team's roster for the season and are dressed. Saved on the server only.
@@ -119,7 +141,7 @@ export type CommandType = Command['type'];
 export type CommandOf<T extends CommandType> = Extract<Command, { type: T }>;
 
 /** Commands a final game still takes: they don't change the result. */
-export const FINAL_OK: CommandType[] = ['game.reopen', 'meta', 'signoff', 'signoff.remove'];
+export const FINAL_OK: CommandType[] = ['game.reopen', 'meta', 'signoff', 'signoff.remove', 'report.file'];
 
 /** Commands that only make sense before puck drop or during the game (not for a final one). */
 export const PREGAME_OK: CommandType[] = ['game.start', 'lineup.set', 'lineup.add', 'lineup.starter', 'meta', 'roster.add'];
@@ -151,5 +173,7 @@ export function withIds(c: Command, map: (id: number) => number | undefined): Co
     const real = map(c.attemptId);
     return real ? { ...c, attemptId: real } : null;
   }
+  // a report is never lost for its penalty: one that never reached the server is left out
+  if (c.type === 'report.file' && c.eventId != null && c.eventId < 0) return { ...c, eventId: map(c.eventId) ?? null };
   return c;
 }

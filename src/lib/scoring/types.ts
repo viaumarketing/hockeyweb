@@ -35,6 +35,8 @@ export interface SheetGame {
   soWinnerTeamId: number | null;
   attendance: number | null;
   notes: string | null;
+  /** the officials as the scorekeeper wrote them: a change on the night, or the names when no crew is assigned */
+  officials: string | null;
   star1Id: number | null;
   star2Id: number | null;
   star3Id: number | null;
@@ -182,6 +184,39 @@ export interface ConsolePerms {
   roster: Record<number, boolean>;
 }
 
+/** An incident report sent about the game: what it is about, never what it says. */
+export interface ConsoleReport {
+  id: number;
+  kind: string;
+  /** "Alex Roy (HAW)", "Hometown Hawks", "the game" */
+  about: string;
+  teamId: number | null;
+  reporter: string;
+  /** ms since the epoch */
+  at: number;
+}
+
+/** Someone serving a suspension in this game. */
+export interface ConsoleSuspension {
+  teamId: number;
+  playerId: number | null;
+  staffId: number | null;
+  /** "Alex Roy", "Sam Lee (Coach)" */
+  who: string;
+  /** "Game 2 of 3", "Through Jan 4, 2027" */
+  note: string;
+  /** the infraction */
+  why: string;
+}
+
+/** A team's staff member (an incident report can be about them). */
+export interface ConsoleStaff {
+  id: number;
+  teamId: number;
+  name: string;
+  role: string | null;
+}
+
 /** Everything the console page needs, as the server last saw it. */
 export interface ConsoleState {
   sheet: Sheet;
@@ -195,6 +230,18 @@ export interface ConsoleState {
   info: { date: string; time: string | null; venueName: string | null; gameNumber: string | null; seasonName: string };
   crew: { officialId: number; name: string; role: string; number: string | null }[];
   perms: ConsolePerms;
+  /** both teams' staff */
+  staff: ConsoleStaff[];
+  /** serving a suspension in this game (players and staff) */
+  suspensions: ConsoleSuspension[];
+  /** incident reports sent about this game (a team manager sees the ones they sent) */
+  reports: ConsoleReport[];
+  /** why this person can't send an incident report from here (null: they can) */
+  reportLock: string | null;
+  /** affiliate (AP) players: games already played for the team this season, not counting this one */
+  apGames: Record<number, number>;
+  /** the league's limit on games for an affiliate player (null: none) */
+  apLimit: number | null;
   /** the server's clock when it sent this (ms), to line the console's clock up with it */
   serverNow: number;
 }

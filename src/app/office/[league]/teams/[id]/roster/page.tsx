@@ -20,6 +20,7 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { SubmitButton } from '@/components/ui/SubmitButton';
 import { TabLinks } from '@/components/ui/Tabs';
 import { ageOn } from '@/lib/dates';
+import { apGamesPlayed, apGamesText } from '@/lib/hockey/ap-games';
 import { POSITIONS, ROSTER_STATUSES, ROSTER_STATUS_LABEL } from '@/lib/hockey/format';
 import { leagueTeams, teamRoster } from '@/lib/hockey/queries';
 import { listSeasons } from '@/lib/leagues';
@@ -100,6 +101,9 @@ export default async function RosterPage({ params, searchParams }: PageProps<'/o
       .orderBy(asc(players.lastName), asc(players.firstName)).limit(12)
     : [];
   const otherTeams = [...tm.values()].filter(t => t.id !== team.id && t.active);
+  // affiliate players: games played for the team this season, against the league's limit
+  const apLimit = o.league.rules.apGameLimit;
+  const apGames = on.some(r => r.status === 'ap') ? await apGamesPlayed(db, { seasonId: season.id, teamIds: [team.id] }) : new Map<string, number>();
 
   const row = (r: (typeof roster)[number]) => {
     const p = r.player;
@@ -123,6 +127,10 @@ export default async function RosterPage({ params, searchParams }: PageProps<'/o
           <Select name={`status_${r.rosterId}`} defaultValue={r.status} aria-label="Status" className="h-9 min-w-36" disabled={!!locked}>
             {ROSTER_STATUSES.filter(s => s !== 'traded' || r.status === 'traded').map(s => <option key={s} value={s}>{ROSTER_STATUS_LABEL[s]}</option>)}
           </Select>
+          {r.status === 'ap' && (() => {
+            const n = apGames.get(`${team.id}:${p.id}`) ?? 0;
+            return <span className={apLimit && n >= apLimit ? 'mt-1 block text-xs font-semibold text-amber-700' : 'mt-1 block text-xs text-slate-500'}>{apGamesText(n, apLimit)}</span>;
+          })()}
         </td>
         <td>
           <Select name={`letter_${r.rosterId}`} defaultValue={r.letter ?? ''} aria-label="Letter" className="h-9 !w-20" disabled={!!locked}>

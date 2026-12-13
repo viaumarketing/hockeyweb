@@ -187,6 +187,11 @@ export const games = pgTable('games', {
   soWinnerTeamId: integer().references(() => teams.id),
   attendance: integer(),
   notes: text(),
+  /**
+   * The officials as the scorekeeper wrote them: a change on the night to the crew the league
+   * assigned (game_officials), or the names when no crew is assigned.
+   */
+  officials: text(),
   star1Id: integer().references(() => players.id, { onDelete: 'set null' }),
   star2Id: integer().references(() => players.id, { onDelete: 'set null' }),
   star3Id: integer().references(() => players.id, { onDelete: 'set null' }),

@@ -16,16 +16,19 @@ import {
   canScoreGame, displayName, isLeagueAdmin, isLeagueStaff, managedTeamIds, roleLabel, rolesIn, type Viewer,
 } from '@/lib/auth/permissions';
 import { invalidate, invalidateLeague, scopes } from '@/lib/cache';
+import { todayIn } from '@/lib/dates';
 import { emitGameEvent } from '@/lib/game-events';
+import { apGamesPlayed } from '@/lib/hockey/ap-games';
 import { type ResolvedSettings, resolveSettings } from '@/lib/hockey/settings';
 import { publishGame } from '@/lib/live/publish';
+import { fileIncidentReport, leagueToday, queueIncidentAlert, ReportError, reportLockFor, reportsForGame } from '@/lib/people/reports';
 import { fold, playerSearchName } from '@/lib/text';
 import type { Command, CommandOf } from './commands';
-import { suspendedForGame } from './hooks';
+import { suspendedForGame, suspensionsInGame } from './hooks';
 import { applyCommand, CommandError, cleanNumber } from './reducer';
 import { periodLengths } from './time';
 import type {
-  ChangeKind, ConsoleState, ConsoleTeam, Effect, FinalType, LineupRow, OnIceRow, PlayerStatRow, RosterPlayer, Sheet,
+  ChangeKind, ConsoleReport, ConsoleState, ConsoleTeam, Effect, FinalType, LineupRow, OnIceRow, PlayerStatRow, RosterPlayer, Sheet,
   SheetEvent, SheetGame, SheetRules, ShootoutRow, ShotRow, SignoffRow, SignSide,
 } from './types';
 
@@ -60,9 +63,21 @@ export function consoleAccess(v: Viewer | null | undefined, g: Pick<GameRow, 'le
   return null;
 }
 
+/**
+ * May send an incident report about the game from the console: the league office, a scorekeeper,
+ * or a manager of either team. A report doesn't change the game sheet, so it still goes through
+ * after the referee signed (the officials often write it once the sheet is signed).
+ */
+export function canReportGame(v: Viewer, g: Pick<GameRow, 'leagueId' | 'homeTeamId' | 'awayTeamId'>): boolean {
+  if (isLeagueAdmin(v, g.leagueId) || rolesIn(v, g.leagueId).includes('scorekeeper')) return true;
+  const mine = managedTeamIds(v, g.leagueId);
+  return mine.includes(g.homeTeamId) || mine.includes(g.awayTeamId);
+}
+
 /** Why this person may not run this command on this game (null: they may). */
 function deniedReason(v: Viewer | null, row: GameRow, cmd: Command): string | null {
   if (!v) return null; // the platform itself (the demo simulator)
+  if (cmd.type === 'report.file') return canReportGame(v, row) ? null : "Your account can't send a report about this game.";
   const access = consoleAccess(v, row);
   if (!access) {
     return row.officialAt
@@ -110,6 +125,7 @@ function toSheetGame(r: GameRow): SheetGame {
     soWinnerTeamId: r.soWinnerTeamId,
     attendance: r.attendance,
     notes: r.notes,
+    officials: r.officials,
     star1Id: r.star1Id,
     star2Id: r.star2Id,
     star3Id: r.star3Id,
@@ -279,7 +295,7 @@ export async function loadContext(ex: Executor, row: GameRow, sheet: Sheet, opts
 
 const GAME_FIELDS = [
   'status', 'period', 'intermission', 'clockMode', 'clockRemainingMs', 'clockRunning', 'homeScore', 'awayScore', 'finalType',
-  'soWinnerTeamId', 'attendance', 'notes', 'star1Id', 'star2Id', 'star3Id',
+  'soWinnerTeamId', 'attendance', 'notes', 'officials', 'star1Id', 'star2Id', 'star3Id',
 ] as const;
 const EVENT_FIELDS = [
   'type', 'teamId', 'period', 'elapsed', 'playerId', 'assist1Id', 'assist2Id', 'strength', 'penaltyClassId', 'infraction', 'pim',
@@ -561,6 +577,8 @@ export interface RunOutcome {
   roster: RosterPlayer[] | null;
   change: ChangeKind | null;
   effects: Effect[];
+  /** after an incident report: the reports this person sees about the game */
+  reports: ConsoleReport[] | null;
 }
 
 export async function runCommand(o: RunOptions): Promise<RunOutcome> {
@@ -582,7 +600,28 @@ export async function runCommand(o: RunOptions): Promise<RunOutcome> {
     if (!fresh.length) {
       const [prev] = await tx.select({ eventId: consoleRequests.eventId }).from(consoleRequests)
         .where(and(eq(consoleRequests.gameId, row.id), eq(consoleRequests.requestId, o.requestId))).limit(1);
-      return { row, repeat: true, createdId: prev?.eventId ?? null, sheet, before: sheet.game, roster: null, change: null, effects: [] as Effect[] };
+      return { row, repeat: true, createdId: prev?.eventId ?? null, sheet, before: sheet.game, roster: null, change: null, effects: [] as Effect[], report: o.command.type === 'report.file' };
+    }
+
+    // an incident report: saved on its own (the game sheet doesn't change), checked against the game
+    if (o.command.type === 'report.file') {
+      const c = o.command;
+      const office = !o.viewer || isLeagueAdmin(o.viewer, row.leagueId);
+      const lock = reportLockFor({ status: row.status, date: String(row.date) }, office, await leagueToday(row.leagueId));
+      if (lock) throw new CommandError(lock);
+      let reportId: number;
+      try {
+        reportId = await fileIncidentReport(tx, row.leagueId, {
+          gameId: row.id, kind: c.kind, body: c.body, officialId: c.officialId, reporter: c.reporter, teamId: c.teamId, playerId: c.playerId,
+          staffId: c.staffId, personName: c.personName, eventId: c.eventId != null && c.eventId > 0 ? c.eventId : null, createdBy: o.viewer?.id ?? null,
+        });
+      } catch (err) {
+        if (err instanceof ReportError) throw new CommandError(err.message);
+        throw err;
+      }
+      await tx.update(consoleRequests).set({ eventId: reportId })
+        .where(and(eq(consoleRequests.gameId, row.id), eq(consoleRequests.requestId, o.requestId)));
+      return { row, repeat: false, createdId: reportId, sheet, before: sheet.game, roster: null, change: null, effects: [] as Effect[], report: true };
     }
 
     let cmd = o.command;
@@ -608,10 +647,16 @@ export async function runCommand(o: RunOptions): Promise<RunOutcome> {
       roster: rosterChanged ? ctx.roster : null,
       change: res.change,
       effects: res.effects.map(e => ({ ...e, eventId: e.eventId == null ? null : real(e.eventId) })),
+      report: false,
     };
   };
 
   const out = actor ? await withActor(actor, work) : await inTx(work);
+  if (out.report) {
+    if (!out.repeat && out.createdId) await queueIncidentAlert(out.createdId, o.viewer?.id ?? null);
+    const reports = o.viewer ? await reportsSeenBy(o.viewer, out.row) : await reportsForGame(db, out.row.id);
+    return { repeat: out.repeat, createdId: out.createdId, sheet: out.sheet, roster: null, change: null, effects: [], reports };
+  }
   if (!out.repeat) {
     await announce({
       gameId: o.gameId, leagueId: out.row.leagueId, change: out.change ?? 'edit',
@@ -619,7 +664,13 @@ export async function runCommand(o: RunOptions): Promise<RunOutcome> {
       results: out.before.status === 'final' || out.sheet.game.status === 'final' || !!out.roster, actorId: o.viewer?.id ?? null,
     });
   }
-  return { repeat: out.repeat, createdId: out.createdId, sheet: out.sheet, roster: out.roster, change: out.change, effects: out.effects };
+  return { repeat: out.repeat, createdId: out.createdId, sheet: out.sheet, roster: out.roster, change: out.change, effects: out.effects, reports: null };
+}
+
+/** The reports about a game this person sees at the console: all of them for the league office and scorekeepers, their own for a team manager. */
+function reportsSeenBy(v: Viewer, row: GameRow): Promise<ConsoleReport[]> {
+  const all = isLeagueAdmin(v, row.leagueId) || rolesIn(v, row.leagueId).includes('scorekeeper');
+  return reportsForGame(db, row.id, all ? undefined : v.id);
 }
 
 /** After the commit: the live pages, the caches and the game-event listeners. */
@@ -667,7 +718,7 @@ export async function loadGameSheet(gameId: number, viewer: Viewer | null): Prom
 }
 
 async function buildState(row: GameRow, sheet: Sheet, viewer: Viewer, mode: 'full' | 'signoff'): Promise<ConsoleState> {
-  const [ctx, [league], teamRows, [season], crew, venue] = await Promise.all([
+  const [ctx, [league], teamRows, [season], crew, venue, staffRows, suspensions, reports, ap] = await Promise.all([
     loadContext(db, row, sheet, { starters: true }),
     db.select({ id: leagues.id, slug: leagues.slug, name: leagues.name, shortName: leagues.shortName, abbreviation: leagues.abbreviation, timezone: leagues.timezone })
       .from(leagues).where(eq(leagues.id, row.leagueId)).limit(1),
@@ -679,6 +730,11 @@ async function buildState(row: GameRow, sheet: Sheet, viewer: Viewer, mode: 'ful
       .from(gameOfficials).innerJoin(officials, eq(officials.id, gameOfficials.officialId))
       .where(eq(gameOfficials.gameId, row.id)).orderBy(asc(gameOfficials.slot), asc(officials.lastName)),
     row.venueId ? db.select({ name: venues.name }).from(venues).where(eq(venues.id, row.venueId)).limit(1) : Promise.resolve([] as { name: string }[]),
+    db.select({ id: staff.id, teamId: staff.teamId, name: staff.name, role: staff.role }).from(staff)
+      .where(inArray(staff.teamId, [row.homeTeamId, row.awayTeamId])).orderBy(asc(staff.sortOrder), asc(staff.name)),
+    suspensionsInGame(row.leagueId, row.id),
+    canReportGame(viewer, row) ? reportsSeenBy(viewer, row) : Promise.resolve([] as ConsoleReport[]),
+    apGamesPlayed(db, { seasonId: row.seasonId, teamIds: [row.homeTeamId, row.awayTeamId], excludeGameId: row.id }),
   ]);
   const team = (id: number): ConsoleTeam => {
     const t = teamRows.find(x => x.id === id);
@@ -687,6 +743,9 @@ async function buildState(row: GameRow, sheet: Sheet, viewer: Viewer, mode: 'ful
   const office = isLeagueAdmin(viewer, row.leagueId);
   const keeper = rolesIn(viewer, row.leagueId).includes('scorekeeper');
   const mine = managedTeamIds(viewer, row.leagueId);
+  const apGames: Record<number, number> = {};
+  for (const r of ctx.roster) if (r.status === 'ap') apGames[r.playerId] = ap.get(`${r.teamId}:${r.playerId}`) ?? 0;
+  const tz = league?.timezone || 'America/Toronto';
   return {
     sheet,
     rules: ctx.rules,
@@ -712,6 +771,12 @@ async function buildState(row: GameRow, sheet: Sheet, viewer: Viewer, mode: 'ful
         [row.awayTeamId]: office || keeper || mine.includes(row.awayTeamId),
       },
     },
+    staff: staffRows,
+    suspensions,
+    reports,
+    reportLock: canReportGame(viewer, row) ? reportLockFor({ status: row.status, date: String(row.date) }, office, todayIn(tz)) : "Your account can't send a report about this game.",
+    apGames,
+    apLimit: ctx.settings.apGameLimit,
     serverNow: Date.now(),
   };
 }
