@@ -1,0 +1,137 @@
+// One story: headline, summary, photo and body (Markdown), the team it's about, the game it
+// recaps, and more news. A draft or a story scheduled for later shows only to those who can edit it.
+import type { Metadata } from 'next';
+import Link from 'next/link';
+import { notFound } from 'next/navigation';
+import { ArrowLeft, Clock } from 'lucide-react';
+import { TeamLogo } from '@/components/hockey/TeamLogo';
+import { NewsRow } from '@/components/site/NewsCard';
+import { Page } from '@/components/site/Section';
+import { Card, CardHeader } from '@/components/ui/Card';
+import { Notice } from '@/components/ui/Notice';
+import { canEditNews } from '@/lib/auth/permissions';
+import { getViewer } from '@/lib/auth/viewer';
+import { formatDay, formatStamp } from '@/lib/dates';
+import { decorate, getGame, leagueTeams } from '@/lib/hockey/queries';
+import { href, type Site } from '@/lib/leagues';
+import { plainText, renderMarkdown } from '@/lib/markdown';
+import { newsList, newsStory } from '@/lib/site/news';
+import { siteOr404 } from '@/lib/site/params';
+import { mediaUrl } from '@/lib/storage-url';
+
+async function load(site: Site, slug: string) {
+  const found = await newsStory(site.league.id, decodeURIComponent(slug));
+  if (!found) return null;
+  if (found.live) return { ...found, preview: false };
+  // not on the site yet: a preview for the people who can edit it
+  const viewer = await getViewer();
+  return canEditNews(viewer, site.league.id, found.story.teamId) ? { ...found, preview: true } : null;
+}
+
+export async function generateMetadata({ params }: PageProps<'/[league]/news/[slug]'>): Promise<Metadata> {
+  const { league: seg, slug } = await params;
+  const site = await siteOr404(seg);
+  const found = await load(site, slug);
+  if (!found) return {};
+  const s = found.story;
+  const description = s.summary || plainText(s.body, 200);
+  const image = mediaUrl(s.imageKey);
+  return {
+    title: s.title,
+    description,
+    robots: found.preview ? { index: false, follow: false } : undefined,
+    openGraph: {
+      type: 'article', title: s.title, description, images: image ? [image] : undefined,
+      publishedTime: s.publishedAt?.toISOString(), authors: s.author ? [s.author] : undefined,
+    },
+    twitter: { card: image ? 'summary_large_image' : 'summary', title: s.title, description },
+  };
+}
+
+export default async function StoryPage({ params }: PageProps<'/[league]/news/[slug]'>) {
+  const { league: seg, slug } = await params;
+  const site = await siteOr404(seg);
+  const { league } = site;
+  const found = await load(site, slug);
+  if (!found) notFound();
+  const s = found.story;
+  const [teams, latest, gameRow] = await Promise.all([
+    leagueTeams(league.id),
+    newsList(league.id, { limit: 6 }),
+    s.gameId ? getGame(s.gameId) : null,
+  ]);
+  const team = s.teamId ? teams.get(s.teamId) ?? null : null;
+  const game = gameRow && gameRow.leagueId === league.id ? (await decorate(league.id, [gameRow]))[0] : null;
+  const image = mediaUrl(s.imageKey);
+  const more = latest.filter(n => n.id !== s.id).slice(0, 5);
+  const html = renderMarkdown(s.body);
+
+  return (
+    <Page>
+      <div className="grid gap-10 lg:grid-cols-[minmax(0,1fr)_20rem]">
+        <article className="min-w-0">
+          <Link href={href(site, '/news')} className="mb-5 inline-flex items-center gap-1.5 text-sm font-medium text-slate-500 hover:text-slate-800">
+            <ArrowLeft className="size-4" aria-hidden /> News
+          </Link>
+          {found.preview && (
+            <Notice tone="warning" className="mb-5" title={s.status === 'published' ? 'Scheduled' : 'Draft'}>
+              {s.status === 'published' && s.publishedAt
+                ? `This story goes on the site ${formatStamp(s.publishedAt, league.timezone)}. Only people who can edit news see it until then.`
+                : 'This story is not on the site yet. Only people who can edit news see this preview.'}
+            </Notice>
+          )}
+          <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-semibold uppercase tracking-[0.12em]">
+            {s.kind === 'recap' && <span className="text-accent">Game recap</span>}
+            {team && (
+              <Link href={href(site, `/teams/${team.slug}`)} className="flex items-center gap-1.5 text-slate-600 hover:text-slate-900">
+                <TeamLogo team={team} size={16} /> {team.city} {team.name}
+              </Link>
+            )}
+          </p>
+          <h1 className="mt-2 font-display text-4xl font-extrabold leading-[1.05] tracking-tight text-slate-900 sm:text-5xl">{s.title}</h1>
+          {s.summary && <p className="mt-4 text-lg leading-relaxed text-slate-600">{s.summary}</p>}
+          <p className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-slate-200 pb-5 text-sm text-slate-500">
+            {s.author && <span className="font-semibold text-slate-700">By {s.author}</span>}
+            {s.publishedAt && (
+              <time dateTime={s.publishedAt.toISOString()} className="flex items-center gap-1.5">
+                <Clock className="size-3.5" aria-hidden /> {formatStamp(s.publishedAt, league.timezone)}
+              </time>
+            )}
+          </p>
+          {image && (
+            <figure className="mt-6 overflow-hidden rounded-card bg-slate-100">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={image} alt="" className="w-full object-cover" />
+            </figure>
+          )}
+          {html ? (
+            <div className="prose-hw mt-6 max-w-none text-[1.0625rem]" dangerouslySetInnerHTML={{ __html: html }} />
+          ) : (
+            <p className="mt-6 text-slate-500">This story has no text yet.</p>
+          )}
+          {game && (
+            <Link href={href(site, `/games/${game.id}`)} className="card mt-8 flex items-center gap-4 p-4 transition-shadow hover:shadow-lift">
+              <span className="eyebrow shrink-0">{game.status === 'final' ? 'Box score' : 'Game'}</span>
+              <span className="flex min-w-0 flex-1 items-center gap-2 font-semibold text-slate-900">
+                <TeamLogo team={game.away} size={24} /> {game.away.abbr} {game.status === 'final' ? game.awayScore : ''}
+                <span className="text-slate-400">@</span>
+                <TeamLogo team={game.home} size={24} /> {game.home.abbr} {game.status === 'final' ? game.homeScore : ''}
+              </span>
+              <span className="hidden text-sm text-slate-500 sm:inline">{formatDay(game.date, 'medium')}</span>
+            </Link>
+          )}
+        </article>
+        <aside className="min-w-0 space-y-6">
+          {more.length > 0 && (
+            <Card>
+              <CardHeader title="More news" action={<Link href={href(site, '/news')} className="link text-sm">All</Link>} />
+              <div className="divide-y divide-slate-100 px-4">
+                {more.map(n => <NewsRow key={n.id} item={n} href={href(site, `/news/${n.slug}`)} />)}
+              </div>
+            </Card>
+          )}
+        </aside>
+      </div>
+    </Page>
+  );
+}
