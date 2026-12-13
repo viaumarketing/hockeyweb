@@ -9,6 +9,7 @@ import { Card, CardBody, CardHeader } from '@/components/ui/Card';
 import { Empty } from '@/components/ui/Empty';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { SubmitButton } from '@/components/ui/SubmitButton';
+import { leaguePlanState } from '@/lib/billing/standing';
 import { env } from '@/lib/env';
 import { standingsFor } from '@/lib/hockey/queries';
 import { TIEBREAKER_BY_KEY, TIEBREAKERS, tiebreakerKeys, type H2HMap, type StandingsRow } from '@/lib/hockey/standings';
@@ -101,7 +102,11 @@ export default async function RulesPage({ params }: PageProps<'/office/[league]/
   const o = await adminOffice((await params).league);
   const r = o.league.rules;
   const options = TIEBREAKERS.map(t => ({ key: t.key, label: t.label, col: t.col }));
-  const hasClaude = !!env.anthropicApiKey;
+  const plan = await leaguePlanState(o.league.id);
+  const hasClaude = !!env.anthropicApiKey && plan.has('ai_recaps');
+  const claudeHint = !env.anthropicApiKey
+    ? 'Claude needs an Anthropic API key on the platform.'
+    : !plan.has('ai_recaps') ? `Claude recaps ${plan.plan ? `aren't part of the ${plan.plan.name} plan` : "aren't part of this league's plan"}: the template writes them instead.` : undefined;
   return (
     <>
       <PageHeader title="Rules & standings" subtitle="The league's points system, game length and how its standings are ranked. Changes apply to every game already played." />
@@ -157,8 +162,8 @@ export default async function RulesPage({ params }: PageProps<'/office/[league]/
             ]} hint="Drafts wait in News for an editor." />
             <SelectField name="recapWriter" label="Recaps written by" value={r.recaps.writer} options={[
               { value: 'template', label: 'The game summary template' },
-              { value: 'claude', label: hasClaude ? 'Claude' : 'Claude (not set up on this platform)' },
-            ]} hint={hasClaude ? undefined : 'Claude needs an Anthropic API key on the platform.'} />
+              { value: 'claude', label: hasClaude ? 'Claude' : !env.anthropicApiKey ? 'Claude (not set up on this platform)' : 'Claude (not in this plan)' },
+            ]} hint={claudeHint} />
           </CardBody>
         </Card>
 

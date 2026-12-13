@@ -17,6 +17,7 @@ import { playerSearchName } from '@/lib/text';
 import { writeRecap } from '@/lib/scoring/recap';
 import type { DemoContext } from './context';
 import * as accountsDemo from './modules/accounts';
+import * as billingDemo from './modules/billing';
 import * as commerceDemo from './modules/commerce';
 import * as officeDemo from './modules/office';
 import * as peopleDemo from './modules/people';
@@ -393,7 +394,7 @@ export async function seedDemo(): Promise<void> {
     const ctx: DemoContext = {
       tx, leagueIds, users: { ownerId, leagueAdminId, scorekeeperId, editorId, coachId, fanId }, random: () => rand(),
     };
-    for (const m of [siteDemo, officeDemo, peopleDemo, scoringDemo, commerceDemo, videoDemo, accountsDemo]) await m.seed(ctx);
+    for (const m of [siteDemo, officeDemo, peopleDemo, scoringDemo, commerceDemo, videoDemo, accountsDemo, billingDemo]) await m.seed(ctx);
   });
   // each league's latest result gets its real recap, by the same writer the console uses
   for (const gameId of recapGames) {

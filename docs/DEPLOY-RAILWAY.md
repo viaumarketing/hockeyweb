@@ -50,7 +50,7 @@ The image listens on `PORT` (3000 unless set). Railway provides `RAILWAY_PUBLIC_
 
 | What | Variables | Then |
 | --- | --- | --- |
-| Payments (Stripe) | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | In Stripe, add a webhook endpoint `https://<APP_URL>/api/stripe/webhook` (events: `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, `checkout.session.expired`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.paid`, `invoice.payment_failed`, `charge.refunded`). Use test keys first: the console shows the mode. |
+| Payments (Stripe) | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | In Stripe, add a webhook endpoint `https://<APP_URL>/api/stripe/webhook` (events: `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, `checkout.session.expired`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.paid`, `invoice.payment_failed`, `charge.refunded`). Use test keys first: the console shows the mode. The same webhook serves fans' packages and league plans. |
 | Email (Resend) | `RESEND_API_KEY`, `MAIL_FROM` | Verify the sending domain in Resend. Until then, mail waits in Platform console → Email. |
 | Video (Cloudflare Stream) | `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_STREAM_TOKEN` (an API token with Stream edit rights) | Sportnex sets up Stream's webhook (`/api/video/webhook`) and a playback signing key itself; use **Recheck** under Cameras & video after adding the keys. League offices then connect cameras there. |
 | Recaps written by Claude | `ANTHROPIC_API_KEY` | Leagues choose the writer under Rules & standings. |

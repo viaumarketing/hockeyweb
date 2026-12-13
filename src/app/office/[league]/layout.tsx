@@ -7,7 +7,10 @@ import { officeNav, roleFlags } from '@/components/layout/officeNav';
 import { SideNav } from '@/components/layout/SideNav';
 import { LeagueMark } from '@/components/league/LeagueMark';
 import { officeLeaguesFor } from '@/lib/auth/office';
-import { isLeagueAdmin, roleLabel, rolesIn } from '@/lib/auth/permissions';
+import { PlanBanner } from '@/components/office/PlanBanner';
+import { isLeagueAdmin, isPlatformAdmin, roleLabel, rolesIn } from '@/lib/auth/permissions';
+import { leaguePlanState } from '@/lib/billing/standing';
+import { billingLock } from '@/lib/office/context';
 import { requireLeagueStaff } from '@/lib/auth/viewer';
 import { getLeagueBySlug } from '@/lib/leagues';
 import { contrastText, safeColor } from '@/lib/text';
@@ -21,8 +24,10 @@ export default async function OfficeLayout({ children, params }: LayoutProps<'/o
   const league = await getLeagueBySlug((await params).league);
   if (!league) notFound();
   const viewer = await requireLeagueStaff(league.id);
-  const office = await officeLeaguesFor(viewer);
+  await billingLock(league, isPlatformAdmin(viewer));
+  const [office, plan] = await Promise.all([officeLeaguesFor(viewer), leaguePlanState(league.id)]);
   const flags = roleFlags(rolesIn(viewer, league.id), isLeagueAdmin(viewer, league.id));
+  const locked = plan.standing.officeLocked && !isPlatformAdmin(viewer);
   const primary = safeColor(league.primaryColor, '#0b2346');
   const style = { '--brand': primary, '--brand-contrast': contrastText(primary) } as CSSProperties;
   const header = (
@@ -38,7 +43,7 @@ export default async function OfficeLayout({ children, params }: LayoutProps<'/o
     <div style={style} className="min-h-dvh bg-slate-50 lg:flex">
       <SideNav
         header={header}
-        groups={officeNav(league.slug, flags)}
+        groups={officeNav(league.slug, flags, { locked })}
         footer={
           <div className="space-y-2">
             <a href={`/${league.slug}`} className="flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-100">
@@ -61,7 +66,10 @@ export default async function OfficeLayout({ children, params }: LayoutProps<'/o
         <div className="hidden h-16 items-center justify-end gap-3 border-b border-slate-200 bg-white px-6 lg:flex">
           <AccountMenu viewer={viewer} officeLeagues={office} tone="light" />
         </div>
-        <div className="mx-auto max-w-6xl px-4 py-6 sm:px-6 lg:py-8">{children}</div>
+        <div className="mx-auto max-w-6xl px-4 py-6 sm:px-6 lg:py-8">
+          <PlanBanner state={plan} slug={league.slug} tz={league.timezone} isAdmin={flags.admin} />
+          {children}
+        </div>
       </div>
     </div>
   );

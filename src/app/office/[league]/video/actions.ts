@@ -14,6 +14,8 @@ import {
   setVideoAccess, setVideoHidden, updateCamera, videoActor,
 } from '@/lib/video/office';
 import { connectCamera, deleteCamera, ensureStreamSetup, refreshCamera, rotateCameraKey } from '@/lib/video/sync';
+import { leaguePlanState, notInPlan } from '@/lib/billing/standing';
+import { billingLock } from '@/lib/office/context';
 
 async function leagueFor(slug: string): Promise<League> {
   const league = await getLeagueBySlug(slug);
@@ -24,6 +26,9 @@ async function leagueFor(slug: string): Promise<League> {
 async function adminOf(slug: string) {
   const league = await leagueFor(slug);
   const viewer = await requireLeagueAdmin(league.id);
+  await billingLock(league, isPlatformAdmin(viewer));
+  const plan = await leaguePlanState(league.id);
+  if (!plan.has('video')) redirect(withFlash(`/office/${league.slug}/video`, { err: notInPlan('Game video', plan.plan?.name) }));
   const actor = videoActor(viewer, league.id, 'office: video', await clientIp());
   return { league, viewer, actor };
 }

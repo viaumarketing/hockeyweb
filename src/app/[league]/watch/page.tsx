@@ -15,7 +15,7 @@ import { ReplayCard } from '@/components/video/ReplayCard';
 import { ReplayFilters } from '@/components/video/ReplayFilters';
 import { VideoRefresh } from '@/components/video/VideoRefresh';
 import { getViewer } from '@/lib/auth/viewer';
-import { entitlementsFor, gamePassOffer, type Access } from '@/lib/commerce/access';
+import { entitlementsFor, gamePassOn, type Access } from '@/lib/commerce/access';
 import { addDays, formatDay, formatTime, MONTHS_LONG, todayIn } from '@/lib/dates';
 import { resolveSettings } from '@/lib/hockey/settings';
 import { href, resolveSite } from '@/lib/leagues';
@@ -96,7 +96,7 @@ export default async function WatchPage({ params, searchParams }: PageProps<'/[l
   ]);
   const notOk = !replay.ok ? replay : !live.ok ? live : null;
   const prompt = notOk ? await promptFor({ site, access: notOk, kind: 'replay', game: null, returnPath: `/${league.slug}/watch` }) : null;
-  const pass = gamePassOffer(league);
+  const pass = await gamePassOn(league);
   const today = todayIn(league.timezone);
   const upcoming = broadcasts.upcoming.slice(0, 8);
   const next = broadcasts.upcoming[0] ?? null;

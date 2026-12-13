@@ -1,7 +1,7 @@
 // The facts behind an access prompt: where to sign in, the packages covering the league, and the
 // game pass, with links that work from any of the league's addresses.
 import 'server-only';
-import { gamePassOffer, gamePassUrl, packagesCovering, packagesUrl, packageUrl, type Access } from '@/lib/commerce/access';
+import { gamePassOn, gamePassUrl, packagesCovering, packagesUrl, packageUrl, type Access } from '@/lib/commerce/access';
 import { platformName as getPlatformName } from '@/lib/commerce/settings';
 import { env } from '@/lib/env';
 import { resolveSettings } from '@/lib/hockey/settings';
@@ -25,7 +25,7 @@ export async function promptFor(opts: {
   const app = onDomain ? env.appUrl : '';
   const next = encodeURIComponent(opts.returnPath);
   const offers = rule === 'package' && !(opts.game?.freeVideo) ? await packagesCovering(league.id) : [];
-  const pass = rule === 'package' && opts.game && !opts.game.freeVideo ? gamePassOffer(league) : null;
+  const pass = rule === 'package' && opts.game && !opts.game.freeVideo ? await gamePassOn(league) : null;
   return {
     needs: opts.access.reason,
     access: rule,

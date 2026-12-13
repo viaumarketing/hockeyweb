@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { BarChart3, Building2, CreditCard, Home, Mail, Package, Server, Settings, Tag, Users } from 'lucide-react';
+import { BarChart3, Building2, CreditCard, Home, Mail, Package, Server, Settings, Tag, Users, Wallet } from 'lucide-react';
 import { AccountMenu } from '@/components/layout/AccountMenu';
 import { PlatformMark } from '@/components/layout/PlatformMark';
 import { SideNav } from '@/components/layout/SideNav';
@@ -29,6 +29,7 @@ export default async function AdminLayout({ children }: LayoutProps<'/admin'>) {
           { items: [{ href: '/admin', label: 'Dashboard', icon: <Home />, exact: true }] },
           { label: 'Leagues', items: [
             { href: '/admin/leagues', label: 'Leagues', icon: <Building2 /> },
+            { href: '/admin/plans', label: 'League plans', icon: <Wallet /> },
             { href: '/admin/users', label: 'People & roles', icon: <Users /> },
           ] },
           { label: 'Store', items: [

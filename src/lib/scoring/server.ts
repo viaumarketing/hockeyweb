@@ -13,7 +13,7 @@ import {
   teams, venues,
 } from '@/db/schema';
 import {
-  canScoreGame, displayName, isLeagueAdmin, isLeagueStaff, managedTeamIds, roleLabel, rolesIn, type Viewer,
+  canScoreGame, displayName, isLeagueAdmin, isLeagueStaff, isPlatformAdmin, managedTeamIds, roleLabel, rolesIn, type Viewer,
 } from '@/lib/auth/permissions';
 import { invalidate, invalidateLeague, scopes } from '@/lib/cache';
 import { emitGameEvent } from '@/lib/game-events';
@@ -563,9 +563,22 @@ export interface RunOutcome {
   effects: Effect[];
 }
 
+/** Why the league's plan stops the console (sign-up not finished, or the plan ended past its grace period). */
+async function planStops(leagueId: number, viewer: Viewer | null | undefined): Promise<string | null> {
+  const { leaguePlanState } = await import('@/lib/billing/standing');
+  if (viewer && isPlatformAdmin(viewer)) return null;
+  const { standing } = await leaguePlanState(leagueId);
+  if (!standing.officeLocked) return null;
+  return standing.kind === 'setup'
+    ? "The league's sign-up isn't finished: a league admin can finish it under Plan & billing."
+    : "The league's plan has ended: a league admin can renew it under Plan & billing.";
+}
+
 export async function runCommand(o: RunOptions): Promise<RunOutcome> {
   const [head] = await db.select({ leagueId: games.leagueId }).from(games).where(eq(games.id, o.gameId)).limit(1);
   if (!head) throw new CommandError('That game was not found', 404);
+  const stop = await planStops(head.leagueId, o.viewer);
+  if (stop) throw new CommandError(stop, 403);
   const actor: Actor | null = o.viewer
     ? { userId: o.viewer.id, name: displayName(o.viewer), role: roleLabel(o.viewer, head.leagueId), leagueId: head.leagueId, via: `console: game ${o.gameId}`, ip: o.ip ?? null }
     : null;
@@ -651,6 +664,8 @@ export async function loadConsoleState(gameId: number, viewer: Viewer | null): P
   if (!loaded) return { error: 'That game was not found.', status: 404 };
   const mode = consoleAccess(viewer, loaded.row);
   if (!mode) return { error: "Your account can't score this game.", status: 403 };
+  const stop = await planStops(loaded.row.leagueId, viewer);
+  if (stop) return { error: stop, status: 403 };
   return { state: await buildState(loaded.row, loaded.sheet, viewer, mode) };
 }
 

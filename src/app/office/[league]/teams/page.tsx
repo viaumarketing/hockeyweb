@@ -10,6 +10,7 @@ import { Card } from '@/components/ui/Card';
 import { Empty } from '@/components/ui/Empty';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { SubmitButton } from '@/components/ui/SubmitButton';
+import { leaguePlanState, teamsInUse } from '@/lib/billing/standing';
 import { leagueTeams, seasonTeamList } from '@/lib/hockey/queries';
 import { getCurrentSeason } from '@/lib/leagues';
 import { officeTeams } from '@/lib/office/context';
@@ -20,11 +21,16 @@ export const metadata = { title: 'Teams' };
 export default async function TeamsPage({ params }: PageProps<'/office/[league]/teams'>) {
   const slug = (await params).league;
   const o = await officeTeams(slug);
-  const [tm, season, venueRows] = await Promise.all([
+  const [tm, season, venueRows, plan, active] = await Promise.all([
     leagueTeams(o.league.id),
     getCurrentSeason(o.league.id),
     db.select({ id: venues.id, name: venues.name }).from(venues).where(eq(venues.leagueId, o.league.id)),
+    leaguePlanState(o.league.id),
+    teamsInUse(o.league.id),
   ]);
+  const limit = o.isAdmin && plan.maxTeams != null
+    ? `${active} of ${plan.maxTeams} active team${plan.maxTeams === 1 ? '' : 's'} the ${plan.plan?.name ?? 'league'} plan allows.`
+    : null;
   const list = [...tm.values()].filter(t => o.isAdmin || o.teamIds.includes(t.id));
   const [inSeason, rosterCounts] = await Promise.all([
     season ? seasonTeamList(o.league.id, season.id) : Promise.resolve([]),
@@ -42,7 +48,7 @@ export default async function TeamsPage({ params }: PageProps<'/office/[league]/
     <>
       <PageHeader
         title="Teams"
-        subtitle={o.isAdmin ? 'Every team of the league, in the order the league lists them.' : 'The teams you manage.'}
+        subtitle={o.isAdmin ? `Every team of the league, in the order the league lists them.${limit ? ` ${limit}` : ''}` : 'The teams you manage.'}
         actions={o.isAdmin ? <ButtonLink href={`${o.base}/teams/new`} icon={<Plus className="size-4" />}>Add a team</ButtonLink> : undefined}
       />
       {list.length ? (

@@ -17,6 +17,7 @@ import { slugify } from '@/lib/text';
 import { claudeReady, claudeRecap } from './claude';
 import { recapFacts } from './facts';
 import { type RecapFacts, writeRecap as writeTemplate } from './write';
+import { leagueHas } from '@/lib/billing/standing';
 
 export type { RecapFacts } from './write';
 export { writeTemplate };
@@ -150,6 +151,7 @@ export async function writeRecap(gameId: number, o: { create?: boolean; force?: 
   if (typeof p === 'string') return p;
   const site = writeTemplate(p.f);
   if (p.league.rules.recaps.writer !== 'claude') return save(gameId, p, site, 'template', null);
+  if (!(await leagueHas(p.league.id, 'ai_recaps'))) return save(gameId, p, site, 'template', "Recaps by Claude aren't part of the league's plan.");
   if (!claudeReady()) return save(gameId, p, site, 'template', 'Claude needs an Anthropic API key: the ANTHROPIC_API_KEY variable on the server.');
   let text: { title: string; summary: string; body: string } = site;
   let writer: 'template' | 'claude' = 'template';

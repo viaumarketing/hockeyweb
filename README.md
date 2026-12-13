@@ -40,7 +40,17 @@ A platform for hockey leagues: many leagues on one site, live scoring, stats, ga
 - A signed game sheet, and a recap written when the game goes final (by a template, or by Claude
   with an Anthropic key).
 
+**For leagues joining** (league plans)
+- A pricing page and self-serve sign-up: a league picks a yearly plan, pays by card (with an
+  optional free trial) and gets its office right away, with a launch checklist.
+- Plans decide the features (video, the league store, custom domains, Claude recaps) and the team
+  limit. Leagues change plans, stop renewal and download invoices themselves.
+- A grace period when a plan ends; after it, the office shows only billing and the site pauses
+  until the league renews.
+
 **For the platform owner** (the platform console)
+- League plans: prices, trials, features and team limits; leagues put on plans by hand (free, paid
+  by cheque or e-transfer, or a trial), payments recorded, plan revenue.
 - Packages and prices (recurring with trials, or one-time for N days or until a date).
 - Promo codes, sales and subscribers with refunds and gifts.
 - A revenue share between leagues based on what fans actually watched.
@@ -110,6 +120,7 @@ step-by-step guide is [docs/DEPLOY-RAILWAY.md](docs/DEPLOY-RAILWAY.md).
 ## Documentation
 
 - [Deploying on Railway](docs/DEPLOY-RAILWAY.md): services, variables, domains, scaling, backups.
+- [League plans](docs/LEAGUE-PLANS.md): what leagues pay the platform each year, sign-up, standing, the console.
 - [Packages](docs/PACKAGES.md): selling access, prices, promo codes, game passes, the revenue share.
 - [Moving a league from V1](docs/MIGRATING-FROM-V1.md).
 - [Architecture](docs/ARCHITECTURE.md): how the code is organized, for developers.

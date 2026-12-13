@@ -4,6 +4,7 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import type { CSSProperties } from 'react';
+import { leaguePlanState } from '@/lib/billing/standing';
 import { getLeagueBySlug } from '@/lib/leagues';
 import { contrastText, safeColor } from '@/lib/text';
 
@@ -13,6 +14,7 @@ export default async function EmbedLayout({ children, params }: LayoutProps<'/em
   const slug = (await params).league;
   const league = /^[a-z0-9-]{1,64}$/.test(slug) ? await getLeagueBySlug(slug) : null;
   if (!league || league.status !== 'active') notFound();
+  if ((await leaguePlanState(league.id)).standing.sitePaused) notFound();
   const primary = safeColor(league.primaryColor, '#0b2346');
   const accent = safeColor(league.secondaryColor, '#c8102e');
   const style = {

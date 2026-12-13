@@ -56,6 +56,8 @@
 - **Stripe:**
   - Run a test-mode purchase from start to finish.
   - Test a renewal, a failed payment and a refund.
+  - Do the same for a league plan: sign a test league up at /join, change its plan, stop renewal
+    and let a test clock run past the renewal.
   - Only then switch to live keys. The code is tested against Stripe's API shapes, not a live
     account.
 - **Cloudflare Stream:**

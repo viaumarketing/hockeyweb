@@ -17,11 +17,16 @@ import { getGeneralSettings } from '@/lib/commerce/settings';
 import { f, parseForm, withFlash, type FormState } from '@/lib/forms';
 import { getLeagueBySlug } from '@/lib/leagues';
 import { CURRENCIES, formatMoney } from '@/lib/money';
+import { leaguePlanState, notInPlan } from '@/lib/billing/standing';
+import { billingLock } from '@/lib/office/context';
 
 async function office(slug: string) {
   const league = await getLeagueBySlug(String(slug));
   if (!league) notFound();
   const viewer = await requireLeagueAdmin(league.id);
+  await billingLock(league, isPlatformAdmin(viewer));
+  const plan = await leaguePlanState(league.id);
+  if (!plan.has('store')) redirect(withFlash(`/office/${league.slug}/store`, { err: notInPlan('The league store', plan.plan?.name) }));
   const actor: Actor = {
     userId: viewer.id, name: displayName(viewer), role: isPlatformAdmin(viewer) ? `platform-${viewer.platformRole}` : 'admin',
     leagueId: league.id, via: 'office: store',

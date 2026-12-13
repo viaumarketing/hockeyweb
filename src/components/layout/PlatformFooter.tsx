@@ -15,6 +15,7 @@ export async function PlatformFooter() {
         <nav className="flex flex-wrap gap-x-5 gap-y-2">
           <Link href="/leagues" className="hover:text-white">Leagues</Link>
           <Link href="/packages" className="hover:text-white">Packages</Link>
+          <Link href="/pricing" className="hover:text-white">For leagues</Link>
           <Link href="/account" className="hover:text-white">Account</Link>
           <Link href="/api/v2" className="hover:text-white">API</Link>
           {g.termsText?.trim() && <Link href="/terms" className="hover:text-white">Terms</Link>}

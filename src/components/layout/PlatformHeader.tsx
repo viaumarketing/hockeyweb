@@ -10,6 +10,7 @@ const NAV = [
   { href: '/leagues', label: 'Leagues' },
   { href: '/watch', label: 'Watch' },
   { href: '/packages', label: 'Packages' },
+  { href: '/pricing', label: 'For leagues' },
 ];
 
 export async function PlatformHeader() {

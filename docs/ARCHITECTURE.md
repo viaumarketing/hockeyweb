@@ -70,6 +70,26 @@ page or a save.
 - **Email links**: verify, reset, magic and invite tokens are single-use (`user-tokens.ts`).
 - **Rate limits**: kept in a Postgres table, so they hold across instances.
 
+## League plans: `src/lib/billing`
+
+What leagues pay the platform each year (fans' packages are `src/lib/commerce`). `rules.ts` holds
+the pure parts: `standingOf(billing)` turns a league's `league_billing` row into a standing
+(none, setup, trial, active, past_due, ending, grace, lapsed) with two flags, `officeLocked` and
+`sitePaused`, and `featuresFor` gives what the plan unlocks. `leaguePlanState(leagueId)` in
+`standing.ts` reads both (cached for a minute, cleared on every billing change).
+
+- Every office guard calls `billingLock()` (`src/lib/office/context.ts`): a locked office
+  redirects to Plan & billing. Platform admins pass.
+- A paused site: `[league]/layout.tsx` shows the paused page to the public, and the embeds and
+  the JSON API answer 404. The scoring console refuses commands.
+- Features: the office pages and actions for video, the store and domains check `plan.has(...)`;
+  the store hides a league's own packages and passes (`leagueSells`), the recap writer falls back
+  to the template, and team changes check `teamLimitProblem`.
+- Stripe events reach `src/lib/billing/stripe.ts` through the same webhook as packages
+  (`handleStripeEvent` routes by the `kind: league_plan` metadata, or a known subscription id).
+
+See [LEAGUE-PLANS.md](LEAGUE-PLANS.md) for how it works for people.
+
 ## Who can watch: `src/lib/commerce/access.ts`
 
 There is one answer to "may this person see this?". `entitlementsFor(user)` reads the user's

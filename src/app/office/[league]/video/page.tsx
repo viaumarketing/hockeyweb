@@ -1,5 +1,8 @@
 // The league office's video page: the cameras at the rinks, who can watch, the video service,
 // and the latest recordings.
+import { NotInPlan } from '@/components/office/NotInPlan';
+import { leaguePlanState } from '@/lib/billing/standing';
+import { billingLock } from '@/lib/office/context';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
@@ -39,6 +42,12 @@ export default async function VideoOfficePage({ params }: PageProps<'/office/[le
   const league = await getLeagueBySlug(slug);
   if (!league) notFound();
   const viewer = await requireLeagueAdmin(league.id);
+  await billingLock(league, isPlatformAdmin(viewer));
+  const plan = await leaguePlanState(league.id);
+  if (!plan.has('video')) {
+    return <NotInPlan title="Cameras & video" what="Game video" planName={plan.plan?.name} slug={league.slug}
+      detail="Stream your games live from the rink with a phone or camera, keep the replays, and let fans watch with a pass or a package." />;
+  }
   const [cams, counts, stats, recent, venueList, check, key, tm] = await Promise.all([
     cameraList(league.id, league.timezone),
     recordingCounts(league.id),

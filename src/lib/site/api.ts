@@ -2,6 +2,7 @@
 // answer allows any origin (CORS) and says how long it may be cached. Hidden and archived leagues
 // are not found here.
 import 'server-only';
+import { leaguePlanState } from '@/lib/billing/standing';
 import { isIsoDay } from '@/lib/dates';
 import { env } from '@/lib/env';
 import { clockRemainingMs, periodLabel, statusText } from '@/lib/hockey/format';
@@ -59,6 +60,7 @@ export function route<P>(fn: (url: URL, params: P) => Promise<Response>) {
 export async function apiLeague(slug: string): Promise<League> {
   const league = /^[a-z0-9-]{1,64}$/.test(slug) ? await getLeagueBySlug(slug) : null;
   if (!league || league.status !== 'active') throw new ApiError(404, 'There is no league with that slug.');
+  if ((await leaguePlanState(league.id)).standing.sitePaused) throw new ApiError(404, 'There is no league with that slug.');
   return league;
 }
 

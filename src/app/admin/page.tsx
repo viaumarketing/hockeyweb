@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { Activity, ArrowRight, Building2, CreditCard, Radio, Repeat, UserPlus } from 'lucide-react';
+import { Activity, ArrowRight, Building2, CreditCard, Radio, Repeat, UserPlus, Wallet } from 'lucide-react';
 import { Fact, SalesList, StripeModeBadge } from '@/components/admin/bits';
 import { StatTile } from '@/components/admin/StatTile';
 import { BarList, ColumnChart, Sparkline } from '@/components/commerce/charts';
@@ -7,6 +7,7 @@ import { Card, CardHeader } from '@/components/ui/Card';
 import { Notice } from '@/components/ui/Notice';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { requirePlatformAdmin } from '@/lib/auth/viewer';
+import { planMetrics } from '@/lib/billing/console';
 import { salesList } from '@/lib/commerce/console';
 import { dashboardNumbers, monthLabel, revenueByMonth, revenueByPackage } from '@/lib/commerce/reports';
 import { getGeneralSettings } from '@/lib/commerce/settings';
@@ -18,9 +19,11 @@ export const metadata = { title: 'Dashboard' };
 
 export default async function AdminDashboard() {
   const viewer = await requirePlatformAdmin();
-  const [d, months, byPackage, recent, stripe, { timezone }] = await Promise.all([
-    dashboardNumbers(), revenueByMonth(12), revenueByPackage(90), salesList({ page: 1 }), stripeStatus(), getGeneralSettings(),
+  const [d, months, byPackage, recent, stripe, { timezone }, plans] = await Promise.all([
+    dashboardNumbers(), revenueByMonth(12), revenueByPackage(90), salesList({ page: 1 }), stripeStatus(), getGeneralSettings(), planMetrics(),
   ]);
+  const onPlans = plans.byStanding.active + plans.byStanding.trial + plans.byStanding.ending + plans.byStanding.past_due;
+  const attention = plans.byStanding.past_due + plans.byStanding.grace + plans.byStanding.lapsed;
   const cur = d.currency;
   const delta = d.revenuePrev30 > 0 ? { pct: ((d.revenue30 - d.revenuePrev30) / d.revenuePrev30) * 100, vs: 'the 30 days before' } : null;
   const hour = Number(new Intl.DateTimeFormat('en-CA', { hour: 'numeric', hour12: false, timeZone: timezone }).format(new Date()));
@@ -69,6 +72,12 @@ export default async function AdminDashboard() {
         <StatTile label="New accounts, last 30 days" value={d.newAccounts30.toLocaleString('en-CA')} icon={<UserPlus />} hint={`${d.buyers.toLocaleString('en-CA')} people can watch with a package or pass`} />
         <StatTile label="Live games now" value={d.liveGames} icon={<Radio />} hint={d.liveGames ? <Link href="/scores" className="link">See the scores</Link> : 'Nothing on the ice right now'} />
         <StatTile label="Leagues" value={d.leagues.active} icon={<Building2 />} hint={d.leagues.total > d.leagues.active ? `${d.leagues.total - d.leagues.active} more set up or archived` : 'All active'} />
+        <StatTile
+          label="League plans, a year"
+          value={formatMoney(plans.yearly, plans.currency, { compact: true })}
+          icon={<Wallet />}
+          hint={<Link href="/admin/plans" className="link">{onPlans} {onPlans === 1 ? 'league' : 'leagues'} on a plan{attention ? ` · ${attention} need attention` : ''}{plans.pendingSignups ? ` · ${plans.pendingSignups} sign-ups not finished` : ''}</Link>}
+        />
       </div>
 
       <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">

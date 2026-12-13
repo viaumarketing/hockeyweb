@@ -18,6 +18,7 @@ import { storeImage } from '@/lib/people/media';
 import { isZone } from '@/lib/people/timezones';
 import { UploadError } from '@/lib/storage';
 import { cleanUrl, isEmail } from '@/lib/text';
+import { leaguePlanState, notInPlan } from '@/lib/billing/standing';
 
 const SOCIAL = ['facebook', 'instagram', 'x', 'youtube', 'tiktok'] as const;
 
@@ -141,6 +142,8 @@ const domainSchema = z.object({
 
 export async function addDomain(slug: string, _prev: FormState, fd: FormData): Promise<FormState> {
   const o = await adminOffice(slug);
+  const plan = await leaguePlanState(o.league.id);
+  if (!plan.has('domains')) return refuse(fd, notInPlan('A web address of its own', plan.plan?.name), 'domain');
   const parsed = parseForm(domainSchema, fd);
   if (!parsed.ok) return parsed.state;
   const domain = normalizeDomain(parsed.data.domain);

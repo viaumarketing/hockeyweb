@@ -1,13 +1,19 @@
 // The league office menu, by role. Icons are passed as elements so the client sidebar can show them.
 import {
   Award, BarChart3, CalendarDays, ClipboardList, CreditCard, Gavel, History, Home, Image, LayoutGrid, ListOrdered,
-  MapPin, Megaphone, Newspaper, Repeat, Settings, Shield, Shirt, Trophy, UserCog, Video, Whistle,
+  MapPin, Megaphone, Newspaper, Repeat, Settings, Shield, Shirt, Trophy, UserCog, Video, Wallet, Whistle,
 } from 'lucide-react';
 import type { NavGroup } from './SideNav';
 import type { LeagueRole } from '@/db/schema/leagues';
 
-export function officeNav(slug: string, roles: { admin: boolean; editor: boolean; scorekeeper: boolean; team: boolean }): NavGroup[] {
+export function officeNav(
+  slug: string,
+  roles: { admin: boolean; editor: boolean; scorekeeper: boolean; team: boolean },
+  opts: { locked?: boolean } = {},
+): NavGroup[] {
   const b = `/office/${slug}`;
+  // a league whose plan isn't paid for: its office opens on Plan & billing only
+  if (opts.locked) return [{ items: [{ href: `${b}/billing`, label: 'Plan & billing', icon: <Wallet /> }] }];
   const groups: NavGroup[] = [{ items: [{ href: b, label: 'Dashboard', icon: <Home />, exact: true }] }];
   const games: NavGroup = { label: 'Game day', items: [
     { href: `${b}/games`, label: 'Games & scoring', icon: <ClipboardList /> },
@@ -49,6 +55,7 @@ export function officeNav(slug: string, roles: { admin: boolean; editor: boolean
       { href: `${b}/rules`, label: 'Rules & standings', icon: <ListOrdered /> },
       { href: `${b}/staff`, label: 'Staff & roles', icon: <UserCog /> },
       { href: `${b}/history`, label: 'Change history', icon: <History /> },
+      { href: `${b}/billing`, label: 'Plan & billing', icon: <Wallet /> },
     ] });
   }
   return groups;

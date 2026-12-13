@@ -9,9 +9,10 @@ import type { Viewer } from '@/lib/auth/permissions';
 import { allow } from '@/lib/auth/rate-limit';
 import { formatDay, formatTime } from '@/lib/dates';
 import { env } from '@/lib/env';
+import { leagueSells } from '@/lib/billing/standing';
 import { getLeagueById } from '@/lib/leagues';
 import { demoPayments, stripeMode } from '@/lib/stripe';
-import { gamePassOffer, videoAccess } from './access';
+import { gamePassOffer, gamePassOn, videoAccess } from './access';
 import { packageById } from './catalog';
 import {
   addInterval, applyPromo, normalizePromoCode, oneTimeAccessEnd, priceOnSale, promoLabel, promoProblem, RENEWAL_GRACE_MS, type PromoLike,
@@ -79,6 +80,7 @@ export async function startPackageCheckout({ viewer, priceId, promoCode }: Packa
   const { timezone } = await getGeneralSettings();
   if (!price || !pkg || pkg.status !== 'active' || !priceOnSale(price, timezone)) return { error: "That price isn't on sale any more." };
   if (!pkg.allLeagues && !pkg.leagues.some(l => l.status === 'active')) return { error: "That package isn't on sale right now." };
+  if (pkg.ownerLeagueId && !(await leagueSells(pkg.ownerLeagueId))) return { error: "That package isn't on sale right now." };
   const has = await alreadyHas(viewer.id, pkg.id);
   if (has) return { error: has };
 
@@ -180,7 +182,7 @@ export async function gamePassProblem(viewer: Viewer | null, g: GamePassGame | n
   const league = await getLeagueById(g.leagueId);
   if (!league || league.status !== 'active') return "That game isn't on sale.";
   if (g.freeVideo) return 'This game is free to watch: no pass needed.';
-  const offer = gamePassOffer(league);
+  const offer = await gamePassOn(league);
   if (!offer) return "This league doesn't sell single-game passes.";
   if (viewer) {
     const a = await videoAccess(viewer, league, { kind: 'live', gameId: g.id });

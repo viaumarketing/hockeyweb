@@ -4,6 +4,7 @@ import {
   Trophy, UserPlus, Whistle,
 } from 'lucide-react';
 import { GameList } from '@/components/office/GameList';
+import { LaunchChecklist } from '@/components/office/LaunchChecklist';
 import { ButtonLink } from '@/components/ui/Button';
 import { Card, CardHeader } from '@/components/ui/Card';
 import { Empty } from '@/components/ui/Empty';
@@ -63,6 +64,12 @@ export default async function OfficeDashboard({ params }: PageProps<'/office/[le
         title="Dashboard"
         subtitle={season ? `${o.league.name} · ${season.name} season` : o.league.name}
       />
+
+      {o.isAdmin && o.league.status === 'hidden' && (
+        <div className="mb-6">
+          <LaunchChecklist league={o.league} base={b} seasonId={season?.id ?? null} />
+        </div>
+      )}
 
       {!season ? (
         <Empty

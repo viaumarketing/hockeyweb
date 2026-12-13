@@ -82,8 +82,18 @@ async function load(rows: PackageRow[]): Promise<CatalogPackage[]> {
   });
 }
 
-/** The store: packages on sale to the public, in order, with at least one price on sale. */
-export function storePackages(tz: string): Promise<CatalogPackage[]> {
+/** The store: packages on sale to the public, in order, with at least one price on sale.
+ *  A league's own packages show only while its plan includes the store and its site is up. */
+export async function storePackages(tz: string): Promise<CatalogPackage[]> {
+  const list = await onSaleNow(tz);
+  const owners = [...new Set(list.flatMap(p => p.ownerLeagueId == null ? [] : [p.ownerLeagueId]))];
+  if (!owners.length) return list;
+  const { leagueSells } = await import('@/lib/billing/standing');
+  const sells = new Set((await Promise.all(owners.map(async id => (await leagueSells(id)) ? id : 0))).filter(Boolean));
+  return list.filter(p => p.ownerLeagueId == null || sells.has(p.ownerLeagueId));
+}
+
+function onSaleNow(tz: string): Promise<CatalogPackage[]> {
   return cached(`store:packages:${tz}`, [scopes.platform(), STORE_SCOPE], async () => {
     const rows = await db.select().from(packages)
       .where(and(eq(packages.status, 'active'), eq(packages.visibility, 'public')))

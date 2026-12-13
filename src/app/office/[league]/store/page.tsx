@@ -1,3 +1,7 @@
+import { NotInPlan } from '@/components/office/NotInPlan';
+import { isPlatformAdmin } from '@/lib/auth/permissions';
+import { leaguePlanState } from '@/lib/billing/standing';
+import { billingLock } from '@/lib/office/context';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { Gift, Plus, Ticket, Users, Wallet } from 'lucide-react';
@@ -30,7 +34,13 @@ export default async function LeagueStore({ params, searchParams }: PageProps<'/
   const [{ league: slug }, sp] = await Promise.all([params, searchParams]);
   const league = await getLeagueBySlug(slug);
   if (!league) notFound();
-  await requireLeagueAdmin(league.id);
+  const viewer = await requireLeagueAdmin(league.id);
+  await billingLock(league, isPlatformAdmin(viewer));
+  const plan = await leaguePlanState(league.id);
+  if (!plan.has('store')) {
+    return <NotInPlan title="Passes & packages" what="The league store" planName={plan.plan?.name} slug={league.slug}
+      detail="Sell your own packages and single-game passes for your games, give passes as gifts, and keep your share of every sale." />;
+  }
   const page = Math.max(1, Number(sp.page) || 1);
   const [own, covering, numbers, buyers, given, { timezone }, store] = await Promise.all([
     allPackages({ ownerLeagueId: league.id }), platformPackagesCovering(league.id), leagueStoreNumbers(league.id),

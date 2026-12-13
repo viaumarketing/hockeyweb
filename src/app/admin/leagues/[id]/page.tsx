@@ -3,6 +3,7 @@ import { notFound } from 'next/navigation';
 import { ExternalLink, LayoutDashboard } from 'lucide-react';
 import { ActionForm, FormField, FormFieldset } from '@/components/admin/ActionForm';
 import { Fact, LEAGUE_STATUS } from '@/components/admin/bits';
+import { LeagueBillingCard } from '@/components/billing/LeagueBillingCard';
 import { coverageText } from '@/components/commerce/PackageAdmin';
 import { ChoiceCard } from '@/components/commerce/PackageForm';
 import { LeagueMark } from '@/components/league/LeagueMark';
@@ -100,6 +101,8 @@ export default async function LeagueAdmin({ params }: PageProps<'/admin/leagues/
         </Card>
 
         <div className="space-y-6">
+          <LeagueBillingCard league={{ id: league.id, name: league.name, timezone }} />
+
           <Card>
             <CardHeader title="Visibility" />
             <ActionForm action={saveListingAction.bind(null, league.id)} className="space-y-4 p-5" aria-label="Visibility">

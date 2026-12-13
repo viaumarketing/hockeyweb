@@ -1,7 +1,8 @@
 // League plans in the database: the console's list, the pricing page, and saving a plan.
 import 'server-only';
 import { and, asc, eq, ne, sql } from 'drizzle-orm';
-import { db } from '@/db';
+import { db, type Tx } from '@/db';
+import { withActor, type Actor } from '@/db/actor';
 import { leagueBilling, leaguePlans } from '@/db/schema';
 import type { PlanFeature } from '@/db/schema/types';
 import { cached, invalidate, scopes } from '@/lib/cache';
@@ -70,7 +71,7 @@ export async function planBySlug(slug: string): Promise<PlanRow | null> {
 export const onSale = (p: PlanRow | null): boolean => !!p && p.status === 'active';
 
 /** Create (id null) or update a plan. */
-export async function savePlan(id: number | null, input: PlanInput): Promise<{ id: number } | { error: string; field?: string }> {
+export async function savePlan(id: number | null, input: PlanInput, actor?: Actor): Promise<{ id: number } | { error: string; field?: string }> {
   const features = input.features.filter((f): f is PlanFeature => (PLAN_FEATURE_KEYS as string[]).includes(f));
   const why = planProblem(input);
   if (why) return why;
@@ -82,14 +83,16 @@ export async function savePlan(id: number | null, input: PlanInput): Promise<{ i
     currency: input.currency, trialDays: input.trialDays, features, maxTeams: input.maxTeams, highlights: input.highlights,
     status: input.status, visibility: input.visibility, highlight: input.highlight, sortOrder: input.sortOrder,
   };
-  let planId = id;
-  if (id) {
-    const [row] = await db.update(leaguePlans).set(values).where(eq(leaguePlans.id, id)).returning({ id: leaguePlans.id });
-    if (!row) return { error: 'That plan was not found.' };
-  } else {
-    const [row] = await db.insert(leaguePlans).values(values).returning({ id: leaguePlans.id });
-    planId = row.id;
-  }
+  const write = async (tx: Tx) => {
+    if (id) {
+      const [row] = await tx.update(leaguePlans).set({ ...values, updatedAt: new Date() }).where(eq(leaguePlans.id, id)).returning({ id: leaguePlans.id });
+      return row?.id ?? null;
+    }
+    const [row] = await tx.insert(leaguePlans).values(values).returning({ id: leaguePlans.id });
+    return row.id;
+  };
+  const planId = actor ? await withActor(actor, write) : await db.transaction(write);
+  if (!planId) return { error: 'That plan was not found.' };
   invalidate(scopes.platform());
-  return { id: planId! };
+  return { id: planId };
 }

@@ -158,6 +158,14 @@ export function gamePassOffer(league: Pick<LeagueRow, 'settings'>): { amount: nu
   return { amount: v.gamePass.amount, currency: v.gamePass.currency };
 }
 
+/** The single-game pass on offer now: set up in the league's video settings, and the league's plan lets it sell. */
+export async function gamePassOn(league: Pick<LeagueRow, 'id' | 'settings'>): Promise<{ amount: number; currency: string } | null> {
+  const offer = gamePassOffer(league);
+  if (!offer) return null;
+  const { leagueSells } = await import('@/lib/billing/standing');
+  return (await leagueSells(league.id)) ? offer : null;
+}
+
 export interface PackageOffer {
   id: number;
   slug: string;

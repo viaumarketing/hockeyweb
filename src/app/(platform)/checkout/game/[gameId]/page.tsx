@@ -6,7 +6,7 @@ import { Card, CardBody } from '@/components/ui/Card';
 import { Notice } from '@/components/ui/Notice';
 import { SubmitButton } from '@/components/ui/SubmitButton';
 import { getViewer } from '@/lib/auth/viewer';
-import { gamePassOffer, packagesCovering, packagesUrl } from '@/lib/commerce/access';
+import { gamePassOn, packagesCovering, packagesUrl } from '@/lib/commerce/access';
 import { gamePassGame, gamePassProblem, gameTitle, gameWhen } from '@/lib/commerce/checkout';
 import { cadenceShort } from '@/lib/commerce/pricing';
 import { getLeagueById } from '@/lib/leagues';
@@ -22,7 +22,7 @@ export default async function GamePassPage({ params }: PageProps<'/checkout/game
   if (!g || !league || league.status === 'hidden') notFound();
   const viewer = await getViewer();
   const [problem, packages] = await Promise.all([gamePassProblem(viewer, g), packagesCovering(league.id)]);
-  const offer = gamePassOffer(league);
+  const offer = await gamePassOn(league);
   const canWatch = problem === 'You can already watch this game.' || problem === 'This game is free to watch: no pass needed.';
   const gameUrl = `/${league.slug}/games/${g.id}`;
 

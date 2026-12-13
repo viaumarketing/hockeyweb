@@ -5,12 +5,14 @@ import { Globe, Star, Trash2 } from 'lucide-react';
 import { CheckField, FormFooter, SelectField, StateForm, TextField } from '@/components/people/form';
 import { SectionTabs } from '@/components/people/SectionTabs';
 import { Badge } from '@/components/ui/Badge';
+import { ButtonLink } from '@/components/ui/Button';
 import { Card, CardBody, CardHeader } from '@/components/ui/Card';
 import { Empty } from '@/components/ui/Empty';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { SubmitButton } from '@/components/ui/SubmitButton';
 import { db } from '@/db';
 import { leagueDomains, teams } from '@/db/schema';
+import { leaguePlanState } from '@/lib/billing/standing';
 import { env } from '@/lib/env';
 import { adminOffice } from '@/lib/people/context';
 import { checkDomain, platformTarget } from '@/lib/people/dns';
@@ -35,10 +37,11 @@ async function DnsCell({ domain }: { domain: string }) {
 export default async function DomainsPage({ params }: PageProps<'/office/[league]/settings/domains'>) {
   const o = await adminOffice((await params).league);
   const { league } = o;
-  const [rows, teamRows] = await Promise.all([
+  const [rows, teamRows, plan] = await Promise.all([
     db.select().from(leagueDomains).where(eq(leagueDomains.leagueId, league.id)).orderBy(asc(leagueDomains.createdAt)),
     db.select({ id: teams.id, city: teams.city, name: teams.name }).from(teams)
       .where(and(eq(teams.leagueId, league.id), eq(teams.active, true))).orderBy(asc(teams.city), asc(teams.name)),
+    leaguePlanState(league.id),
   ]);
   const teamName = new Map(teamRows.map(t => [t.id, `${t.city} ${t.name}`]));
   const target = platformTarget();
@@ -100,6 +103,12 @@ export default async function DomainsPage({ params }: PageProps<'/office/[league
           <Card>
             <CardHeader title="Add a domain" />
             <CardBody>
+              {!plan.has('domains') ? (
+                <div className="space-y-3 text-sm text-slate-600">
+                  <p>Custom domains {plan.plan ? <>aren&apos;t part of the {plan.plan.name} plan</> : <>aren&apos;t part of this league&apos;s plan</>}. Domains already added keep working.</p>
+                  <ButtonLink href={`/office/${league.slug}/billing`} variant="accent" size="sm">See the plans</ButtonLink>
+                </div>
+              ) : (
               <StateForm action={addDomain.bind(null, league.slug)} className="space-y-4">
                 <TextField name="domain" label="Domain" placeholder="www.yourleague.ca" autoComplete="off" spellCheck={false} hint="With or without www: both work." />
                 <SelectField name="team" label="It shows" value="">
@@ -109,6 +118,7 @@ export default async function DomainsPage({ params }: PageProps<'/office/[league
                 <CheckField name="primary" label="Make it the league's main address" hint="Emails and shared links use the main address." />
                 <FormFooter className="mt-2"><SubmitButton pendingText="Adding…">Add domain</SubmitButton></FormFooter>
               </StateForm>
+              )}
             </CardBody>
           </Card>
           <Card>

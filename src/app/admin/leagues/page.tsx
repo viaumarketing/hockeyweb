@@ -9,6 +9,8 @@ import { Empty } from '@/components/ui/Empty';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { PillLinks } from '@/components/ui/Tabs';
 import { requirePlatformAdmin } from '@/lib/auth/viewer';
+import { billingByLeague } from '@/lib/billing/console';
+import { STANDING_LABELS, STANDING_TONE, standingOf } from '@/lib/billing/rules';
 import { consoleLeagues } from '@/lib/commerce/console';
 import { hoursLabel } from '@/lib/commerce/reports';
 import { getStoreSettings } from '@/lib/commerce/settings';
@@ -20,7 +22,8 @@ export default async function LeaguesAdmin({ searchParams }: PageProps<'/admin/l
   await requirePlatformAdmin();
   const sp = await searchParams;
   const status = typeof sp.status === 'string' && sp.status in LEAGUE_STATUS ? sp.status : '';
-  const [all, store] = await Promise.all([consoleLeagues(), getStoreSettings()]);
+  const [all, store, plans] = await Promise.all([consoleLeagues(), getStoreSettings(), billingByLeague()]);
+  const now = Date.now();
   const rows = status ? all.filter(l => l.status === status) : all;
   const count = (s: string) => all.filter(l => l.status === s).length;
   return (
@@ -57,6 +60,13 @@ export default async function LeaguesAdmin({ searchParams }: PageProps<'/admin/l
                           <span className="font-semibold text-slate-900 group-hover:underline">{l.name}</span>
                           <Badge tone={st.tone}>{st.label}</Badge>
                           {l.status === 'active' && !l.listed && <Badge>Not in the directory</Badge>}
+                          {(() => {
+                            const p = plans.get(l.id);
+                            if (!p) return null;
+                            const kind = standingOf(p.billing, now, store.planGraceDays).kind;
+                            const tone = ({ good: 'green', warn: 'amber', bad: 'red', info: 'blue', neutral: 'neutral' } as const)[STANDING_TONE[kind]];
+                            return <Badge tone={tone}>{p.planName ?? 'Plan'}{kind === 'active' ? '' : ` · ${STANDING_LABELS[kind].toLowerCase()}`}</Badge>;
+                          })()}
                         </p>
                         <p className="mt-0.5 truncate text-sm text-slate-500">
                           /{l.slug}{l.level ? ` · ${l.level}` : ''}{l.region ? ` · ${l.region}` : ''} · {l.teams} {l.teams === 1 ? 'team' : 'teams'} · {l.admins} {l.admins === 1 ? 'admin' : 'admins'}

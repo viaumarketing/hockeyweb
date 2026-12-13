@@ -13,6 +13,7 @@ import { actorFor, office, officeAdmin, requireTeam, toId } from '@/lib/office/c
 import { failed, field } from '@/lib/office/form';
 import { saveImage, UploadError } from '@/lib/storage';
 import { cleanUrl, slugify } from '@/lib/text';
+import { teamLimitProblem } from '@/lib/billing/standing';
 
 const url = () => z.string().trim().max(300).optional().transform((v, ctx) => {
   if (!v) return null;
@@ -92,6 +93,8 @@ export async function createTeam(slug: string, _prev: FormState, fd: FormData): 
   const d = r.data;
   const check = await checkAdminFields(o.league.id, d, null);
   if (Object.keys(check.errors).length) return failed(fd, 'Check the highlighted fields.', check.errors);
+  const overLimit = d.active ? await teamLimitProblem(o.league.id) : null;
+  if (overLimit) return failed(fd, overLimit);
   const logo = await logoFrom(fd, o.league.id);
   if (logo.error) return failed(fd, logo.error, { logo: logo.error });
   const [current] = await db.select({ id: seasons.id }).from(seasons).where(and(eq(seasons.leagueId, o.league.id), eq(seasons.isCurrent, true))).limit(1);
@@ -121,6 +124,8 @@ export async function updateTeam(slug: string, teamId: number, _prev: FormState,
     const d = r.data;
     const check = await checkAdminFields(o.league.id, d, team.id);
     if (Object.keys(check.errors).length) return failed(fd, 'Check the highlighted fields.', check.errors);
+    const overLimit = d.active && !team.active ? await teamLimitProblem(o.league.id) : null;
+    if (overLimit) return failed(fd, overLimit);
     set = {
       slug: check.slug, city: d.city, name: d.name, abbr: d.abbr, homeVenueId: d.homeVenueId, active: d.active,
       primaryColor: d.primaryColor, secondaryColor: d.secondaryColor, website: d.website, email: d.email, phone: d.phone, social: social(d),

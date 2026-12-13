@@ -10,6 +10,7 @@ import {
 } from '@/lib/auth/permissions';
 import { clientIp, requireLeagueAdmin, requireViewer } from '@/lib/auth/viewer';
 import { getLeagueBySlug, type League } from '@/lib/leagues';
+import { billingLock } from '@/lib/office/context';
 
 export interface Office {
   league: League;
@@ -29,7 +30,9 @@ const office = (league: League, viewer: Viewer): Office => ({ league, viewer, ba
 /** Settings, rules, staff, history, discipline, movement, awards: the league's admins. */
 export async function adminOffice(slug: string): Promise<Office> {
   const league = await officeLeague(slug);
-  return office(league, await requireLeagueAdmin(league.id));
+  const viewer = await requireLeagueAdmin(league.id);
+  await billingLock(league, isPlatformAdmin(viewer));
+  return office(league, viewer);
 }
 
 /** Sponsors and the media library: admins and editors. */
@@ -37,6 +40,7 @@ export async function contentOffice(slug: string): Promise<Office> {
   const league = await officeLeague(slug);
   const viewer = await requireViewer();
   if (!canManageContent(viewer, league.id)) forbidden();
+  await billingLock(league, isPlatformAdmin(viewer));
   return office(league, viewer);
 }
 
@@ -45,6 +49,7 @@ export async function newsOffice(slug: string): Promise<Office> {
   const league = await officeLeague(slug);
   const viewer = await requireViewer();
   if (!canEditNews(viewer, league.id) && !managedTeamIds(viewer, league.id).length) forbidden();
+  await billingLock(league, isPlatformAdmin(viewer));
   return office(league, viewer);
 }
 

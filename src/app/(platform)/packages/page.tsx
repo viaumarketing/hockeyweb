@@ -5,7 +5,7 @@ import { PackageCard } from '@/components/commerce/PackageCard';
 import { LeagueMark } from '@/components/league/LeagueMark';
 import { Empty } from '@/components/ui/Empty';
 import { Notice } from '@/components/ui/Notice';
-import { gamePassOffer } from '@/lib/commerce/access';
+import { gamePassOn } from '@/lib/commerce/access';
 import { coversLeague, storePackages } from '@/lib/commerce/catalog';
 import { getGeneralSettings, getStoreSettings } from '@/lib/commerce/settings';
 import { cx } from '@/lib/cx';
@@ -27,7 +27,7 @@ export default async function PackagesPage({ searchParams }: PageProps<'/package
   const focus = focusRow && focusRow.status === 'active' ? focusRow : null;
   const list = focus ? all.filter(p => coversLeague(p, focus.id)) : all;
   const focusLite = focus ? all.flatMap(p => p.leagues).find(l => l.id === focus.id) ?? null : null;
-  const pass = focus ? gamePassOffer(focus) : null;
+  const pass = focus ? await gamePassOn(focus) : null;
 
   // leagues the store covers, for the filter
   const covered = new Map<number, (typeof all)[number]['leagues'][number]>();

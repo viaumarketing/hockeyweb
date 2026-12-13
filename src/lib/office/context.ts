@@ -3,12 +3,14 @@
 // a role in it, and says what that role allows. Pages and actions check again for each row they
 // touch (canTeam, requireTeam): a team manager's form can name any id.
 import { cache } from 'react';
-import { forbidden, notFound } from 'next/navigation';
+import { headers } from 'next/headers';
+import { forbidden, notFound, redirect } from 'next/navigation';
 import type { Actor } from '@/db/actor';
 import {
   displayName, isLeagueAdmin, isLeagueStaff, isPlatformAdmin, managedTeamIds, roleLabel, rolesIn, type Viewer,
 } from '@/lib/auth/permissions';
 import { clientIp, requireViewer } from '@/lib/auth/viewer';
+import { leaguePlanState } from '@/lib/billing/standing';
 import { getLeagueBySlug, pickSeason, type League, type SeasonRow } from '@/lib/leagues';
 
 export interface Office {
@@ -35,6 +37,7 @@ export const office = cache(async (slug: string): Promise<Office> => {
   if (!league) notFound();
   const viewer = await requireViewer();
   if (!isLeagueStaff(viewer, league.id)) forbidden();
+  await billingLock(league, isPlatformAdmin(viewer));
   const roles = rolesIn(viewer, league.id);
   const isAdmin = isLeagueAdmin(viewer, league.id);
   const role = roles.includes('admin') ? 'admin'
@@ -54,6 +57,20 @@ export const office = cache(async (slug: string): Promise<Office> => {
     roleName: roleLabel(viewer, league.id),
   };
 });
+
+/**
+ * A league whose plan isn't paid for (a sign-up not finished, or a plan that ran out and its grace
+ * period with it) opens its office on Plan & billing only. The platform's own admins still get in.
+ */
+export async function billingLock(league: Pick<League, 'id' | 'slug'>, platformAdmin: boolean): Promise<void> {
+  if (platformAdmin) return;
+  const { standing } = await leaguePlanState(league.id);
+  if (!standing.officeLocked) return;
+  const billing = `/office/${league.slug}/billing`;
+  const path = (await headers()).get('x-hw-path') ?? '';
+  if (path === billing || path.startsWith(`${billing}/`) || path.startsWith(`${billing}?`)) return;
+  redirect(billing);
+}
 
 /** The league office only (403 for anyone else). */
 export async function officeAdmin(slug: string): Promise<Office> {

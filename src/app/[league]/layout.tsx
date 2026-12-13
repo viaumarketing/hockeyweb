@@ -4,8 +4,10 @@ import type { CSSProperties } from 'react';
 import { LeagueFooter } from '@/components/league/LeagueFooter';
 import { LeagueHeader } from '@/components/league/LeagueHeader';
 import { ScoreStrip } from '@/components/league/ScoreStrip';
+import { SitePaused } from '@/components/league/SitePaused';
 import { isLeagueStaff } from '@/lib/auth/permissions';
 import { getViewer } from '@/lib/auth/viewer';
+import { leaguePlanState } from '@/lib/billing/standing';
 import { getCurrentSeason, resolveSite } from '@/lib/leagues';
 import { leagueFeatures } from '@/lib/leagues/features';
 import { mediaUrl } from '@/lib/storage-url';
@@ -29,7 +31,9 @@ export default async function LeagueLayout({ children, params }: LayoutProps<'/[
   const site = await resolveSite((await params).league);
   if (!site) notFound();
   const { league } = site;
-  if (league.status === 'hidden' && !isLeagueStaff(await getViewer(), league.id)) notFound();
+  const staff = isLeagueStaff(await getViewer(), league.id);
+  if (league.status === 'hidden' && !staff) notFound();
+  const { standing } = await leaguePlanState(league.id);
   const primary = safeColor(league.primaryColor, '#0b2346');
   const accent = safeColor(league.secondaryColor, '#c8102e');
   const style = {
@@ -38,10 +42,17 @@ export default async function LeagueLayout({ children, params }: LayoutProps<'/[
     '--accent': accent,
     '--accent-contrast': contrastText(accent),
   } as CSSProperties;
+  // a plan that ran out (and its grace period): the public sees a pause page, the league's staff the site
+  if (standing.sitePaused && !staff) return <div style={style}><SitePaused league={league} /></div>;
   const season = await getCurrentSeason(league.id);
   const features = await leagueFeatures(league.id, season?.id ?? null);
   return (
     <div style={style} className="flex min-h-dvh flex-col">
+      {standing.sitePaused && (
+        <p className="bg-red-600 px-4 py-2 text-center text-sm font-semibold text-white">
+          This site is paused for the public: only the league&apos;s staff see it. Renew the plan in the office, under Plan &amp; billing.
+        </p>
+      )}
       <LeagueHeader site={site} hasPlayoffs={features.hasPlayoffs} hasVideo={features.hasVideo} hasMoves={features.hasMoves} />
       <ScoreStrip site={site} />
       <main className="flex-1">{children}</main>
