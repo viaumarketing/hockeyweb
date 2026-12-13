@@ -9,6 +9,7 @@ import { SOCIAL_LABEL } from '@/components/site/SeasonSelect';
 import { Card, CardBody, CardHeader } from '@/components/ui/Card';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Stat } from '@/components/ui/Stat';
+import { TeamSiteAbout } from '@/components/site/teamsite/TeamSitePages';
 import { fixed } from '@/lib/hockey/format';
 import { seasonTeamList } from '@/lib/hockey/queries';
 import { getCurrentSeason, href } from '@/lib/leagues';
@@ -30,6 +31,7 @@ export async function generateMetadata({ params }: PageProps<'/[league]/about'>)
 
 export default async function AboutPage({ params }: PageProps<'/[league]/about'>) {
   const site = await siteOr404((await params).league);
+  if (site.teamId) return <TeamSiteAbout site={site} />;
   const { league } = site;
   const season = await getCurrentSeason(league.id);
   const [data, teams] = await Promise.all([aboutData(league.id, season?.id ?? null), season ? seasonTeamList(league.id, season.id) : Promise.resolve([])]);

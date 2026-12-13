@@ -14,6 +14,7 @@ import { Card } from '@/components/ui/Card';
 import { Empty } from '@/components/ui/Empty';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { TabLinks } from '@/components/ui/Tabs';
+import { TeamSiteStats } from '@/components/site/teamsite/TeamSitePages';
 import { cx } from '@/lib/cx';
 import { fixed, pct } from '@/lib/hockey/format';
 import { goalieStatsFor, leadersFor, seasonTeamList, skaterStatsFor, teamStatsFor } from '@/lib/hockey/queries';
@@ -38,6 +39,7 @@ export async function generateMetadata({ params, searchParams }: PageProps<'/[le
 export default async function StatsPage({ params, searchParams }: PageProps<'/[league]/stats'>) {
   const site = await siteOr404((await params).league);
   const sp = await searchParams;
+  if (site.teamId) return <TeamSiteStats site={site} sp={sp} />;
   const { league } = site;
   const [seasons, season] = await Promise.all([listSeasons(league.id), pickSeason(league.id, sp.season)]);
   if (!season) {

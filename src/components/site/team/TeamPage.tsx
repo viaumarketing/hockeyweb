@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import type { ReactNode } from 'react';
-import { CalendarPlus, Globe, MapPin, Ticket } from 'lucide-react';
+import { CalendarPlus, Globe, LayoutTemplate, MapPin, Ticket } from 'lucide-react';
 import { FollowButton } from '@/components/account/FollowButton';
 import { TeamLogo } from '@/components/hockey/TeamLogo';
 import { LiveRefresh } from '@/components/live/LiveRefresh';
@@ -12,9 +12,11 @@ import { NewsRow } from '@/components/site/NewsCard';
 import { PlayerCell, RosterStatus, TeamCell } from '@/components/site/People';
 import { ScoreCard } from '@/components/site/ScoreCard';
 import { SeasonSelect, SOCIAL_LABEL } from '@/components/site/SeasonSelect';
+import { SortableTable, type SortColumn, type SortRow } from '@/components/site/SortableTable';
 import { Page, SectionTitle } from '@/components/site/Section';
 import { StandingsTable } from '@/components/site/StandingsTable';
 import { StatTable } from '@/components/site/StatTable';
+import { ContactCard, SponsorsCard, TicketsCard } from './TeamCards';
 import { Avatar } from '@/components/ui/Avatar';
 import { Badge } from '@/components/ui/Badge';
 import { Card, CardHeader } from '@/components/ui/Card';
@@ -26,6 +28,8 @@ import { fixed, pct, plusMinus, posName } from '@/lib/hockey/format';
 import { standingsFor, teamStatsFor, type ScheduleGame, type TeamRow } from '@/lib/hockey/queries';
 import { href, listSeasons, pickSeason, type Site } from '@/lib/leagues';
 import { mapUrl } from '@/lib/site/links';
+import { heightValue } from '@/lib/site/table-sort';
+import { teamSiteUrls, teamSponsors } from '@/lib/site/teamsite';
 import { newsList } from '@/lib/site/news';
 import { GOALIE_COLUMNS, SKATER_COLUMNS, visibleColumns } from '@/lib/site/stat-columns';
 import { findTeam, teamPageData, type TeamPageData } from '@/lib/site/teams';
@@ -44,11 +48,13 @@ export async function TeamPage({ site, teamKey, searchParams, home }: { site: Si
   const tabParam = one(searchParams.tab);
   const tab: Tab = TABS.some(([k]) => k === tabParam) ? (tabParam as Tab) : 'overview';
   const today = todayIn(league.timezone);
-  const [data, sd, allStats, news] = await Promise.all([
+  const [data, sd, allStats, news, siteUrls, partners] = await Promise.all([
     season ? teamPageData(league, season.id, team, today) : null,
     season ? standingsFor(league, season.id) : null,
     season ? teamStatsFor(league, season.id) : [],
     tab === 'overview' ? newsList(league.id, { teamId: team.id, limit: 5 }) : [],
+    teamSiteUrls(league),
+    tab === 'overview' ? teamSponsors(league.id, team.id) : [],
   ]);
   const base = home ? href(site, '/') : href(site, `/teams/${team.slug}`);
   const seasonParam = season && !season.isCurrent ? season.id : null;
@@ -61,7 +67,7 @@ export async function TeamPage({ site, teamKey, searchParams, home }: { site: Si
   return (
     <>
       {data?.live && <LiveRefresh topics={[`team:${team.id}`, `game:${data.live.id}`]} fallbackSec={45} />}
-      <TeamHeader site={site} team={team} data={data} />
+      <TeamHeader site={site} team={team} data={data} siteUrl={site.teamId === team.id ? null : siteUrls.get(team.id)?.url ?? null} />
       <div className="border-b border-slate-200 bg-white">
         <div className="mx-auto flex max-w-7xl flex-col-reverse gap-2 px-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
           <TabLinks className="border-b-0" items={TABS.map(([k, label]) => ({ href: link(k), label, active: k === tab }))} />
@@ -167,6 +173,9 @@ export async function TeamPage({ site, teamKey, searchParams, home }: { site: Si
                   </div>
                 </Card>
               )}
+              <TicketsCard team={team} />
+              <ContactCard team={team} showWebsite={false} />
+              <SponsorsCard sponsors={partners} />
               {data.staff.length > 0 && (
                 <Card>
                   <CardHeader title="Staff" />
@@ -188,7 +197,7 @@ export async function TeamPage({ site, teamKey, searchParams, home }: { site: Si
   );
 }
 
-function TeamHeader({ site, team, data }: { site: Site; team: TeamRow; data: TeamPageData | null }) {
+function TeamHeader({ site, team, data, siteUrl }: { site: Site; team: TeamRow; data: TeamPageData | null; siteUrl: string | null }) {
   const primary = safeColor(team.primaryColor, '#0b2346');
   const secondary = safeColor(team.secondaryColor, '#f2c14e');
   const fg = contrastText(primary);
@@ -201,6 +210,7 @@ function TeamHeader({ site, team, data }: { site: Site; team: TeamRow; data: Tea
       `${p.row.w}-${p.row.l}-${p.row.otl + p.row.sol}${p.row.t ? `-${p.row.t}` : ''}`,
       `${p.row.pts} pts`,
       p.divRank ? `${ordinal(p.divRank)}${p.divName ? ` in ${p.divName}` : ''}` : null,
+      p.row.streak ? `Streak ${p.row.streak}` : null,
     ].filter(Boolean)
     : [];
   return (
@@ -230,6 +240,11 @@ function TeamHeader({ site, team, data }: { site: Site; team: TeamRow; data: Tea
               <Ticket className="size-4" aria-hidden /> Tickets
             </a>
           )}
+          {siteUrl && !sameHost(siteUrl, website) && (
+            <a href={siteUrl} className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-white/15 px-3 text-sm font-semibold ring-1 ring-inset ring-white/25 hover:bg-white/25">
+              <LayoutTemplate className="size-4" aria-hidden /> Team site
+            </a>
+          )}
           {website && (
             <a href={website} target="_blank" rel="noopener noreferrer" className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-white/15 px-3 text-sm font-semibold ring-1 ring-inset ring-white/25 hover:bg-white/25">
               <Globe className="size-4" aria-hidden /> Website
@@ -246,7 +261,16 @@ function TeamHeader({ site, team, data }: { site: Site; team: TeamRow; data: Tea
   );
 }
 
-function UpcomingRow({ g, teamId, href: link }: { g: ScheduleGame; teamId: number; href: string }) {
+function sameHost(a: string, b: string | null): boolean {
+  if (!b) return false;
+  try {
+    return new URL(a).host.replace(/^www\./, '') === new URL(b).host.replace(/^www\./, '');
+  } catch {
+    return false;
+  }
+}
+
+export function UpcomingRow({ g, teamId, href: link }: { g: ScheduleGame; teamId: number; href: string }) {
   const homeSide = g.homeTeamId === teamId;
   const opp = homeSide ? g.away : g.home;
   return (
@@ -276,7 +300,7 @@ function LeaderLine({ label, name, photoKey, href: link, value, sub }: { label: 
   );
 }
 
-function LeadersCard({ data, playerHref }: { data: TeamPageData; playerHref: (id: number) => string }) {
+export function LeadersCard({ data, playerHref }: { data: TeamPageData; playerHref: (id: number) => string }) {
   const { points, goals, assists, plusMinus: pm, goalie } = data.leaders;
   if (!points && !goalie) return null;
   return (
@@ -343,105 +367,105 @@ const GROUPS = [
   { key: 'G', title: 'Goalies', test: (p: string) => p === 'G' },
 ];
 
-function RosterTab({ data, playerHref, seasonName }: { data: TeamPageData; playerHref: (id: number) => string; seasonName: string }) {
+export function RosterTab({ data, playerHref, seasonName }: { data: TeamPageData; playerHref: (id: number) => string; seasonName: string }) {
   if (!data.roster.length) return <Empty title="No roster yet">The {seasonName} roster appears here once the team submits it.</Empty>;
   return (
     <div className="space-y-6">
       {GROUPS.map(grp => {
-        const rows = data.roster.filter(r => grp.test(r.player.position));
-        if (!rows.length) return null;
+        const list = data.roster.filter(r => grp.test(r.player.position));
+        if (!list.length) return null;
         const goalies = grp.key === 'G';
+        const columns: SortColumn[] = [
+          { key: 'player', label: <><span className="inline-block w-9">#</span>Player</>, title: 'Name', num: false, sticky: true },
+          { key: 'pos', label: 'Pos', title: 'Position', num: false },
+          { key: 'hand', label: goalies ? 'C' : 'S', title: goalies ? 'Catches' : 'Shoots', num: false },
+          { key: 'ht', label: 'Ht', title: 'Height', num: false },
+          { key: 'wt', label: 'Wt', title: 'Weight' },
+          { key: 'age', label: 'Age', title: 'Age', lowFirst: true },
+          { key: 'home', label: 'Hometown', title: 'Hometown', num: false, className: 'max-w-48 truncate' },
+          { key: 'gp', label: 'GP', title: 'Games played' },
+          ...(goalies
+            ? [
+              { key: 'w', label: 'W', title: 'Wins' },
+              { key: 'gaa', label: 'GAA', title: 'Goals-against average', lowFirst: true },
+              { key: 'sv', label: 'SV%', title: 'Save percentage' },
+            ]
+            : [
+              { key: 'g', label: 'G', title: 'Goals' },
+              { key: 'a', label: 'A', title: 'Assists' },
+              { key: 'pts', label: 'PTS', title: 'Points' },
+              { key: 'pm', label: '+/-', title: 'Plus/minus' },
+              { key: 'pim', label: 'PIM', title: 'Penalty minutes' },
+            ]),
+        ];
+        const rows: SortRow[] = list.map(r => {
+          const p = r.player;
+          const sk = data.skaterById.get(p.id);
+          const gs = data.goalieById.get(p.id);
+          const age = ageOn(p.birthdate);
+          const born = p.birthdate ? Date.parse(p.birthdate) : Number.NaN;
+          return {
+            key: r.rosterId,
+            cells: [
+              <span key="p" className="flex items-center">
+                <span className="w-9 shrink-0 font-display text-lg font-bold tabular-nums text-slate-400">{r.number ?? ''}</span>
+                <PlayerCell player={p} href={playerHref(p.id)} letter={r.letter} />
+                <RosterStatus status={r.status} />
+              </span>,
+              <span key="pos" title={posName(p.position)}>{p.position}</span>,
+              p.shoots ?? '',
+              p.height ?? '',
+              p.weight ?? '',
+              <span key="age" title={p.birthdate ? `Born ${formatDay(p.birthdate, 'long')}` : undefined}>{age ?? ''}</span>,
+              p.hometown ?? '',
+              goalies ? gs?.gp ?? 0 : sk?.gp ?? 0,
+              ...(goalies
+                ? [gs?.w ?? 0, gs ? fixed(gs.gaa, 2) : '-', gs ? pct(gs.svPct) : '-']
+                : [sk?.g ?? 0, sk?.a ?? 0, <span key="pts" className="font-semibold text-slate-900">{sk?.pts ?? 0}</span>, sk ? plusMinus(sk.pm) : 0, sk?.pim ?? 0]),
+            ],
+            values: [
+              `${p.lastName} ${p.firstName}`,
+              p.position,
+              p.shoots,
+              heightValue(p.height),
+              p.weight,
+              // younger first: a later birthday sorts lower
+              Number.isNaN(born) ? null : -born,
+              p.hometown,
+              goalies ? gs?.gp ?? 0 : sk?.gp ?? 0,
+              ...(goalies
+                ? [gs?.w ?? 0, gs?.gaa ?? null, gs?.svPct ?? null]
+                : [sk?.g ?? 0, sk?.a ?? 0, sk?.pts ?? 0, sk?.pm ?? 0, sk?.pim ?? 0]),
+            ],
+          };
+        });
         return (
           <Card key={grp.key}>
-            <CardHeader title={grp.title} subtitle={`${rows.length} ${rows.length === 1 ? 'player' : 'players'}`} />
-            <div className="overflow-x-auto">
-              <table className="data-table">
-                <caption className="sr-only">{grp.title}, {seasonName}</caption>
-                <thead>
-                  <tr>
-                    <th scope="col" className="sticky-col !pl-4"><span className="inline-block w-9">#</span>Player</th>
-                    <th scope="col">Pos</th>
-                    <th scope="col" title={goalies ? 'Catches' : 'Shoots'}>{goalies ? 'C' : 'S'}</th>
-                    <th scope="col">Ht</th>
-                    <th scope="col" className="num">Wt</th>
-                    <th scope="col" className="num">Born</th>
-                    <th scope="col">Hometown</th>
-                    <th scope="col" className="num">GP</th>
-                    {goalies ? (
-                      <>
-                        <th scope="col" className="num" title="Wins">W</th>
-                        <th scope="col" className="num" title="Goals-against average">GAA</th>
-                        <th scope="col" className="num" title="Save percentage">SV%</th>
-                      </>
-                    ) : (
-                      <>
-                        <th scope="col" className="num" title="Goals">G</th>
-                        <th scope="col" className="num" title="Assists">A</th>
-                        <th scope="col" className="num" title="Points">PTS</th>
-                      </>
-                    )}
-                  </tr>
-                </thead>
-                <tbody>
-                  {rows.map(r => {
-                    const p = r.player;
-                    const sk = data.skaterById.get(p.id);
-                    const gs = data.goalieById.get(p.id);
-                    const age = ageOn(p.birthdate);
-                    return (
-                      <tr key={r.rosterId}>
-                        <td className="sticky-col !pl-4">
-                          <span className="flex items-center">
-                            <span className="w-9 shrink-0 font-display text-lg font-bold tabular-nums text-slate-400">{r.number ?? ''}</span>
-                            <PlayerCell player={p} href={playerHref(p.id)} letter={r.letter} />
-                            <RosterStatus status={r.status} />
-                          </span>
-                        </td>
-                        <td title={posName(p.position)}>{p.position}</td>
-                        <td>{p.shoots ?? ''}</td>
-                        <td>{p.height ?? ''}</td>
-                        <td className="num">{p.weight ?? ''}</td>
-                        <td className="num" title={age != null ? `Age ${age}` : undefined}>{p.birthdate ? p.birthdate.slice(0, 4) : ''}</td>
-                        <td className="max-w-48 truncate">{p.hometown ?? ''}</td>
-                        {goalies ? (
-                          <>
-                            <td className="num">{gs?.gp ?? 0}</td>
-                            <td className="num">{gs?.w ?? 0}</td>
-                            <td className="num">{gs ? fixed(gs.gaa, 2) : '-'}</td>
-                            <td className="num">{gs ? pct(gs.svPct) : '-'}</td>
-                          </>
-                        ) : (
-                          <>
-                            <td className="num">{sk?.gp ?? 0}</td>
-                            <td className="num">{sk?.g ?? 0}</td>
-                            <td className="num">{sk?.a ?? 0}</td>
-                            <td className="num font-semibold text-slate-900">{sk?.pts ?? 0}</td>
-                          </>
-                        )}
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+            <CardHeader title={grp.title} subtitle={`${list.length} ${list.length === 1 ? 'player' : 'players'}`} />
+            <SortableTable columns={columns} rows={rows} caption={`${grp.title}, ${seasonName}`} />
           </Card>
         );
       })}
       <p className="text-xs text-slate-500">
-        <span className="font-semibold text-accent">C</span> captain · <span className="font-semibold text-accent">A</span> alternate captain · <span className="font-semibold">AP</span> affiliated player. Stats are for the {seasonName} regular season.
+        <span className="font-semibold text-accent">C</span> captain · <span className="font-semibold text-accent">A</span> alternate captain · <span className="font-semibold">AP</span> affiliated player. Stats are for the {seasonName} regular season. Click a heading to sort.
       </p>
     </div>
   );
 }
 
-function ScheduleTab({ site, team, data, base, seasonParam, typeParam, gameHref }: {
+export function ScheduleTab({ site, team, data, base, seasonParam, typeParam, gameHref, teamHref, onTeamSite }: {
   site: Site; team: TeamRow; data: TeamPageData; base: string; seasonParam: number | null; typeParam: string; gameHref: (id: number) => string;
+  /** where an opponent's name goes (the team's page on the league's site) */
+  teamHref?: (slug: string) => string;
+  /** on the team's own site: its schedule page takes no ?tab= */
+  onTeamSite?: boolean;
 }) {
   const types = [...new Set(data.schedule.map(g => g.gameType))];
   const type = types.includes(typeParam) ? typeParam : '';
   const list = type ? data.schedule.filter(g => g.gameType === type) : data.schedule;
   const label: Record<string, string> = { regular: 'Regular season', playoff: 'Playoffs', exhibition: 'Exhibition' };
-  const pill = (t: string) => `${base}${qs({ tab: 'schedule', season: seasonParam, type: t || null })}`;
+  const pill = (t: string) => `${base}${qs({ tab: onTeamSite ? null : 'schedule', season: seasonParam, type: t || null })}`;
+  const oppHref = teamHref ?? ((slug: string) => href(site, `/teams/${slug}`));
   const ics = `/api/v2/leagues/${site.league.slug}/calendar.ics${qs({ team: team.slug })}`;
   // the running record, for regular-season games
   const rec = { w: 0, l: 0, o: 0, t: 0 };
@@ -494,7 +518,7 @@ function ScheduleTab({ site, team, data, base, seasonParam, typeParam, gameHref 
         <td>
           <span className="flex items-center gap-2">
             <span className="w-5 text-xs font-semibold uppercase text-slate-400">{homeSide ? 'vs' : '@'}</span>
-            <TeamCell team={opp} href={href(site, `/teams/${opp.slug}`)} />
+            <TeamCell team={opp} href={oppHref(opp.slug)} />
           </span>
         </td>
         <td><Link href={gameHref(g.id)} className="hover:underline">{result}</Link></td>
@@ -543,7 +567,7 @@ function ScheduleTab({ site, team, data, base, seasonParam, typeParam, gameHref 
   );
 }
 
-function StatsTab({ data, playerHref, seasonName }: { data: TeamPageData; playerHref: (id: number) => string; seasonName: string }) {
+export function StatsTab({ data, playerHref, seasonName }: { data: TeamPageData; playerHref: (id: number) => string; seasonName: string }) {
   if (!data.skaters.length && !data.goalies.length) {
     return <Empty title="No stats yet">Player stats for {seasonName} appear here after the team's first game.</Empty>;
   }
@@ -557,7 +581,8 @@ function StatsTab({ data, playerHref, seasonName }: { data: TeamPageData; player
             columns={visibleColumns(SKATER_COLUMNS, data.skaters)}
             rowKey={r => r.playerId}
             caption="Skater stats"
-            first={{ label: 'Player', className: 'min-w-52', cell: r => <PlayerCell player={r.player} href={playerHref(r.playerId)} letter={r.letter} sub={`${r.number ? `#${r.number} · ` : ''}${r.position}`} /> }}
+            clientSort
+            first={{ label: 'Player', className: 'min-w-52', sortValue: r => r.lastName, cell: r => <PlayerCell player={r.player} href={playerHref(r.playerId)} letter={r.letter} sub={`${r.number ? `#${r.number} · ` : ''}${r.position}`} /> }}
           />
         </Card>
       )}
@@ -569,7 +594,8 @@ function StatsTab({ data, playerHref, seasonName }: { data: TeamPageData; player
             columns={visibleColumns(GOALIE_COLUMNS, data.goalies)}
             rowKey={r => r.playerId}
             caption="Goalie stats"
-            first={{ label: 'Player', className: 'min-w-52', cell: r => <PlayerCell player={r.player} href={playerHref(r.playerId)} sub={r.number ? `#${r.number}` : undefined} /> }}
+            clientSort
+            first={{ label: 'Player', className: 'min-w-52', sortValue: r => r.lastName, cell: r => <PlayerCell player={r.player} href={playerHref(r.playerId)} sub={r.number ? `#${r.number}` : undefined} /> }}
           />
         </Card>
       )}

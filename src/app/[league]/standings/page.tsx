@@ -13,6 +13,7 @@ import { PillLinks } from '@/components/ui/Tabs';
 import { cx } from '@/lib/cx';
 import { cutFor, describeFormat, normalizeFormat } from '@/lib/hockey/playoffs';
 import { clinchFor, standingsFor } from '@/lib/hockey/queries';
+import { leagueBase } from '@/lib/site/teamsite';
 import { href, listSeasons, pickSeason } from '@/lib/leagues';
 import { one, siteOr404 } from '@/lib/site/params';
 import { plural } from '@/lib/text';
@@ -51,6 +52,8 @@ export default async function StandingsPage({ params, searchParams }: PageProps<
   const showSol = P.otl !== P.sol;
   const played = sd.rows.some(r => r.gp > 0);
   const label: Record<View, string> = { division: 'Division', conference: 'Conference', league: 'League' };
+  // on a team's site: the team highlighted, the teams linking to the league's site
+  const rowSite = site.teamId ? { base: await leagueBase(site) } : site;
 
   return (
     <Page>
@@ -74,7 +77,8 @@ export default async function StandingsPage({ params, searchParams }: PageProps<
             <Card key={g.key}>
               <CardHeader title={g.name} subtitle={view !== 'league' ? plural(g.rows.length, 'team') : undefined} />
               <StandingsTable
-                site={site}
+                site={rowSite}
+                highlight={site.teamId ?? undefined}
                 rows={g.rows}
                 marks={clinch.marks}
                 cut={cut}

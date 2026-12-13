@@ -12,6 +12,7 @@ import { Page } from '@/components/site/Section';
 import { Empty } from '@/components/ui/Empty';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { PillLinks } from '@/components/ui/Tabs';
+import { TeamSiteSchedule } from '@/components/site/teamsite/TeamSitePages';
 import { cx } from '@/lib/cx';
 import { MONTHS_LONG, todayIn } from '@/lib/dates';
 import { scheduleFor, seasonTeamList, type GameType } from '@/lib/hockey/queries';
@@ -35,6 +36,7 @@ export async function generateMetadata({ params, searchParams }: PageProps<'/[le
 export default async function SchedulePage({ params, searchParams }: PageProps<'/[league]/schedule'>) {
   const site = await siteOr404((await params).league);
   const sp = await searchParams;
+  if (site.teamId) return <TeamSiteSchedule site={site} sp={sp} />;
   const { league } = site;
   const [seasons, season] = await Promise.all([listSeasons(league.id), pickSeason(league.id, sp.season)]);
   const today = todayIn(league.timezone);

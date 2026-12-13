@@ -1,17 +1,21 @@
 // A stats table (skaters, goalies, teams) from the shared column list: a sticky first column, and
-// sortable headings when the page passes `sort`.
+// sortable headings when the page passes `sort` (links) or `clientSort` (sorted in the browser).
 import type { ReactNode } from 'react';
 import { cx } from '@/lib/cx';
 import { cellText, firstDir, type SortDir, type StatColumn } from '@/lib/site/stat-columns';
+import type { SortValue } from '@/lib/site/table-sort';
+import { SortableTable, type SortColumn, type SortRow } from './SortableTable';
 import { SortHeader } from './SortHeader';
 
 export interface LeadColumn<R> {
   label: string;
   className?: string;
   cell: (r: R) => ReactNode;
+  /** with clientSort: the value the column sorts by (no value: it doesn't sort) */
+  sortValue?: (r: R) => SortValue;
 }
 
-export function StatTable<R>({ rows, columns, rowKey, first, extra = [], sort, caption, rankFrom, highlight }: {
+export function StatTable<R>({ rows, columns, rowKey, first, extra = [], sort, clientSort, caption, rankFrom, highlight }: {
   rows: R[];
   columns: StatColumn<R>[];
   rowKey: (r: R) => string | number;
@@ -20,11 +24,31 @@ export function StatTable<R>({ rows, columns, rowKey, first, extra = [], sort, c
   /** plain columns after the first (team, position) */
   extra?: LeadColumn<R>[];
   sort?: { key: string | null; dir: SortDir; link: (key: string, dir: SortDir) => string };
+  /** sort in the browser when a heading is clicked, for short tables on one page (not with sort or rankFrom) */
+  clientSort?: boolean;
   caption: string;
   /** number the rows, starting here (for paged tables) */
   rankFrom?: number;
   highlight?: (r: R) => boolean;
 }) {
+  if (clientSort && !sort) {
+    const cols: SortColumn[] = [
+      { key: '_first', label: first.label, title: first.label, num: false, sticky: true, className: first.className, sortable: !!first.sortValue },
+      ...extra.map((c, i) => ({ key: `_x${i}`, label: c.label, title: c.label, num: false, className: c.className, sortable: !!c.sortValue })),
+      ...columns.map(c => ({ key: c.key, label: c.label, title: c.title, lowFirst: c.lowFirst })),
+    ];
+    const list: SortRow[] = rows.map(r => ({
+      key: rowKey(r),
+      className: highlight?.(r) ? '[&>td]:bg-brand-soft' : undefined,
+      cells: [
+        <span key="first" className="flex items-center">{first.cell(r)}</span>,
+        ...extra.map((c, i) => <span key={i}>{c.cell(r)}</span>),
+        ...columns.map(c => cellText(c, r)),
+      ],
+      values: [first.sortValue?.(r) ?? null, ...extra.map(c => c.sortValue?.(r) ?? null), ...columns.map(c => c.value(r))],
+    }));
+    return <SortableTable columns={cols} rows={list} caption={caption} />;
+  }
   return (
     <div className="overflow-x-auto">
       <table className="data-table">

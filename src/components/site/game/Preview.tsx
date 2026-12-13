@@ -7,9 +7,10 @@ import { Card, CardHeader } from '@/components/ui/Card';
 import { cx } from '@/lib/cx';
 import { formatDay, formatTime } from '@/lib/dates';
 import { fixed, pct } from '@/lib/hockey/format';
-import type { GameRow, TeamLite } from '@/lib/hockey/queries';
+import { leagueTeams, type GameRow, type TeamLite } from '@/lib/hockey/queries';
 import type { Matchup } from '@/lib/site/game';
 import { ordinal } from '@/lib/text';
+import { TicketsCard } from '../team/TeamCards';
 
 type Href = (id: number) => string;
 type Side = Matchup['home'];
@@ -144,4 +145,10 @@ export function SeasonSeries({ g, series, gameHref }: { g: GameRow; series: Matc
       </ul>
     </Card>
   );
+}
+
+/** Tickets for a game still to come: the home team's prices and its "Buy tickets" button. */
+export async function GameTickets({ leagueId, teamId }: { leagueId: number; teamId: number }) {
+  const team = (await leagueTeams(leagueId)).get(teamId);
+  return team ? <TicketsCard team={team} title={`Tickets · ${team.name}`} /> : null;
 }

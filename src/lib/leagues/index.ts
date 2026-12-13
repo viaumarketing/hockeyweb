@@ -4,10 +4,11 @@ import { cache } from 'react';
 import { and, asc, desc, eq, inArray, ne } from 'drizzle-orm';
 import { headers } from 'next/headers';
 import { db } from '@/db';
-import { leagueDomains, leagues, seasons } from '@/db/schema';
+import { leagueDomains, leagues, seasons, teams } from '@/db/schema';
 import { cached, scopes } from '@/lib/cache';
 import { env } from '@/lib/env';
 import { resolveSettings, type ResolvedSettings } from '@/lib/hockey/settings';
+import { TEAM_SEPARATOR, teamKeySplits, teamSitePath } from './team-hosts';
 
 export type LeagueRow = typeof leagues.$inferSelect;
 export type SeasonRow = typeof seasons.$inferSelect;
@@ -26,6 +27,8 @@ export const RESERVED_SLUGS = new Set([
 
 export function slugProblem(slug: string): string | null {
   if (!/^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$/.test(slug)) return 'Use 1 to 40 lowercase letters, digits and dashes (not at the start or end).';
+  // <team>--<league>.<BASE_DOMAIN> is a team's site (./team-hosts.ts)
+  if (slug.includes(TEAM_SEPARATOR)) return 'Use single dashes: a double dash is kept for the teams’ website addresses.';
   if (RESERVED_SLUGS.has(slug)) return `"${slug}" is a platform page. Choose another address.`;
   return null;
 }
@@ -105,11 +108,36 @@ export interface Site {
   league: League;
   /** path: /<slug> on the platform | sub: <slug>.<BASE_DOMAIN> | domain: the league's own */
   mode: 'path' | 'sub' | 'domain';
-  /** prefix for links inside the league's site: '/tjhl' or '' */
+  /** prefix for links inside the league's site: '/tjhl' or '' ('/tjhl/sites/stallions' on a team's site) */
   base: string;
-  /** a team's own domain shows that team's page */
+  /**
+   * A team's own website (src/components/site/teamsite): its domain, its subdomain
+   * (<team>--<league>.<BASE_DOMAIN>, mode sub) or /<league>/sites/<team> (mode path).
+   */
   teamId: number | null;
   host: string | null;
+}
+
+/** A team of the league by its slug (team sites are found by slug only). */
+async function teamIdBySlug(leagueId: number, slug: string): Promise<number | null> {
+  if (!/^[a-z0-9-]{1,60}$/.test(slug)) return null;
+  return cached(`team:slug:${leagueId}:${slug}`, [scopes.league(leagueId)], async () => {
+    const [row] = await db.select({ id: teams.id }).from(teams).where(and(eq(teams.leagueId, leagueId), eq(teams.slug, slug))).limit(1);
+    return row?.id ?? null;
+  });
+}
+
+/** "<team>--<league>", which proxy.ts makes of a team's subdomain or path: the team's site. */
+async function teamSite(key: string, kind: string, host: string | null): Promise<Site | null> {
+  for (const k of teamKeySplits(key)) {
+    const league = await getLeagueBySlug(k.league);
+    const teamId = league ? await teamIdBySlug(league.id, k.team) : null;
+    if (!league || !teamId) continue;
+    return kind === 'team-sub'
+      ? { league, mode: 'sub', base: '', teamId, host }
+      : { league, mode: 'path', base: teamSitePath(league.slug, k.team), teamId, host: null };
+  }
+  return null;
 }
 
 /**
@@ -129,9 +157,15 @@ export const resolveSite = cache(async (segment: string): Promise<Site | null> =
     const league = await getLeagueById(d.leagueId);
     return league ? { league, mode: 'domain', base: '', teamId: d.teamId, host } : null;
   }
+  if ((kind === 'team-sub' || kind === 'team-path') && key.includes(TEAM_SEPARATOR)) {
+    const team = await teamSite(key, kind, host);
+    if (team) return team;
+    if (kind === 'team-path') return null;
+  }
   const league = await getLeagueBySlug(key);
   if (!league) return null;
-  if (kind === 'sub') return { league, mode: 'sub', base: '', teamId: null, host };
+  // (a team-sub key that names no team: a league slug from before double dashes were kept for teams)
+  if (kind === 'sub' || kind === 'team-sub') return { league, mode: 'sub', base: '', teamId: null, host };
   return { league, mode: 'path', base: `/${league.slug}`, teamId: null, host: null };
 });
 

@@ -4,6 +4,7 @@ import type { CSSProperties } from 'react';
 import { LeagueFooter } from '@/components/league/LeagueFooter';
 import { LeagueHeader } from '@/components/league/LeagueHeader';
 import { ScoreStrip } from '@/components/league/ScoreStrip';
+import { TeamSiteShell, teamSiteMetadata } from '@/components/site/teamsite/TeamSiteShell';
 import { isLeagueStaff } from '@/lib/auth/permissions';
 import { getViewer } from '@/lib/auth/viewer';
 import { getCurrentSeason, resolveSite } from '@/lib/leagues';
@@ -14,6 +15,7 @@ import { contrastText, safeColor } from '@/lib/text';
 export async function generateMetadata({ params }: LayoutProps<'/[league]'>): Promise<Metadata> {
   const site = await resolveSite((await params).league);
   if (!site) return {};
+  if (site.teamId) return teamSiteMetadata(site);
   const l = site.league;
   const logo = mediaUrl(l.logoKey);
   return {
@@ -40,6 +42,8 @@ export default async function LeagueLayout({ children, params }: LayoutProps<'/[
   } as CSSProperties;
   const season = await getCurrentSeason(league.id);
   const features = await leagueFeatures(league.id, season?.id ?? null);
+  // a team's own website: its own colours, menu and footer
+  if (site.teamId) return <TeamSiteShell site={site} hasMoves={features.hasMoves}>{children}</TeamSiteShell>;
   return (
     <div style={style} className="flex min-h-dvh flex-col">
       <LeagueHeader site={site} hasPlayoffs={features.hasPlayoffs} hasVideo={features.hasVideo} hasMoves={features.hasMoves} />
