@@ -4,6 +4,8 @@ import 'server-only';
 import { headers } from 'next/headers';
 import { env } from '@/lib/env';
 import { getDomain, getLeagueById, getLeagueBySlug, type League } from '@/lib/leagues';
+import { TEAM_SEPARATOR, teamKeySplits } from '@/lib/leagues/team-hosts';
+import { findTeam } from './teams';
 
 /** The request's host, lowercase, without the port. */
 export async function requestHost(): Promise<string> {
@@ -20,6 +22,18 @@ export async function leagueForHost(host: string): Promise<{ league: League; tea
   if (base && host.endsWith(`.${base}`)) {
     const sub = host.slice(0, -(base.length + 1));
     if (sub && sub !== 'www' && !sub.includes('.')) league = await getLeagueBySlug(sub);
+    // <team>--<league>: a team's own website
+    if (!league && sub.includes(TEAM_SEPARATOR)) {
+      for (const k of teamKeySplits(sub)) {
+        const l = await getLeagueBySlug(k.league);
+        const t = l ? await findTeam(l.id, k.team) : null;
+        if (l && t && t.slug === k.team) {
+          league = l;
+          teamId = t.id;
+          break;
+        }
+      }
+    }
   } else if (!base || (host !== base && host !== `www.${base}`)) {
     const d = await getDomain(host);
     if (d) {

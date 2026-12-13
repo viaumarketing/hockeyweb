@@ -86,6 +86,24 @@ describe.skipIf(!ok)('team sites', async () => {
     expect(urls.get(bears)?.url).toBe('https://bearshockey.example');
   });
 
+  it('knows a team’s subdomain and domain for its sitemap', async () => {
+    const { leagueForHost } = await import('@/lib/site/host');
+    const { teamSitemap } = await import('@/lib/site/sitemap');
+    const saved = process.env.BASE_DOMAIN;
+    process.env.BASE_DOMAIN = 'sportnex.example';
+    try {
+      expect(await leagueForHost('stallions--tjhl.sportnex.example')).toMatchObject({ teamId: stallions, origin: 'https://stallions--tjhl.sportnex.example' });
+      expect(await leagueForHost('nobody--tjhl.sportnex.example')).toBeNull();
+      expect(await leagueForHost('tjhl.sportnex.example')).toMatchObject({ teamId: null });
+    } finally {
+      if (saved == null) delete process.env.BASE_DOMAIN;
+      else process.env.BASE_DOMAIN = saved;
+    }
+    expect((await leagueForHost('bearshockey.example'))?.teamId).toBe(bears);
+    const map = await teamSitemap((await getLeagueById(leagueId))!, bears, 'https://bearshockey.example');
+    expect(map.map(m => m.url)).toEqual(expect.arrayContaining(['https://bearshockey.example', 'https://bearshockey.example/roster', 'https://bearshockey.example/about']));
+  });
+
   it('lets a manager add, reorder, hide and delete their own team’s sponsors', async () => {
     expect(await ts.saveTeamSponsor(manager, stallions, null, form({ name: 'Acme Hardware', url: 'acme.example' }))).toMatchObject({ ok: true });
     expect(await ts.saveTeamSponsor(manager, stallions, null, form({ name: 'Bob’s Diner', tier: 'Gold' }))).toMatchObject({ ok: true });

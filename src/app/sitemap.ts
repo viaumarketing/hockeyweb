@@ -4,10 +4,11 @@ import type { MetadataRoute } from 'next';
 import { env } from '@/lib/env';
 import { leagueAbsoluteUrl, listLeagues } from '@/lib/leagues';
 import { leagueForHost, requestHost } from '@/lib/site/host';
-import { leagueSitemap } from '@/lib/site/sitemap';
+import { leagueSitemap, teamSitemap } from '@/lib/site/sitemap';
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const target = await leagueForHost(await requestHost());
+  if (target?.teamId) return teamSitemap(target.league, target.teamId, target.origin);
   if (target) return leagueSitemap(target.league, target.origin, '');
   const origin = env.appUrl;
   const leagues = await listLeagues();
