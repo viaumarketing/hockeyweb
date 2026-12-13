@@ -31,6 +31,7 @@
 | Team managers in trades, waivers and lists | Yes, from their own accounts |
 | Public suspensions, player lists, search, season archive | Yes |
 | Scoring console: incident reports, player shots and time on ice, shortcuts, opening offline | Yes |
+| Player stats | About 40 for skaters and goalies (strength splits, faceoffs, hits, blocked shots, shootouts, starts), each turned on or off by the league |
 | Downloadable nightly backups | Covered by Railway's database backups ([guide](DEPLOY-RAILWAY.md#7-backups-and-operations)) |
 
 ## Next

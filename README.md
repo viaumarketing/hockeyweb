@@ -25,7 +25,9 @@ A platform for hockey leagues: many leagues on one site, live scoring, stats, ga
   crews.
 - The schedule, with home dates, a generator and CSV import, and the playoffs built from the
   standings.
-- Rules: points, tiebreakers, periods, penalties and the playoff format.
+- Rules: points, tiebreakers, periods, penalties and the playoff format, and which player stats the
+  league keeps: about 40 for skaters and goalies (strength splits, faceoffs, hits, blocked shots,
+  shootouts and more), each turned on or off.
 - News (drafts and scheduled stories), sponsors, a media library, staff with invitations, and
   branding with custom domains.
 - Discipline: suspensions, a penalty review list and referees' incident reports.
@@ -36,7 +38,9 @@ A platform for hockey leagues: many leagues on one site, live scoring, stats, ga
 
 **For scorekeepers**
 - A start page (`/score`) with today's games, then a tablet console for the clock, goals,
-  assists, penalties, shots, goalies and shootouts. It keeps working through a weak connection.
+  assists, penalties, shots, goalies and shootouts, and the numbers the league keeps for each
+  player (time on ice, hits, blocked shots, faceoffs, takeaways, giveaways). It asks only for the
+  stats the league has turned on, and keeps working through a weak connection.
 - A signed game sheet, and a recap written when the game goes final (by a template, or by Claude
   with an Anthropic key).
 
@@ -108,7 +112,8 @@ Resend key.
 sale, video free to watch, and a free plan. Its season is under way (results, standings, stats, news,
 replays), its schedule runs into the spring, and the demo simulator plays each game live at its time.
 It loads once, on the first start that finds no league at `/gljhl`; you run it from the console like
-any league. `pswl` and `coastal-u15` work too (commas between). On your computer:
+any league. It keeps hits, blocked shots and faceoffs on top of the standard stats; a demo league
+loaded by an earlier version gets those numbers for its finished games at the next start. `pswl` and `coastal-u15` work too (commas between). On your computer:
 `npm run db:demo-league` (or `npm run db:demo-league -- pswl`).
 
 ```bash

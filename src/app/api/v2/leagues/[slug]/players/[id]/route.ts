@@ -2,7 +2,7 @@
 import { leagueAbsoluteUrl } from '@/lib/leagues';
 import { absolute, ApiError, apiLeague, json, preflight, route, statLine, teamJson } from '@/lib/site/api';
 import { getPlayer, playerPageData } from '@/lib/site/players';
-import { GOALIE_COLUMNS, SKATER_COLUMNS } from '@/lib/site/stat-columns';
+import { GOALIE_COLUMNS, SKATER_COLUMNS, shownColumns } from '@/lib/site/stat-columns';
 import { mediaUrl } from '@/lib/storage-url';
 
 export const dynamic = 'force-dynamic';
@@ -13,6 +13,9 @@ export const GET = route<{ slug: string; id: string }>(async (_url, { slug, id }
   const p = /^\d{1,9}$/.test(id) ? await getPlayer(league.id, Number(id)) : null;
   if (!p) throw new ApiError(404, 'The league has no player with that id.');
   const [data, site] = await Promise.all([playerPageData(league, p), leagueAbsoluteUrl(league)]);
+  // only the stats the league shows
+  const skCols = shownColumns(SKATER_COLUMNS, league.rules.playerStats.skater);
+  const gCols = shownColumns(GOALIE_COLUMNS, league.rules.playerStats.goalie);
   return json({
     player: {
       id: p.id, firstName: p.firstName, lastName: p.lastName, position: p.position,
@@ -28,7 +31,7 @@ export const GET = route<{ slug: string; id: string }>(async (_url, { slug, id }
       season: { id: c.seasonId, name: c.seasonName },
       type: c.type,
       team: teamJson(c.team),
-      stats: c.skater ? statLine(SKATER_COLUMNS, c.skater) : c.goalie ? statLine(GOALIE_COLUMNS, c.goalie) : null,
+      stats: c.skater ? statLine(skCols, c.skater) : c.goalie ? statLine(gCols, c.goalie) : null,
     })),
     honours: data.honours.map(h => ({ award: h.name, season: h.seasonName, note: h.note })),
   }, 300);

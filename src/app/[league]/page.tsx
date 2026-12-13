@@ -20,6 +20,7 @@ import { Empty } from '@/components/ui/Empty';
 import { DAYS, addDays, dayOfWeek, formatDay, formatTime, todayIn } from '@/lib/dates';
 import { fixed, pct } from '@/lib/hockey/format';
 import { clinchFor, gamesAround, leadersFor, leagueTeams, standingsFor, type ScheduleGame } from '@/lib/hockey/queries';
+import { statShown } from '@/lib/hockey/stat-catalog';
 import { getCurrentSeason, href, resolveSite } from '@/lib/leagues';
 import { leagueFeatures } from '@/lib/leagues/features';
 import { newsList } from '@/lib/site/news';
@@ -232,8 +233,8 @@ export default async function LeagueHome({ params }: PageProps<'/[league]'>) {
                   { key: 'pts', tab: 'Points', unit: 'points', entries: leaders.points.map(r => entry(r, String(r.pts))) },
                   { key: 'g', tab: 'Goals', unit: 'goals', entries: leaders.goals.map(r => entry(r, String(r.g))) },
                   { key: 'a', tab: 'Assists', unit: 'assists', entries: leaders.assists.map(r => entry(r, String(r.a))) },
-                  { key: 'gaa', tab: 'GAA', unit: 'goals against avg', entries: leaders.gaa.map(r => entry(r, fixed(r.gaa, 2))) },
-                  { key: 'sv', tab: 'SV%', unit: 'save percentage', entries: leaders.svPct.map(r => entry(r, pct(r.svPct))) },
+                  ...(statShown(league.rules.playerStats, 'goalie', 'gaa') ? [{ key: 'gaa', tab: 'GAA', unit: 'goals against avg', entries: leaders.gaa.map(r => entry(r, fixed(r.gaa, 2))) }] : []),
+                  ...(statShown(league.rules.playerStats, 'goalie', 'svPct') ? [{ key: 'sv', tab: 'SV%', unit: 'save percentage', entries: leaders.svPct.map(r => entry(r, pct(r.svPct))) }] : []),
                   { key: 'w', tab: 'Wins', unit: 'wins', entries: leaders.wins.filter(r => r.w > 0).map(r => entry(r, String(r.w))) },
                 ]} />
               </Panel>

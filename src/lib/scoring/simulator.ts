@@ -1,9 +1,11 @@
 // The demo simulator's step: what a scorekeeper would do next in a demo game, as console commands.
 // Starts the game at puck drop, runs the clock, records shots, penalties and goals (power plays
 // and empty nets included), pulls a goalie late in a close game, plays intermissions, overtime and
-// shootouts, then makes the game final with three stars and the signed game sheet. Pure and seeded
-// (the random numbers are given), so it is tested like the reducer; the job (demo.ts) sends every
-// command through the same code as the console, so live pages change exactly as in a real game.
+// shootouts, types in each player's numbers, then makes the game final with three stars and the
+// signed game sheet. Pure and seeded (the random numbers are given), so it is tested like the
+// reducer; the job (demo.ts) sends every command through the same code as the console, so live
+// pages change exactly as in a real game.
+import { demoCounts } from '@/lib/hockey/demo-counts';
 import type { Command } from './commands';
 import { shootoutTally } from './reducer';
 import { currentGoalie, lastRealGoalie, suggestStrength } from './strength';
@@ -81,6 +83,16 @@ export function simulateStep(sheet: Sheet, rules: SheetRules, roster: RosterPlay
   // the game is over: the result, three stars, a crowd and the signed game sheet
   const finish = (finalType: 'REG' | 'OT' | 'SO', events: SheetEvent[]): Command[] => {
     const out: Command[] = [];
+    // what the scorekeeper types in before closing the sheet: the numbers the league keeps for each
+    // player (shots were kept shot by shot)
+    const inputs = rules.stats.inputs.filter(k => k !== 'shots');
+    if (inputs.length) {
+      const all = [g.awayTeamId, g.homeTeamId].flatMap(teamId => skaters(teamId).map(p => ({ ...p, teamId })));
+      const gameSeconds = rules.periodLengths.slice(1, rules.regulation + 1).reduce((n, x) => n + x, 0);
+      for (const [playerId, c] of demoCounts(all, r, { gameSeconds })) {
+        out.push({ type: 'player.stats', playerId, ...Object.fromEntries(inputs.map(k => [k, c[k]])) } as Extract<Command, { type: 'player.stats' }>);
+      }
+    }
     let soWinner: number | null = null;
     if (finalType === 'SO') {
       const attempts: Sheet['shootout'] = [];

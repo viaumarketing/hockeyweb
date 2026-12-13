@@ -90,6 +90,28 @@ the pure parts: `standingOf(billing)` turns a league's `league_billing` row into
 
 See [LEAGUE-PLANS.md](LEAGUE-PLANS.md) for how it works for people.
 
+## Player stats: `src/lib/hockey/stat-catalog.ts`
+
+The catalog lists every player stat the platform keeps: its key, its column heading, what it counts,
+its group in the office, whether it is on by default and where it comes from. Some come from the
+game sheet (goals, assists, penalties, strength, overtime, empty net), some from the players on the
+ice for goals (plus/minus), some from numbers typed in per player (`game_player_stats`: shots, time
+on ice, hits, blocked shots, faceoffs, takeaways, giveaways), and some from the shootout. Games
+played, goals, assists and points (wins and losses for goalies) are always on.
+
+- **Choice.** A league turns stats on or off under Office → Rules → Player stats.
+  `leagues.settings.playerStats` stores only the differences from the defaults, and
+  `league.rules.playerStats` holds the resolved lists, in table order.
+- **Totals.** `skaterTotals()` and `goalieTotals()` in `stats.ts` compute every stat, whatever the
+  league shows. `combineSkaters()` and `combineGoalies()` add lines up for career totals.
+- **Display.** `stat-columns.ts` builds the stats tables' columns from the catalog. `visibleColumns()`
+  keeps the league's stats; a stat that needs numbers typed in shows only once a game has them.
+  The stats page, team pages, player pages, box scores, leaders, records, embeds and the API all
+  take the league's lists.
+- **Console.** `loadRules()` puts the numbers to ask for in `rules.stats.inputs`, and whether to ask
+  who was on the ice in `rules.stats.plusMinus`. The Players tab shows one column per input, and
+  the `player.stats` command saves them.
+
 ## Who can watch: `src/lib/commerce/access.ts`
 
 There is one answer to "may this person see this?". `entitlementsFor(user)` reads the user's

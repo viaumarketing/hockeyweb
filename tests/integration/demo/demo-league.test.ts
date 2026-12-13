@@ -69,6 +69,62 @@ describe.skipIf(!ok)('the public demo league', async () => {
     expect(await count(S.games)).toBe(before);
   });
 
+  it('has the numbers typed in after each game, and who was on the ice for its goals', async () => {
+    const [league] = await db.select().from(S.leagues).where(eq(S.leagues.slug, 'gljhl'));
+    expect(league.settings?.playerStats).toEqual({ skater: { hits: true, blk: true, foPct: true }, goalie: { gs: true } });
+    const finals = await db.select({ id: S.games.id }).from(S.games).where(sql`${S.games.leagueId} = ${league.id} and ${S.games.status} = 'final'`);
+    const stats = await db.select().from(S.gamePlayerStats);
+    expect(new Set(stats.map(r => r.gameId)).size).toBe(finals.length);
+    expect(stats.every(r => r.hits != null && r.toiSeconds != null && r.shots != null)).toBe(true);
+    // one team's faceoff wins are the other's losses
+    const g = finals[0].id;
+    const [home, away] = (await db.select({ h: S.games.homeTeamId, a: S.games.awayTeamId }).from(S.games).where(eq(S.games.id, g))).map(x => [x.h, x.a])[0];
+    const sum = (tid: number, k: 'faceoffsWon' | 'faceoffsLost') => stats.filter(r => r.gameId === g && r.teamId === tid).reduce((n, r) => n + (r[k] ?? 0), 0);
+    expect(sum(home, 'faceoffsWon')).toBe(sum(away, 'faceoffsLost'));
+    expect(sum(home, 'faceoffsWon')).toBeGreaterThan(0);
+    // a player has at least as many shots as goals
+    const goals = await db.select({ gameId: S.gameEvents.gameId, playerId: S.gameEvents.playerId }).from(S.gameEvents).where(eq(S.gameEvents.type, 'goal'));
+    for (const x of goals.filter(x => x.gameId === g)) expect(stats.find(r => r.gameId === g && r.playerId === x.playerId)!.shots!).toBeGreaterThanOrEqual(1);
+    expect(await count(S.goalOnIce)).toBeGreaterThan(goals.length * 8);
+  });
+
+  it('fills in the player stats of a demo league loaded before them, once', async () => {
+    const [league] = await db.select().from(S.leagues).where(eq(S.leagues.slug, 'gljhl'));
+    // the players on the ice for the finished games' goals (the live game's are the simulator's)
+    const onIceOfFinals = async () => (await db.select({ n: sql<number>`count(*)::int` }).from(S.goalOnIce)
+      .innerJoin(S.gameEvents, eq(S.gameEvents.id, S.goalOnIce.eventId)).innerJoin(S.games, eq(S.games.id, S.gameEvents.gameId))
+      .where(eq(S.games.status, 'final')))[0].n;
+    const full = await onIceOfFinals();
+    // as an earlier version left it: shots kept by the simulator in one game, nothing else
+    const [kept] = await db.select().from(S.gamePlayerStats).limit(1);
+    await db.delete(S.goalOnIce);
+    await db.delete(S.gamePlayerStats).where(sql`${S.gamePlayerStats.gameId} <> ${kept.gameId}`);
+    await db.update(S.gamePlayerStats).set({ shots: 9, toiSeconds: null, hits: null, blocks: null, faceoffsWon: null, faceoffsLost: null, takeaways: null, giveaways: null })
+      .where(eq(S.gamePlayerStats.gameId, kept.gameId));
+    const { playerStats: _drop, ...rest } = league.settings ?? {};
+    await db.update(S.leagues).set({ settings: rest }).where(eq(S.leagues.id, league.id));
+
+    // not a demo league: left alone
+    await db.update(S.leagues).set({ settings: { ...rest, demo: false } }).where(eq(S.leagues.id, league.id));
+    await seedShowcase('gljhl');
+    expect(await count(S.goalOnIce)).toBe(0);
+    await db.update(S.leagues).set({ settings: rest }).where(eq(S.leagues.id, league.id));
+
+    expect((await seedShowcase('gljhl')).loaded).toBe(false);
+    const stats = await db.select().from(S.gamePlayerStats);
+    expect(stats.every(r => r.hits != null && r.toiSeconds != null)).toBe(true);
+    // what was kept stays
+    expect(stats.find(r => r.gameId === kept.gameId && r.playerId === kept.playerId)?.shots).toBe(9);
+    expect(await onIceOfFinals()).toBe(full);
+    const [after] = await db.select({ settings: S.leagues.settings }).from(S.leagues).where(eq(S.leagues.id, league.id));
+    expect(after.settings?.playerStats).toEqual({ skater: { hits: true, blk: true, foPct: true }, goalie: { gs: true } });
+
+    // again: nothing more to do
+    const rows = await count(S.gamePlayerStats);
+    await seedShowcase('gljhl');
+    expect(await count(S.gamePlayerStats)).toBe(rows);
+  });
+
   it('only loads the demo leagues', async () => {
     await expect(seedShowcase('my-league')).rejects.toThrow(/no demo league "my-league"/);
   });

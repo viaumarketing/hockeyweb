@@ -5,7 +5,7 @@ import { and, asc, desc, eq, gte, inArray, lt, lte, notInArray, or, sql, type SQ
 import { db } from '@/db';
 import {
   divisions, gameEvents, gameLineups, gamePlayerStats, games, gameShots, goalOnIce, players, playoffSeries,
-  playoffTeams, rosterEntries, seasons, seasonTeams, teams,
+  playoffTeams, rosterEntries, seasons, seasonTeams, shootoutAttempts, teams,
 } from '@/db/schema';
 import { cached, scopes } from '@/lib/cache';
 import { addDays, todayIn } from '@/lib/dates';
@@ -14,11 +14,12 @@ import { analyzeGame, countsForPlusMinus, resultFor, type EventLike, type GameAn
 import { decideMarks, limits, markLegend, type Mark, type TeamPlace } from './clinch';
 import { mmss, periodLabel } from './format';
 import { lengthNote, needsReview, penaltyRules } from './penalties';
+import { statDef, statShown } from './stat-catalog';
 import { normalizeFormat, planPlayoffs } from './playoffs';
 import { computeStandings, type Standings, type TeamInfo } from './standings';
 import {
   goalieTotals, pickLeaders, pimByTeam, skaterTotals, teamTotals,
-  type LineupLike, type OnIce, type PlayerGameStatLike, type SeasonData, type SeasonGame,
+  type LineupLike, type OnIce, type PlayerGameStatLike, type SeasonData, type SeasonGame, type ShootoutLike,
 } from './stats';
 
 export type GameRow = typeof games.$inferSelect;
@@ -137,7 +138,7 @@ export function seasonTeamList(leagueId: number, seasonId: number): Promise<Team
 export function seasonData(league: League, seasonId: number, gameType: GameType = 'regular'): Promise<SeasonData> {
   return cached(`sd:${seasonId}:${gameType}`, [scopes.results(league.id)], async () => {
     const inSeason = and(eq(games.seasonId, seasonId), eq(games.gameType, gameType), eq(games.status, 'final'));
-    const [gameRows, evRows, shRows, luRows, psRows, oiRows, rules] = await Promise.all([
+    const [gameRows, evRows, shRows, luRows, psRows, oiRows, soRows, rules] = await Promise.all([
       db.select().from(games).where(inSeason).orderBy(asc(games.date), asc(games.time), asc(games.id)),
       db.select({ e: gameEvents }).from(gameEvents).innerJoin(games, eq(games.id, gameEvents.gameId)).where(inSeason)
         .orderBy(asc(gameEvents.period), asc(gameEvents.elapsed), asc(gameEvents.id)),
@@ -145,10 +146,15 @@ export function seasonData(league: League, seasonId: number, gameType: GameType 
         .from(gameShots).innerJoin(games, eq(games.id, gameShots.gameId)).where(inSeason),
       db.select({ gameId: gameLineups.gameId, teamId: gameLineups.teamId, playerId: gameLineups.playerId, starter: gameLineups.starter })
         .from(gameLineups).innerJoin(games, eq(games.id, gameLineups.gameId)).where(inSeason),
-      db.select({ gameId: gamePlayerStats.gameId, teamId: gamePlayerStats.teamId, playerId: gamePlayerStats.playerId, shots: gamePlayerStats.shots, toiSeconds: gamePlayerStats.toiSeconds })
-        .from(gamePlayerStats).innerJoin(games, eq(games.id, gamePlayerStats.gameId)).where(inSeason),
+      db.select({
+        gameId: gamePlayerStats.gameId, teamId: gamePlayerStats.teamId, playerId: gamePlayerStats.playerId, shots: gamePlayerStats.shots,
+        toiSeconds: gamePlayerStats.toiSeconds, hits: gamePlayerStats.hits, blocks: gamePlayerStats.blocks, faceoffsWon: gamePlayerStats.faceoffsWon,
+        faceoffsLost: gamePlayerStats.faceoffsLost, takeaways: gamePlayerStats.takeaways, giveaways: gamePlayerStats.giveaways,
+      }).from(gamePlayerStats).innerJoin(games, eq(games.id, gamePlayerStats.gameId)).where(inSeason),
       db.select({ eventId: goalOnIce.eventId, teamId: goalOnIce.teamId, playerId: goalOnIce.playerId })
         .from(goalOnIce).innerJoin(gameEvents, eq(gameEvents.id, goalOnIce.eventId)).innerJoin(games, eq(games.id, gameEvents.gameId)).where(inSeason),
+      db.select({ gameId: shootoutAttempts.gameId, teamId: shootoutAttempts.teamId, shooterId: shootoutAttempts.shooterId, goalieId: shootoutAttempts.goalieId, scored: shootoutAttempts.scored })
+        .from(shootoutAttempts).innerJoin(games, eq(games.id, shootoutAttempts.gameId)).where(inSeason),
       penaltyRules(league.id),
     ]);
     const evBy = groupBy(evRows.map(r => r.e as EventLike & { gameId: number }), e => e.gameId);
@@ -162,6 +168,8 @@ export function seasonData(league: League, seasonId: number, gameType: GameType 
       psBy: groupBy(psRows as PlayerGameStatLike[], r => r.gameId),
       oiBy: groupBy(oiRows as OnIce[], r => r.eventId),
       analyses,
+      soBy: groupBy(soRows as ShootoutLike[], r => r.gameId),
+      classById: new Map([...rules.classById].map(([id, c]) => [id, { name: c.name, minutes: c.minutes }])),
     };
   });
 }
@@ -193,7 +201,7 @@ export function skaterStatsFor(league: League, seasonId: number, gameType: GameT
       seasonData(league, seasonId, gameType), leaguePlayers(league.id), leagueTeams(league.id), rosterIndex(league.id, seasonId),
     ]);
     const rows: (ReturnType<typeof skaterTotals>[number] & PlayerStatExtras)[] = [];
-    for (const r of skaterTotals(sd)) {
+    for (const r of skaterTotals(sd, league.rules.periods.count)) {
       const p = pm.get(r.playerId);
       const t = tm.get(r.teamId);
       if (!p || !t) continue;
@@ -445,6 +453,10 @@ export async function gameDetail(league: League, gameId: number) {
   return cached(`game:${g.id}:${g.version}`, [scopes.game(g.id), scopes.league(league.id)], () => buildGameDetail(league, g));
 }
 
+/** The counts typed in for each player that a box score can show (beyond shots and time on ice). */
+const BOX_COUNTS = ['hits', 'blk', 'fow', 'fol', 'foPct', 'tk', 'gv'] as const;
+type BoxCount = (typeof BOX_COUNTS)[number];
+
 async function buildGameDetail(league: League, g: GameRow) {
   const [tm, pm, ridx, rules, events, shotRows, lineupRows, onIceRows, pstats, counts] = await Promise.all([
     leagueTeams(league.id), leaguePlayers(league.id), rosterIndex(league.id, g.seasonId), penaltyRules(league.id),
@@ -458,6 +470,7 @@ async function buildGameDetail(league: League, g: GameRow) {
   ]);
   const N = league.rules.periods.count;
   const an = analyzeGame(g, events, shotRows, league.rules, rules);
+  const shown = (k: string) => statShown(league.rules.playerStats, 'skater', k);
   const teamOf = (id: number) => {
     const t = tm.get(id);
     return t ? lite(t) : unknownTeam(id);
@@ -493,12 +506,13 @@ async function buildGameDetail(league: League, g: GameRow) {
   }));
 
   // each player's line for the game
-  type Line = { pid: number; tid: number; g: number; a: number; pim: number; pm: number; sog: number | null; toi: number | null };
+  type Counts = Record<BoxCount, number | null>;
+  type Line = { pid: number; tid: number; g: number; a: number; pim: number; pm: number; sog: number | null; toi: number | null } & Counts;
   const line = new Map<number, Line>();
   const L = (pid: number, tid: number) => {
     let r = line.get(pid);
     if (!r) {
-      r = { pid, tid, g: 0, a: 0, pim: 0, pm: 0, sog: null, toi: null };
+      r = { pid, tid, g: 0, a: 0, pim: 0, pm: 0, sog: null, toi: null, hits: null, blk: null, fow: null, fol: null, foPct: null, tk: null, gv: null };
       line.set(pid, r);
     }
     return r;
@@ -516,16 +530,21 @@ async function buildGameDetail(league: League, g: GameRow) {
     const r = L(ps.playerId, ps.teamId);
     r.sog = ps.shots;
     r.toi = ps.toiSeconds;
+    const fo = (ps.faceoffsWon ?? 0) + (ps.faceoffsLost ?? 0);
+    Object.assign(r, { hits: ps.hits, blk: ps.blocks, fow: ps.faceoffsWon, fol: ps.faceoffsLost, foPct: fo ? (ps.faceoffsWon ?? 0) / fo : null, tk: ps.takeaways, gv: ps.giveaways });
   }
   const posOrder: Record<string, number> = { C: 0, LW: 0, RW: 0, F: 0, D: 1, G: 2 };
-  const lineups: Record<number, (PlayerRef & { g: number; a: number; pts: number; pim: number; pm: number; sog: number | null; toi: number | null; starter: boolean })[]> = {
+  const lineups: Record<number, (PlayerRef & { g: number; a: number; pts: number; pim: number; pm: number; sog: number | null; toi: number | null; starter: boolean } & Counts)[]> = {
     [g.homeTeamId]: [], [g.awayTeamId]: [],
   };
   for (const r of line.values()) {
     const info = pInfo(r.pid, r.tid);
     if (!info || !lineups[r.tid]) continue;
     const starter = !!lineupRows.find(l => l.playerId === r.pid)?.starter;
-    lineups[r.tid].push({ ...info, g: r.g, a: r.a, pts: r.g + r.a, pim: r.pim, pm: r.pm, sog: r.sog, toi: r.toi, starter });
+    lineups[r.tid].push({
+      ...info, g: r.g, a: r.a, pts: r.g + r.a, pim: r.pim, pm: r.pm, sog: r.sog, toi: r.toi, starter,
+      hits: r.hits, blk: r.blk, fow: r.fow, fol: r.fol, foPct: r.foPct, tk: r.tk, gv: r.gv,
+    });
   }
   for (const k of Object.keys(lineups)) {
     lineups[Number(k)].sort((a, b) => (posOrder[a.position] ?? 0) - (posOrder[b.position] ?? 0)
@@ -561,7 +580,11 @@ async function buildGameDetail(league: League, g: GameRow) {
       [g.awayTeamId]: penalties.filter(x => x.teamId === g.awayTeamId).reduce((s, x) => s + (x.pim || 0), 0),
     } as Record<number, number>,
     lineups, hasLineups: lineupRows.length > 0, analysis: an,
-    hasPlusMinus: onIce.size > 0, hasPlayerShots: pstats.some(x => x.shots != null), hasToi: pstats.some(x => x.toiSeconds != null),
+    // the league's stats (Office → Rules → Player stats) that this game has numbers for
+    hasPlusMinus: onIce.size > 0 && shown('pm'), hasPlayerShots: pstats.some(x => x.shots != null) && shown('sog'),
+    hasToi: pstats.some(x => x.toiSeconds != null) && shown('atoi'), hasPim: shown('pim'),
+    counts: BOX_COUNTS.filter(k => shown(k) && [...line.values()].some(r => r[k] != null))
+      .map(k => ({ key: k, label: statDef('skater', k)?.label ?? k, title: statDef('skater', k)?.title ?? k, pct: k === 'foPct' })),
     hasSO: g.finalType === 'SO', regulation: N,
   };
 }
@@ -628,6 +651,7 @@ export async function playerGameLog(league: League, playerId: number, seasonId: 
     log.push({
       game: g, home: tid === g.homeTeamId, team: team ? lite(team) : unknownTeam(tid), opp: oppTeam ? lite(oppTeam) : unknownTeam(opp),
       result: `${res} ${gf}-${ga}${extra}`, g: gl, a, pts: gl + a, pim, pm, sog: ps?.shots ?? null, toi: ps?.toiSeconds ?? null,
+      hits: ps?.hits ?? null, blk: ps?.blocks ?? null, fow: ps?.faceoffsWon ?? null, fol: ps?.faceoffsLost ?? null, tk: ps?.takeaways ?? null, gv: ps?.giveaways ?? null,
       goalie: goalie ? { ...goalie, svPct: goalie.sa ? (goalie.sa - goalie.ga) / goalie.sa : null } : null,
     });
   }

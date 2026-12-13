@@ -58,7 +58,9 @@ export function ScoreConsole({ initial }: { initial: ConsoleState }) {
   const rules = base.rules;
   const [timeMode, setMode] = useState<TimeMode>('remaining');
   const [modal, setModal] = useState<Modal | null>(null);
-  const [tab, setTab] = useState<Tab>(g.status === 'final' ? 'final' : 'events');
+  const [chosenTab, setTab] = useState<Tab>(g.status === 'final' ? 'final' : 'events');
+  // the Players tab is there while the league tracks something per player
+  const tab: Tab = chosenTab === 'players' && !base.rules.stats.inputs.length ? 'events' : chosenTab;
   const [shooters, setShootersState] = useState(false);
   const [view, setViewState] = useState<View>('full');
   const last = useRef<{ rid: string; label: string } | null>(null);
@@ -150,7 +152,8 @@ export function ScoreConsole({ initial }: { initial: ConsoleState }) {
       elapsedNow: () => (sheet.game.status === 'live' && sheet.game.clockMode === 'run' ? elapsedOf(sheet.game, rules, store.now()) : null),
       // the referee's signature makes the result official: only the league office changes it then
       readOnly: base.perms.mode !== 'full' || (sheet.game.officialAt != null && !base.perms.office),
-      shooters,
+      // asking who shot only matters while the league keeps players' shots
+      shooters: shooters && rules.stats.inputs.includes('shots'),
     };
   }, [snap, store, base, sheet, rules, names, timeMode, setTimeMode, shooters]);
 
@@ -251,7 +254,7 @@ export function ScoreConsole({ initial }: { initial: ConsoleState }) {
               <Segmented label="Section" size="lg" value={tab} onChange={setTab} options={[
                 { value: 'events', label: <span className="inline-flex items-center gap-2"><Flag className="size-4" /> Events</span> },
                 { value: 'lineups', label: <span className="inline-flex items-center gap-2"><Users className="size-4" /> Lineups</span> },
-                { value: 'players', label: <span className="inline-flex items-center gap-2"><UserRound className="size-4" /> Players</span> },
+                ...(rules.stats.inputs.length ? [{ value: 'players' as const, label: <span className="inline-flex items-center gap-2"><UserRound className="size-4" /> Players</span> }] : []),
                 { value: 'final', label: <span className="inline-flex items-center gap-2"><FileText className="size-4" /> End of game</span> },
               ]} />
               <span className="ml-auto hidden sm:block">

@@ -283,9 +283,16 @@ export function Lineup({ d, team, playerHref, sitting = [] }: { d: GameDetail; t
   const rows = (d.lineups[team.id] || []).filter(r => r.position !== 'G');
   const goalies = (d.lineups[team.id] || []).filter(r => r.position === 'G');
   if (!rows.length && !goalies.length) return null;
-  const pm = d.hasPlusMinus;
-  const sog = d.hasPlayerShots;
-  const t = d.hasToi;
+  type Row = (typeof rows)[number];
+  // the league's stats that this game has numbers for, after goals, assists and points
+  const cols: { key: string; label: string; title: string; text: (r: Row) => string }[] = [
+    ...(d.hasPlusMinus ? [{ key: 'pm', label: '+/-', title: 'Plus/minus', text: (r: Row) => plusMinus(r.pm) }] : []),
+    ...(d.hasPim ? [{ key: 'pim', label: 'PIM', title: 'Penalty minutes', text: (r: Row) => String(r.pim) }] : []),
+    ...(d.hasPlayerShots ? [{ key: 'sog', label: 'SOG', title: 'Shots on goal', text: (r: Row) => (r.sog == null ? '-' : String(r.sog)) }] : []),
+    ...d.counts.map(c => ({ key: c.key, label: c.label, title: c.title, text: (r: Row) => { const v = r[c.key]; return v == null ? '-' : c.pct ? (v * 100).toFixed(1) : String(v); } })),
+    ...(d.hasToi ? [{ key: 'toi', label: 'TOI', title: 'Time on ice', text: (r: Row) => toi(r.toi) }] : []),
+  ];
+  const last = (i: number) => i === cols.length - 1 && '!pr-4';
   return (
     <Card>
       <CardHeader title={<span className="flex items-center gap-2"><TeamLogo team={team} size={24} />{team.city} {team.name}</span>} />
@@ -298,11 +305,8 @@ export function Lineup({ d, team, playerHref, sitting = [] }: { d: GameDetail; t
               <th scope="col">Pos</th>
               <th scope="col" className="num">G</th>
               <th scope="col" className="num">A</th>
-              <th scope="col" className="num">PTS</th>
-              {pm && <th scope="col" className="num">+/-</th>}
-              <th scope="col" className={cx('num', !sog && !t && '!pr-4')}>PIM</th>
-              {sog && <th scope="col" className={cx('num', !t && '!pr-4')} title="Shots on goal">SOG</th>}
-              {t && <th scope="col" className="num !pr-4" title="Time on ice">TOI</th>}
+              <th scope="col" className={cx('num', !cols.length && '!pr-4')}>PTS</th>
+              {cols.map((c, i) => <th key={c.key} scope="col" className={cx('num', last(i))} title={c.title}>{c.label}</th>)}
             </tr>
           </thead>
           <tbody>
@@ -318,11 +322,8 @@ export function Lineup({ d, team, playerHref, sitting = [] }: { d: GameDetail; t
                 <td>{r.position}</td>
                 <td className="num">{r.g}</td>
                 <td className="num">{r.a}</td>
-                <td className={cx('num', r.pts > 0 && 'font-semibold text-slate-900')}>{r.pts}</td>
-                {pm && <td className="num">{plusMinus(r.pm)}</td>}
-                <td className={cx('num', !sog && !t && '!pr-4')}>{r.pim}</td>
-                {sog && <td className={cx('num', !t && '!pr-4')}>{r.sog ?? '-'}</td>}
-                {t && <td className="num !pr-4">{toi(r.toi)}</td>}
+                <td className={cx('num', r.pts > 0 && 'font-semibold text-slate-900', !cols.length && '!pr-4')}>{r.pts}</td>
+                {cols.map((c, i) => <td key={c.key} className={cx('num', last(i))}>{c.text(r)}</td>)}
               </tr>
             ))}
             {sitting.filter(x => x.playerId).map(x => (

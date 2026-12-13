@@ -13,6 +13,7 @@ import {
   type GoalieStat, type PlayerLite, type SkaterStat, type TeamLite, type TeamRow,
 } from '@/lib/hockey/queries';
 import type { League } from '@/lib/leagues';
+import { type StatKind, statShown } from '@/lib/hockey/stat-catalog';
 import { seasonArchive } from './seasons';
 
 export const RECORDS_TOP = 10;
@@ -290,20 +291,22 @@ async function build(league: League, type: 'regular' | 'playoff'): Promise<Recor
   const titleRows = [...titles.values()].sort((a, b) => b.reached - a.reached);
   const gameEntry = (l: { pid: number; tid: number; gameId: number; date: string; opp: number }) => ({ ...blank, player: player(l.pid), team: team(l.tid), gameId: l.gameId, date: l.date, opponent: team(l.opp) });
   const n = (v: number) => String(v);
+  // the categories of the league's player stats only (Office → Rules → Player stats)
+  const keep = <T extends { key: string }>(kind: StatKind, cats: T[]) => cats.filter(c => statShown(league.rules.playerStats, kind, c.key === 'svpct' ? 'svPct' : c.key));
 
   return {
     type,
     seasons: seasonsCounted,
     games: gamesCounted,
     through,
-    career: [
+    career: keep('skater', [
       { key: 'pts', title: 'Points', entries: rank(careers, c => c.pts, (c, v) => ({ ...careerEntry(c), shown: n(v) })) },
       { key: 'g', title: 'Goals', entries: rank(careers, c => c.g, (c, v) => ({ ...careerEntry(c), shown: n(v) })) },
       { key: 'a', title: 'Assists', entries: rank(careers, c => c.a, (c, v) => ({ ...careerEntry(c), shown: n(v) })) },
       { key: 'gp', title: 'Games played', entries: rank(careers, c => c.gp, (c, v) => ({ ...careerEntry(c), detail: `${c.seasons} season${c.seasons === 1 ? '' : 's'}`, shown: n(v) })) },
       { key: 'pim', title: 'Penalty minutes', entries: rank(careers, c => c.pim, (c, v) => ({ ...careerEntry(c), shown: n(v) })) },
-    ],
-    careerGoalies: [
+    ]),
+    careerGoalies: keep('goalie', [
       { key: 'w', title: 'Wins', entries: rank(gCareers, c => c.w, (c, v) => ({ ...careerEntry(c), shown: n(v) })) },
       { key: 'so', title: 'Shutouts', entries: rank(gCareers, c => c.so, (c, v) => ({ ...careerEntry(c), shown: n(v) })) },
       {
@@ -314,8 +317,8 @@ async function build(league: League, type: 'regular' | 'playoff'): Promise<Recor
         key: 'gaa', title: 'Goals-against average', note: `At least ${careerShotsMin} shots faced.`,
         entries: rank(qualifiedCareer, c => (c.toi ? (c.ga * gameLen) / c.toi : null), (c, v) => ({ ...careerEntry(c), shown: fixed(v, 2) }), { low: true }),
       },
-    ],
-    season: [
+    ]),
+    season: keep('skater', [
       { key: 'pts', title: 'Points', entries: rank(seasonLines, l => l.pts, (l, v) => ({ ...seasonEntry(l), shown: n(v) })) },
       { key: 'g', title: 'Goals', entries: rank(seasonLines, l => l.g, (l, v) => ({ ...seasonEntry(l), shown: n(v) })) },
       { key: 'a', title: 'Assists', entries: rank(seasonLines, l => l.a, (l, v) => ({ ...seasonEntry(l), shown: n(v) })) },
@@ -323,8 +326,8 @@ async function build(league: League, type: 'regular' | 'playoff'): Promise<Recor
       { key: 'shg', title: 'Short-handed goals', entries: rank(seasonLines, l => l.shg, (l, v) => ({ ...seasonEntry(l), shown: n(v) })) },
       ...(hasPm ? [{ key: 'pm', title: 'Plus/minus', entries: rank(seasonLines, l => l.pm, (l, v) => ({ ...seasonEntry(l), shown: signed(v) })) }] : []),
       { key: 'pim', title: 'Penalty minutes', entries: rank(seasonLines, l => l.pim, (l, v) => ({ ...seasonEntry(l), shown: n(v) })) },
-    ],
-    seasonGoalies: [
+    ]),
+    seasonGoalies: keep('goalie', [
       { key: 'w', title: 'Wins', entries: rank(goalieSeasons, l => l.w, (l, v) => ({ ...seasonEntry(l), shown: n(v) })) },
       { key: 'so', title: 'Shutouts', entries: rank(goalieSeasons, l => l.so, (l, v) => ({ ...seasonEntry(l), shown: n(v) })) },
       {
@@ -335,7 +338,7 @@ async function build(league: League, type: 'regular' | 'playoff'): Promise<Recor
         key: 'gaa', title: 'Goals-against average', note: 'At least a third of the most games a goalie played that season.',
         entries: rank(qualifiedSeason, l => (l.toi ? (l.ga * gameLen) / l.toi : null), (l, v) => ({ ...seasonEntry(l), shown: fixed(v, 2) }), { low: true }),
       },
-    ],
+    ]),
     teamSeason: type === 'regular'
       ? [
         { key: 'pts', title: 'Points', entries: rank(teamSeasons, t => t.pts, (t, v) => ({ ...teamEntry(t), shown: n(v) })) },

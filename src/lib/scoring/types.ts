@@ -3,6 +3,8 @@
 // the same shapes travel to the browser, sit in its offline queue and come back. Nothing here
 // touches the database: see server.ts for that.
 
+import type { TrackedInput } from '@/lib/hockey/stat-catalog';
+
 export type EventType = 'goal' | 'penalty' | 'goalie' | 'timeout';
 export type Strength = 'EV' | 'PP' | 'SH' | 'EN' | 'PS';
 export type FinalType = 'REG' | 'OT' | 'SO';
@@ -89,6 +91,12 @@ export interface PlayerStatRow {
   teamId: number;
   shots: number | null;
   toiSeconds: number | null;
+  hits: number | null;
+  blocks: number | null;
+  faceoffsWon: number | null;
+  faceoffsLost: number | null;
+  takeaways: number | null;
+  giveaways: number | null;
 }
 
 export interface ShootoutRow {
@@ -161,6 +169,15 @@ export interface SheetRules {
   shootout: boolean;
   classes: PenaltyClassLite[];
   types: PenaltyTypeLite[];
+  /** what the league's player stats ask of the scorekeeper (Office → Rules → Player stats) */
+  stats: SheetStats;
+}
+
+export interface SheetStats {
+  /** the numbers typed in for each player, in the Players tab's column order */
+  inputs: TrackedInput[];
+  /** plus/minus is shown, so goals ask who was on the ice */
+  plusMinus: boolean;
 }
 
 export interface ConsoleTeam {

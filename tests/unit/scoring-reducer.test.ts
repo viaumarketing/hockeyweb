@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CommandSchema, RequestSchema, withIds } from '@/lib/scoring/commands';
-import { applyCommand, CommandError, resolvePenalty, shootoutTally, suggestFinalType } from '@/lib/scoring/reducer';
+import { applyCommand, blankStatRow, CommandError, resolvePenalty, shootoutTally, suggestFinalType } from '@/lib/scoring/reducer';
 import { clockFace, parseClock, periodName } from '@/lib/scoring/time';
 import type { Sheet } from '@/lib/scoring/types';
 import { A, context, H, liveGame, play, rules, sheet } from './scoring-fixtures';
@@ -229,7 +229,20 @@ describe('shots and goalies', () => {
       { type: 'shots.adjust', teamId: A, period: 1, delta: -5 },
     ]);
     expect(s.shots).toEqual([{ teamId: A, period: 1, shots: 0 }]);
-    expect(s.pstats).toEqual([{ playerId: 203, teamId: A, shots: 1, toiSeconds: null }]);
+    expect(s.pstats).toEqual([{ ...blankStatRow(203, A), shots: 1 }]);
+  });
+
+  it('keeps the counts typed in for a player, and forgets a player with none left', () => {
+    let s = play(liveGame(), [
+      { type: 'player.stats', playerId: 203, hits: 4, faceoffsWon: 9, faceoffsLost: 6 },
+      { type: 'player.stats', playerId: 203, blocks: 2, takeaways: 1, giveaways: 0 },
+    ]);
+    expect(s.pstats).toEqual([{ ...blankStatRow(203, A), hits: 4, blocks: 2, faceoffsWon: 9, faceoffsLost: 6, takeaways: 1, giveaways: 0 }]);
+    s = run(s, { type: 'player.stats', playerId: 203, hits: null, blocks: null, faceoffsWon: null, faceoffsLost: null, takeaways: null }).sheet;
+    expect(s.pstats).toHaveLength(1);
+    s = run(s, { type: 'player.stats', playerId: 203, giveaways: null }).sheet;
+    expect(s.pstats).toEqual([]);
+    expect(() => CommandSchema.parse({ type: 'player.stats', playerId: 203, hits: 100 })).toThrow();
   });
 
   it('pulls and returns a goalie', () => {

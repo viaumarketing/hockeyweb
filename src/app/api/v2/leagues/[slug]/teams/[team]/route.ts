@@ -6,7 +6,7 @@ import { staff } from '@/db/schema';
 import { goalieStatsFor, scheduleFor, skaterStatsFor, teamRoster } from '@/lib/hockey/queries';
 import { leagueAbsoluteUrl } from '@/lib/leagues';
 import { absolute, ApiError, apiLeague, apiSeason, gameJson, json, preflight, route, seasonJson, statLine, teamJson } from '@/lib/site/api';
-import { GOALIE_COLUMNS, SKATER_COLUMNS } from '@/lib/site/stat-columns';
+import { GOALIE_COLUMNS, SKATER_COLUMNS, shownColumns } from '@/lib/site/stat-columns';
 import { findTeam, teamPlace } from '@/lib/site/teams';
 import { mediaUrl } from '@/lib/storage-url';
 
@@ -29,6 +29,9 @@ export const GET = route<{ slug: string; team: string }>(async (url, { slug, tea
       .where(and(eq(staff.leagueId, league.id), eq(staff.teamId, team.id))).orderBy(asc(staff.sortOrder), asc(staff.id)),
   ]);
   const regulation = league.rules.periods.count;
+  // only the stats the league shows
+  const skCols = shownColumns(SKATER_COLUMNS, league.rules.playerStats.skater);
+  const gCols = shownColumns(GOALIE_COLUMNS, league.rules.playerStats.goalie);
   const sk = new Map(skaters.filter(r => r.teamId === team.id).map(r => [r.playerId, r]));
   const gl = new Map(goalies.filter(r => r.teamId === team.id).map(r => [r.playerId, r]));
   const played = games.filter(g => g.status === 'final');
@@ -56,7 +59,7 @@ export const GET = route<{ slug: string; team: string }>(async (url, { slug, tea
         shoots: p.shoots, height: p.height, weight: p.weight, hometown: p.hometown, photo: absolute(mediaUrl(p.photoKey)),
         // birthdates stay private: the year only
         birthYear: p.birthdate ? Number(p.birthdate.slice(0, 4)) : null,
-        stats: s ? (p.position === 'G' ? statLine(GOALIE_COLUMNS, gl.get(p.id)!) : statLine(SKATER_COLUMNS, sk.get(p.id)!)) : null,
+        stats: s ? (p.position === 'G' ? statLine(gCols, gl.get(p.id)!) : statLine(skCols, sk.get(p.id)!)) : null,
         url: `${site}/players/${p.id}`,
       };
     }),

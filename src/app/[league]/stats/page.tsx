@@ -17,6 +17,7 @@ import { TabLinks } from '@/components/ui/Tabs';
 import { TeamSiteStats } from '@/components/site/teamsite/TeamSitePages';
 import { cx } from '@/lib/cx';
 import { fixed, pct } from '@/lib/hockey/format';
+import { statShown } from '@/lib/hockey/stat-catalog';
 import { goalieStatsFor, leadersFor, seasonTeamList, skaterStatsFor, teamStatsFor } from '@/lib/hockey/queries';
 import { href, listSeasons, pickSeason } from '@/lib/leagues';
 import { leagueFeatures } from '@/lib/leagues/features';
@@ -41,6 +42,7 @@ export default async function StatsPage({ params, searchParams }: PageProps<'/[l
   const sp = await searchParams;
   if (site.teamId) return <TeamSiteStats site={site} sp={sp} />;
   const { league } = site;
+  const stats = league.rules.playerStats;
   const [seasons, season] = await Promise.all([listSeasons(league.id), pickSeason(league.id, sp.season)]);
   if (!season) {
     return (
@@ -79,7 +81,7 @@ export default async function StatsPage({ params, searchParams }: PageProps<'/[l
   const sortProps = (key: string | null, d: SortDir) => ({ key, dir: d, link: (k: string, nd: SortDir) => link({ sort: k, dir: nd, page: null }) });
 
   if (tab === 'skaters') {
-    const { rows, cols, key, dir: d } = skaterTable(skAll, { teamId: team?.id, pos, sort: sortKey, dir });
+    const { rows, cols, key, dir: d } = skaterTable(skAll, { teamId: team?.id, pos, sort: sortKey, dir, shown: stats.skater });
     count = rows.length;
     pages = Math.max(1, Math.ceil(count / PER_PAGE));
     const at = Math.min(page, pages);
@@ -99,7 +101,7 @@ export default async function StatsPage({ params, searchParams }: PageProps<'/[l
       />
     );
   } else if (tab === 'goalies') {
-    const { rows, cols, key, dir: d } = goalieTable(gAll, { teamId: team?.id, sort: sortKey, dir });
+    const { rows, cols, key, dir: d } = goalieTable(gAll, { teamId: team?.id, sort: sortKey, dir, shown: stats.goalie });
     count = rows.length;
     pages = Math.max(1, Math.ceil(count / PER_PAGE));
     const at = Math.min(page, pages);
@@ -133,20 +135,20 @@ export default async function StatsPage({ params, searchParams }: PageProps<'/[l
   const at = Math.min(page, pages);
   const csv = `/api/v2/leagues/${league.slug}/stats/${tab}${qs({ season: season.id, type: type === 'regular' ? null : type, team: team?.slug ?? null, pos, sort: sortKey, dir, format: 'csv' })}`;
   const typeLabel = type === 'playoff' ? 'Playoffs' : type === 'exhibition' ? 'Exhibition' : 'Regular season';
-  const boards: { title: string; entries: LeaderEntry[] }[] = !leaders ? [] : tab === 'skaters'
+  const boards: { title: string; stat: string; entries: LeaderEntry[] }[] = !leaders ? [] : tab === 'skaters'
     ? [
-      { title: 'Points', entries: leaders.points.map(r => ({ player: r.player, team: r.team, value: String(r.pts) })) },
-      { title: 'Goals', entries: leaders.goals.map(r => ({ player: r.player, team: r.team, value: String(r.g) })) },
-      { title: 'Assists', entries: leaders.assists.map(r => ({ player: r.player, team: r.team, value: String(r.a) })) },
-      { title: 'Power-play goals', entries: leaders.ppg.map(r => ({ player: r.player, team: r.team, value: String(r.ppg) })) },
+      { title: 'Points', stat: 'pts', entries: leaders.points.map(r => ({ player: r.player, team: r.team, value: String(r.pts) })) },
+      { title: 'Goals', stat: 'g', entries: leaders.goals.map(r => ({ player: r.player, team: r.team, value: String(r.g) })) },
+      { title: 'Assists', stat: 'a', entries: leaders.assists.map(r => ({ player: r.player, team: r.team, value: String(r.a) })) },
+      { title: 'Power-play goals', stat: 'ppg', entries: leaders.ppg.map(r => ({ player: r.player, team: r.team, value: String(r.ppg) })) },
     ]
     : [
-      { title: 'Goals-against average', entries: leaders.gaa.map(r => ({ player: r.player, team: r.team, value: fixed(r.gaa, 2) })) },
-      { title: 'Save percentage', entries: leaders.svPct.map(r => ({ player: r.player, team: r.team, value: pct(r.svPct) })) },
-      { title: 'Wins', entries: leaders.wins.map(r => ({ player: r.player, team: r.team, value: String(r.w) })) },
-      { title: 'Shutouts', entries: leaders.shutouts.map(r => ({ player: r.player, team: r.team, value: String(r.so) })) },
+      { title: 'Goals-against average', stat: 'gaa', entries: leaders.gaa.map(r => ({ player: r.player, team: r.team, value: fixed(r.gaa, 2) })) },
+      { title: 'Save percentage', stat: 'svPct', entries: leaders.svPct.map(r => ({ player: r.player, team: r.team, value: pct(r.svPct) })) },
+      { title: 'Wins', stat: 'w', entries: leaders.wins.map(r => ({ player: r.player, team: r.team, value: String(r.w) })) },
+      { title: 'Shutouts', stat: 'so', entries: leaders.shutouts.map(r => ({ player: r.player, team: r.team, value: String(r.so) })) },
     ];
-  const boardsShown = boards.filter(b => b.entries.length > 0);
+  const boardsShown = boards.filter(b => b.entries.length > 0 && statShown(stats, tab === 'skaters' ? 'skater' : 'goalie', b.stat));
 
   return (
     <Page>

@@ -20,6 +20,7 @@ import { todayIn } from '@/lib/dates';
 import { emitGameEvent } from '@/lib/game-events';
 import { apGamesPlayed } from '@/lib/hockey/ap-games';
 import { type ResolvedSettings, resolveSettings } from '@/lib/hockey/settings';
+import { TRACKED_INPUTS, type TrackedInput, trackedInputs } from '@/lib/hockey/stat-catalog';
 import { publishGame } from '@/lib/live/publish';
 import { fileIncidentReport, leagueToday, queueIncidentAlert, ReportError, reportLockFor, reportsForGame } from '@/lib/people/reports';
 import { fold, playerSearchName } from '@/lib/text';
@@ -150,8 +151,11 @@ export async function loadSheet(ex: Executor, gameId: number, lock = false): Pro
       .from(gameShots).where(eq(gameShots.gameId, gameId)).orderBy(asc(gameShots.period), asc(gameShots.teamId)),
     () => ex.select({ teamId: gameLineups.teamId, playerId: gameLineups.playerId, number: gameLineups.number, starter: gameLineups.starter })
       .from(gameLineups).where(eq(gameLineups.gameId, gameId)),
-    () => ex.select({ playerId: gamePlayerStats.playerId, teamId: gamePlayerStats.teamId, shots: gamePlayerStats.shots, toiSeconds: gamePlayerStats.toiSeconds })
-      .from(gamePlayerStats).where(eq(gamePlayerStats.gameId, gameId)),
+    () => ex.select({
+      playerId: gamePlayerStats.playerId, teamId: gamePlayerStats.teamId, shots: gamePlayerStats.shots, toiSeconds: gamePlayerStats.toiSeconds,
+      hits: gamePlayerStats.hits, blocks: gamePlayerStats.blocks, faceoffsWon: gamePlayerStats.faceoffsWon, faceoffsLost: gamePlayerStats.faceoffsLost,
+      takeaways: gamePlayerStats.takeaways, giveaways: gamePlayerStats.giveaways,
+    }).from(gamePlayerStats).where(eq(gamePlayerStats.gameId, gameId)),
     () => ex.select().from(shootoutAttempts).where(eq(shootoutAttempts.gameId, gameId))
       .orderBy(asc(shootoutAttempts.round), asc(shootoutAttempts.id)),
     () => ex.select().from(gameSignoffs).where(eq(gameSignoffs.gameId, gameId)),
@@ -207,6 +211,7 @@ export async function loadRules(ex: Executor, row: Pick<GameRow, 'leagueId' | 'g
       shootout: p.shootout && row.gameType !== 'playoff',
       classes: classes.map(c => ({ id: c.id, name: c.name, minutes: c.minutes, powerPlay: c.powerPlay, review: c.review, active: c.active })),
       types,
+      stats: { inputs: trackedInputs(st.playerStats.skater), plusMinus: st.playerStats.skater.includes('pm') },
     },
   };
 }
@@ -413,18 +418,19 @@ async function persistDiff(tx: Executor, row: GameRow, b: Sheet, a: Sheet, userI
       });
   }
 
-  // players' shots and time on ice
+  // the numbers typed in for each player: shots, time on ice, hits, faceoffs, ...
   const psBefore = new Map(b.pstats.map(r => [r.playerId, r]));
   const psAfter = new Map(a.pstats.map(r => [r.playerId, r]));
   const psGone = [...psBefore.keys()].filter(p => !psAfter.has(p));
   if (psGone.length) await tx.delete(gamePlayerStats).where(and(eq(gamePlayerStats.gameId, gameId), inArray(gamePlayerStats.playerId, psGone)));
   for (const r of psAfter.values()) {
     const was: PlayerStatRow | undefined = psBefore.get(r.playerId);
-    if (was && was.teamId === r.teamId && was.shots === r.shots && was.toiSeconds === r.toiSeconds) continue;
-    await tx.insert(gamePlayerStats).values({ gameId, playerId: r.playerId, teamId: r.teamId, shots: r.shots, toiSeconds: r.toiSeconds })
+    if (was && was.teamId === r.teamId && TRACKED_INPUTS.every(k => (was[k] ?? null) === (r[k] ?? null))) continue;
+    const nums = Object.fromEntries(TRACKED_INPUTS.map(k => [k, r[k] ?? null])) as Pick<PlayerStatRow, TrackedInput>;
+    await tx.insert(gamePlayerStats).values({ gameId, playerId: r.playerId, teamId: r.teamId, ...nums })
       .onConflictDoUpdate({
         target: [gamePlayerStats.gameId, gamePlayerStats.playerId],
-        set: { teamId: r.teamId, shots: r.shots, toiSeconds: r.toiSeconds },
+        set: { teamId: r.teamId, ...nums },
       });
   }
 

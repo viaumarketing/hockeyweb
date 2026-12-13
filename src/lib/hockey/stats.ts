@@ -22,6 +22,20 @@ export interface PlayerGameStatLike {
   playerId: number;
   shots: number | null;
   toiSeconds: number | null;
+  hits?: number | null;
+  blocks?: number | null;
+  faceoffsWon?: number | null;
+  faceoffsLost?: number | null;
+  takeaways?: number | null;
+  giveaways?: number | null;
+}
+
+export interface ShootoutLike {
+  gameId: number;
+  teamId: number;
+  shooterId: number | null;
+  goalieId: number | null;
+  scored: boolean;
 }
 
 export type SeasonGame = GameLike & { date: string; seasonId: number };
@@ -34,6 +48,10 @@ export interface SeasonData {
   /** players on the ice for each goal */
   oiBy: Map<number, OnIce[]>;
   analyses: Map<number, GameAnalysis>;
+  /** shootout attempts, by game */
+  soBy?: Map<number, ShootoutLike[]>;
+  /** the league's penalty classes (majors and misconducts are counted by name) */
+  classById?: Map<number, { name: string; minutes: number }>;
 }
 
 export interface SkaterTotals {
@@ -49,23 +67,66 @@ export interface SkaterTotals {
   ppp: number;
   shg: number;
   sha: number;
+  shp: number;
+  evg: number;
+  evp: number;
   gwg: number;
+  otg: number;
+  eng: number;
+  a1: number;
+  a2: number;
+  hat: number;
+  mpg: number;
   ptsPg: number;
+  gPg: number;
   pm: number;
+  pen: number;
+  maj: number;
+  mis: number;
+  pimPg: number;
   sog: number;
   shPct: number | null;
   toi: number;
   atoi: number | null;
+  hits: number;
+  blk: number;
+  fow: number;
+  fol: number;
+  foPct: number | null;
+  tk: number;
+  gv: number;
+  soAtt: number;
+  soG: number;
+  soPct: number | null;
 }
 
-export function skaterTotals(sd: SeasonData): SkaterTotals[] {
-  type Acc = { playerId: number; teamId: number; games: Set<number>; g: number; a: number; pim: number; ppg: number; ppa: number; shg: number; sha: number; gwg: number; pm: number; sog: number; toi: number; toiGp: number };
+/** The parts of a penalty that make it a major or a misconduct. */
+function penaltyKind(e: EventLike, classById: SeasonData['classById']): { major: boolean; misconduct: boolean } {
+  const c = e.penaltyClassId ? classById?.get(e.penaltyClassId) : undefined;
+  const name = (c?.name || '').toLowerCase();
+  if (c) return { major: name.includes('major'), misconduct: name.includes('misconduct') };
+  return { major: e.pim === 5, misconduct: e.pim === 10 };
+}
+
+/** A season's skater totals, a row for each player and team. `regulation`: periods before overtime. */
+export function skaterTotals(sd: SeasonData, regulation = 3): SkaterTotals[] {
+  type Acc = {
+    playerId: number; teamId: number; games: Set<number>;
+    g: number; a: number; pim: number; ppg: number; ppa: number; shg: number; sha: number; evg: number; eva: number;
+    gwg: number; otg: number; eng: number; a1: number; a2: number; hat: number; mpg: number; pm: number;
+    pen: number; maj: number; mis: number; sog: number; toi: number; toiGp: number;
+    hits: number; blk: number; fow: number; fol: number; tk: number; gv: number; soAtt: number; soG: number;
+  };
   const m = new Map<string, Acc>();
   const R = (pid: number, tid: number) => {
     const k = `${pid}:${tid}`;
     let r = m.get(k);
     if (!r) {
-      r = { playerId: pid, teamId: tid, games: new Set(), g: 0, a: 0, pim: 0, ppg: 0, ppa: 0, shg: 0, sha: 0, gwg: 0, pm: 0, sog: 0, toi: 0, toiGp: 0 };
+      r = {
+        playerId: pid, teamId: tid, games: new Set(), g: 0, a: 0, pim: 0, ppg: 0, ppa: 0, shg: 0, sha: 0, evg: 0, eva: 0,
+        gwg: 0, otg: 0, eng: 0, a1: 0, a2: 0, hat: 0, mpg: 0, pm: 0, pen: 0, maj: 0, mis: 0, sog: 0, toi: 0, toiGp: 0,
+        hits: 0, blk: 0, fow: 0, fol: 0, tk: 0, gv: 0, soAtt: 0, soG: 0,
+      };
       m.set(k, r);
     }
     return r;
@@ -74,31 +135,57 @@ export function skaterTotals(sd: SeasonData): SkaterTotals[] {
     const an = sd.analyses.get(g.id);
     if (!an) continue;
     for (const l of sd.luBy.get(g.id) || []) R(l.playerId, l.teamId).games.add(g.id);
+    // this game's goals and points per player, for hat tricks and multi-point games
+    const night = new Map<Acc, { g: number; pts: number }>();
+    const tally = (r: Acc, goal: boolean) => {
+      const x = night.get(r) ?? { g: 0, pts: 0 };
+      if (goal) x.g++;
+      x.pts++;
+      night.set(r, x);
+    };
     for (const gl of an.goals) {
+      const pp = gl.strength === 'PP';
+      const sh = gl.strength === 'SH';
       if (gl.playerId) {
         const r = R(gl.playerId, gl.teamId);
         r.g++;
         r.games.add(g.id);
-        if (gl.strength === 'PP') r.ppg++;
-        if (gl.strength === 'SH') r.shg++;
+        if (pp) r.ppg++;
+        else if (sh) r.shg++;
+        else r.evg++;
         if (gl.gwg) r.gwg++;
+        if (gl.period > regulation) r.otg++;
+        if (gl.emptyNet) r.eng++;
+        tally(r, true);
       }
-      for (const aid of [gl.assist1Id, gl.assist2Id]) {
+      for (const [i, aid] of [gl.assist1Id, gl.assist2Id].entries()) {
         if (!aid) continue;
         const r = R(aid, gl.teamId);
         r.a++;
         r.games.add(g.id);
-        if (gl.strength === 'PP') r.ppa++;
-        if (gl.strength === 'SH') r.sha++;
+        if (i === 0) r.a1++;
+        else r.a2++;
+        if (pp) r.ppa++;
+        else if (sh) r.sha++;
+        else r.eva++;
+        tally(r, false);
       }
       if (countsForPlusMinus(gl)) {
         for (const o of sd.oiBy.get(gl.id) || []) R(o.playerId, o.teamId).pm += o.teamId === gl.teamId ? 1 : -1;
       }
     }
+    for (const [r, x] of night) {
+      if (x.g >= 3) r.hat++;
+      if (x.pts >= 2) r.mpg++;
+    }
     for (const e of sd.evBy.get(g.id) || []) {
       if (e.type === 'penalty' && e.playerId) {
         const r = R(e.playerId, e.teamId);
         r.pim += e.pim || 0;
+        r.pen++;
+        const k = penaltyKind(e, sd.classById);
+        if (k.major) r.maj++;
+        if (k.misconduct) r.mis++;
         r.games.add(g.id);
       }
     }
@@ -109,15 +196,32 @@ export function skaterTotals(sd: SeasonData): SkaterTotals[] {
         r.toi += ps.toiSeconds;
         r.toiGp++;
       }
+      r.hits += ps.hits || 0;
+      r.blk += ps.blocks || 0;
+      r.fow += ps.faceoffsWon || 0;
+      r.fol += ps.faceoffsLost || 0;
+      r.tk += ps.takeaways || 0;
+      r.gv += ps.giveaways || 0;
+    }
+    for (const so of sd.soBy?.get(g.id) || []) {
+      if (!so.shooterId) continue;
+      const r = R(so.shooterId, so.teamId);
+      r.soAtt++;
+      if (so.scored) r.soG++;
     }
   }
   return [...m.values()].map(r => {
     const gp = r.games.size;
+    const fo = r.fow + r.fol;
     return {
       playerId: r.playerId, teamId: r.teamId, gp, g: r.g, a: r.a, pts: r.g + r.a, pim: r.pim,
-      ppg: r.ppg, ppa: r.ppa, ppp: r.ppg + r.ppa, shg: r.shg, sha: r.sha, gwg: r.gwg,
-      ptsPg: gp ? (r.g + r.a) / gp : 0, pm: r.pm, sog: r.sog, shPct: r.sog ? r.g / r.sog : null,
-      toi: r.toi, atoi: r.toiGp ? r.toi / r.toiGp : null,
+      ppg: r.ppg, ppa: r.ppa, ppp: r.ppg + r.ppa, shg: r.shg, sha: r.sha, shp: r.shg + r.sha, evg: r.evg, evp: r.evg + r.eva,
+      gwg: r.gwg, otg: r.otg, eng: r.eng, a1: r.a1, a2: r.a2, hat: r.hat, mpg: r.mpg,
+      ptsPg: gp ? (r.g + r.a) / gp : 0, gPg: gp ? r.g / gp : 0, pm: r.pm,
+      pen: r.pen, maj: r.maj, mis: r.mis, pimPg: gp ? r.pim / gp : 0,
+      sog: r.sog, shPct: r.sog ? r.g / r.sog : null, toi: r.toi, atoi: r.toiGp ? r.toi / r.toiGp : null,
+      hits: r.hits, blk: r.blk, fow: r.fow, fol: r.fol, foPct: fo ? r.fow / fo : null, tk: r.tk, gv: r.gv,
+      soAtt: r.soAtt, soG: r.soG, soPct: r.soAtt ? r.soG / r.soAtt : null,
     };
   });
 }
@@ -126,6 +230,7 @@ export interface GoalieTotals {
   playerId: number;
   teamId: number;
   gp: number;
+  gs: number;
   w: number;
   l: number;
   otl: number;
@@ -138,19 +243,31 @@ export interface GoalieTotals {
   svPct: number | null;
   gaa: number | null;
   min: number;
+  soSa: number;
+  soGa: number;
+  soSvPct: number | null;
+  a: number;
+  pim: number;
 }
 
+type GoalieAcc = Omit<GoalieTotals, 'sv' | 'svPct' | 'gaa' | 'min' | 'soSvPct'>;
+
 export function goalieTotals(sd: SeasonData, s: ResolvedSettings): GoalieTotals[] {
-  const m = new Map<string, Omit<GoalieTotals, 'sv' | 'svPct' | 'gaa' | 'min'>>();
+  const m = new Map<string, GoalieAcc>();
   for (const g of sd.games) {
-    for (const gr of sd.analyses.get(g.id)?.goalies || []) {
+    const an = sd.analyses.get(g.id);
+    for (const gr of an?.goalies || []) {
       const k = `${gr.playerId}:${gr.teamId}`;
       let r = m.get(k);
       if (!r) {
-        r = { playerId: gr.playerId, teamId: gr.teamId, gp: 0, w: 0, l: 0, otl: 0, sol: 0, toi: 0, sa: 0, ga: 0, so: 0 };
+        r = { playerId: gr.playerId, teamId: gr.teamId, gp: 0, gs: 0, w: 0, l: 0, otl: 0, sol: 0, toi: 0, sa: 0, ga: 0, so: 0, soSa: 0, soGa: 0, a: 0, pim: 0 };
         m.set(k, r);
       }
       if (gr.toi > 0) r.gp++;
+      // the goalie in net at puck drop (the last change at 0:00), or the lineup's starter
+      const atStart = (an?.tenures[gr.teamId] || []).filter(t => t.st === 0);
+      const starter = atStart.length ? atStart[atStart.length - 1].playerId : (sd.luBy.get(g.id) || []).find(l => l.teamId === gr.teamId && l.starter)?.playerId;
+      if (starter === gr.playerId) r.gs++;
       r.toi += gr.toi;
       r.sa += gr.sa;
       r.ga += gr.ga;
@@ -160,15 +277,68 @@ export function goalieTotals(sd: SeasonData, s: ResolvedSettings): GoalieTotals[
       else if (gr.decision === 'OTL') r.otl++;
       else if (gr.decision === 'SOL') r.sol++;
     }
+    if (!an) continue;
+    // a goalie's assists and penalty minutes, and shootout shots faced
+    for (const gl of an.goals) {
+      for (const aid of [gl.assist1Id, gl.assist2Id]) {
+        const r = aid ? m.get(`${aid}:${gl.teamId}`) : undefined;
+        if (r) r.a++;
+      }
+    }
+    for (const e of sd.evBy.get(g.id) || []) {
+      const r = e.type === 'penalty' && e.playerId ? m.get(`${e.playerId}:${e.teamId}`) : undefined;
+      if (r) r.pim += e.pim || 0;
+    }
+    for (const so of sd.soBy?.get(g.id) || []) {
+      const defending = so.teamId === g.homeTeamId ? g.awayTeamId : g.homeTeamId;
+      const r = so.goalieId ? m.get(`${so.goalieId}:${defending}`) : undefined;
+      if (!r) continue;
+      r.soSa++;
+      if (so.scored) r.soGa++;
+    }
   }
   const gameLen = s.periods.count * s.periods.minutes * 60;
-  return [...m.values()].map(r => ({
+  return [...m.values()].map(r => finishGoalie(r, gameLen));
+}
+
+/** A goalie's rates from the counts. `gameLen`: seconds in a regulation game. */
+function finishGoalie(r: GoalieAcc, gameLen: number): GoalieTotals {
+  return {
     ...r,
     sv: r.sa - r.ga,
     svPct: r.sa ? (r.sa - r.ga) / r.sa : null,
     gaa: r.toi ? (r.ga * gameLen) / r.toi : null,
     min: Math.round(r.toi / 60),
-  }));
+    soSvPct: r.soSa ? (r.soSa - r.soGa) / r.soSa : null,
+  };
+}
+
+const SKATER_COUNTS = [
+  'gp', 'g', 'a', 'pts', 'pim', 'ppg', 'ppa', 'ppp', 'shg', 'sha', 'shp', 'evg', 'evp', 'gwg', 'otg', 'eng', 'a1', 'a2', 'hat', 'mpg',
+  'pm', 'pen', 'maj', 'mis', 'sog', 'toi', 'hits', 'blk', 'fow', 'fol', 'tk', 'gv', 'soAtt', 'soG',
+] as const;
+const GOALIE_COUNTS = ['gp', 'gs', 'w', 'l', 'otl', 'sol', 'toi', 'sa', 'ga', 'so', 'soSa', 'soGa', 'a', 'pim'] as const;
+
+const addUp = <K extends string>(keys: readonly K[], rows: Record<K, number>[]) =>
+  Object.fromEntries(keys.map(k => [k, rows.reduce((n, r) => n + (r[k] || 0), 0)])) as Record<K, number>;
+
+/** Several lines of one skater's numbers (seasons, teams) as one: the counts added up, the rates worked out again. */
+export function combineSkaters(rows: SkaterTotals[]): SkaterTotals {
+  const t = addUp(SKATER_COUNTS, rows);
+  // average time on ice is over the games that have a time: get those back from each line
+  const toiGames = rows.reduce((n, r) => n + (r.atoi ? r.toi / r.atoi : 0), 0);
+  const fo = t.fow + t.fol;
+  return {
+    ...t, playerId: rows[0]?.playerId ?? 0, teamId: rows[0]?.teamId ?? 0,
+    ptsPg: t.gp ? t.pts / t.gp : 0, gPg: t.gp ? t.g / t.gp : 0, pimPg: t.gp ? t.pim / t.gp : 0,
+    shPct: t.sog ? t.g / t.sog : null, atoi: toiGames ? t.toi / toiGames : null,
+    foPct: fo ? t.fow / fo : null, soPct: t.soAtt ? t.soG / t.soAtt : null,
+  };
+}
+
+/** Several lines of one goalie's numbers as one. `gameLen`: seconds in a regulation game. */
+export function combineGoalies(rows: GoalieTotals[], gameLen: number): GoalieTotals {
+  return finishGoalie({ ...addUp(GOALIE_COUNTS, rows), playerId: rows[0]?.playerId ?? 0, teamId: rows[0]?.teamId ?? 0 }, gameLen);
 }
 
 export interface TeamTotals {

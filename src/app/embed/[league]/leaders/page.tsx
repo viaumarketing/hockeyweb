@@ -6,6 +6,7 @@ import { TeamLogo } from '@/components/hockey/TeamLogo';
 import { EmbedFrame } from '@/components/site/embed/EmbedFrame';
 import { fixed, pct } from '@/lib/hockey/format';
 import { goalieStatsFor, leadersFor, skaterStatsFor, standingsFor, type TeamLite } from '@/lib/hockey/queries';
+import { statShown } from '@/lib/hockey/stat-catalog';
 import { pickLeaders } from '@/lib/hockey/stats';
 import { getCurrentSeason, getLeagueBySlug, leagueAbsoluteUrl } from '@/lib/leagues';
 import { embedLimit, LEADER_CATS, leaderCats, showHeader, type LeaderCat } from '@/lib/site/embed';
@@ -42,7 +43,10 @@ export default async function EmbedLeaders({ params, searchParams }: PageProps<'
     svpct: L.svPct.map(r => ({ ...r, value: pct(r.svPct) })),
     wins: L.wins.map(r => ({ ...r, value: String(r.w) })),
   };
-  const shown = cats.filter(c => lists[c].length);
+  // a category whose stat the league turned off isn't shown (points, goals, assists and wins always are)
+  const on = league.rules.playerStats;
+  const off: Partial<Record<LeaderCat, boolean>> = { gaa: !statShown(on, 'goalie', 'gaa'), svpct: !statShown(on, 'goalie', 'svPct') };
+  const shown = cats.filter(c => lists[c].length && !off[c]);
 
   return (
     <EmbedFrame league={league} site={site} header={header} title={team ? `${team.name} leaders` : `Leaders · ${season.name}`} more={more}>

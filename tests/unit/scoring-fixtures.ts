@@ -24,6 +24,7 @@ export const rules: SheetRules = {
     { name: 'Fighting', classId: 3, active: true },
     { name: 'Misconduct', classId: 4, active: true },
   ],
+  stats: { inputs: ['shots', 'toiSeconds'], plusMinus: true },
 };
 
 const p = (playerId: number, teamId: number, number: string, position: string, extra: Partial<RosterPlayer> = {}): RosterPlayer => ({

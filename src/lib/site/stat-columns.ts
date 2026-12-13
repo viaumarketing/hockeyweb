@@ -1,6 +1,7 @@
 // The columns of the stats tables (skaters, goalies, teams): labels, what each means, how it
 // sorts and reads. Shared by the stats pages, the embeds and the API's CSV. Pure.
 import { fixed, pct, plusMinus, toi } from '@/lib/hockey/format';
+import { STATS, type StatKind } from '@/lib/hockey/stat-catalog';
 import type { GoalieTotals, SkaterTotals, TeamTotals } from '@/lib/hockey/stats';
 
 export type SortDir = 'asc' | 'desc';
@@ -18,40 +19,93 @@ export interface StatColumn<R> {
 }
 
 const n = (v: number | null | undefined) => (v == null ? null : v);
+const pct1 = (v: number | null) => (v == null ? '-' : (v * 100).toFixed(1));
 
-export const SKATER_COLUMNS: StatColumn<SkaterTotals>[] = [
-  { key: 'gp', label: 'GP', title: 'Games played', value: r => r.gp },
-  { key: 'g', label: 'G', title: 'Goals', value: r => r.g },
-  { key: 'a', label: 'A', title: 'Assists', value: r => r.a },
-  { key: 'pts', label: 'PTS', title: 'Points', value: r => r.pts },
-  { key: 'pm', label: '+/-', title: 'Plus/minus', value: r => r.pm, text: r => plusMinus(r.pm), optional: rows => rows.some(r => r.pm !== 0) },
-  { key: 'pim', label: 'PIM', title: 'Penalty minutes', value: r => r.pim },
-  { key: 'ppg', label: 'PPG', title: 'Power-play goals', value: r => r.ppg },
-  { key: 'ppp', label: 'PPP', title: 'Power-play points', value: r => r.ppp },
-  { key: 'shg', label: 'SHG', title: 'Short-handed goals', value: r => r.shg },
-  { key: 'gwg', label: 'GWG', title: 'Game-winning goals', value: r => r.gwg },
-  { key: 'sog', label: 'SOG', title: 'Shots on goal', value: r => r.sog, optional: rows => rows.some(r => r.sog > 0) },
-  { key: 'shPct', label: 'S%', title: 'Shooting percentage', value: r => n(r.shPct), text: r => (r.shPct == null ? '-' : (r.shPct * 100).toFixed(1)), optional: rows => rows.some(r => r.sog > 0) },
-  { key: 'atoi', label: 'TOI/GP', title: 'Average time on ice', value: r => n(r.atoi), text: r => toi(r.atoi), optional: rows => rows.some(r => r.toi > 0) },
-  { key: 'ptsPg', label: 'P/GP', title: 'Points per game', value: r => r.ptsPg, text: r => fixed(r.ptsPg, 2) },
-];
+type Cell<R> = Omit<StatColumn<R>, 'key' | 'label' | 'title'>;
 
-export const GOALIE_COLUMNS: StatColumn<GoalieTotals>[] = [
-  { key: 'gp', label: 'GP', title: 'Games played', value: r => r.gp },
-  { key: 'w', label: 'W', title: 'Wins', value: r => r.w },
-  { key: 'l', label: 'L', title: 'Losses', value: r => r.l },
-  { key: 'otl', label: 'OTL', title: 'Overtime losses', value: r => r.otl },
-  { key: 'sol', label: 'SOL', title: 'Shootout losses', value: r => r.sol, optional: rows => rows.some(r => r.sol > 0) },
-  { key: 'min', label: 'MIN', title: 'Minutes played', value: r => r.min },
-  { key: 'sa', label: 'SA', title: 'Shots against', value: r => r.sa },
-  { key: 'ga', label: 'GA', title: 'Goals against', value: r => r.ga, lowFirst: true },
-  { key: 'sv', label: 'SV', title: 'Saves', value: r => r.sv },
-  { key: 'svPct', label: 'SV%', title: 'Save percentage', value: r => n(r.svPct), text: r => pct(r.svPct) },
-  { key: 'gaa', label: 'GAA', title: 'Goals-against average', value: r => n(r.gaa), text: r => fixed(r.gaa, 2), lowFirst: true },
-  { key: 'so', label: 'SO', title: 'Shutouts', value: r => r.so },
-];
+/** Columns from the stat catalog (labels, titles, order), with how each reads its value. */
+function fromCatalog<R>(kind: StatKind, cells: Record<string, Cell<R>>): StatColumn<R>[] {
+  return STATS[kind].map(d => {
+    const c = cells[d.key];
+    if (!c) throw new Error(`No column for the ${kind} stat "${d.key}"`);
+    return { key: d.key, label: d.label, title: d.title, ...c };
+  });
+}
 
-const pctText = (v: number | null) => (v == null ? '-' : (v * 100).toFixed(1));
+const any = <R,>(f: (r: R) => number) => (rows: R[]) => rows.some(r => f(r) > 0);
+
+export const SKATER_COLUMNS: StatColumn<SkaterTotals>[] = fromCatalog<SkaterTotals>('skater', {
+  gp: { value: r => r.gp },
+  g: { value: r => r.g },
+  a: { value: r => r.a },
+  pts: { value: r => r.pts },
+  pm: { value: r => r.pm, text: r => plusMinus(r.pm), optional: rows => rows.some(r => r.pm !== 0) },
+  pim: { value: r => r.pim },
+  pimPg: { value: r => r.pimPg, text: r => fixed(r.pimPg, 2), lowFirst: true },
+  pen: { value: r => r.pen },
+  maj: { value: r => r.maj },
+  mis: { value: r => r.mis },
+  evg: { value: r => r.evg },
+  evp: { value: r => r.evp },
+  ppg: { value: r => r.ppg },
+  ppa: { value: r => r.ppa },
+  ppp: { value: r => r.ppp },
+  shg: { value: r => r.shg },
+  sha: { value: r => r.sha },
+  shp: { value: r => r.shp },
+  gwg: { value: r => r.gwg },
+  otg: { value: r => r.otg },
+  eng: { value: r => r.eng },
+  a1: { value: r => r.a1 },
+  a2: { value: r => r.a2 },
+  hat: { value: r => r.hat },
+  mpg: { value: r => r.mpg },
+  sog: { value: r => r.sog, optional: any(r => r.sog) },
+  shPct: { value: r => n(r.shPct), text: r => pct1(r.shPct), optional: any(r => r.sog) },
+  atoi: { value: r => n(r.atoi), text: r => toi(r.atoi), optional: any(r => r.toi) },
+  hits: { value: r => r.hits, optional: any(r => r.hits) },
+  blk: { value: r => r.blk, optional: any(r => r.blk) },
+  fow: { value: r => r.fow, optional: any(r => r.fow + r.fol) },
+  fol: { value: r => r.fol, optional: any(r => r.fow + r.fol) },
+  foPct: { value: r => n(r.foPct), text: r => pct1(r.foPct), optional: any(r => r.fow + r.fol) },
+  tk: { value: r => r.tk, optional: any(r => r.tk) },
+  gv: { value: r => r.gv, lowFirst: true, optional: any(r => r.gv) },
+  soAtt: { value: r => r.soAtt, optional: any(r => r.soAtt) },
+  soG: { value: r => r.soG, optional: any(r => r.soAtt) },
+  soPct: { value: r => n(r.soPct), text: r => pct1(r.soPct), optional: any(r => r.soAtt) },
+  ptsPg: { value: r => r.ptsPg, text: r => fixed(r.ptsPg, 2) },
+  gPg: { value: r => r.gPg, text: r => fixed(r.gPg, 2) },
+});
+
+export const GOALIE_COLUMNS: StatColumn<GoalieTotals>[] = fromCatalog<GoalieTotals>('goalie', {
+  gp: { value: r => r.gp },
+  gs: { value: r => r.gs },
+  w: { value: r => r.w },
+  l: { value: r => r.l },
+  otl: { value: r => r.otl },
+  sol: { value: r => r.sol, optional: any(r => r.sol) },
+  min: { value: r => r.min },
+  sa: { value: r => r.sa },
+  ga: { value: r => r.ga, lowFirst: true },
+  sv: { value: r => r.sv },
+  svPct: { value: r => n(r.svPct), text: r => pct(r.svPct) },
+  gaa: { value: r => n(r.gaa), text: r => fixed(r.gaa, 2), lowFirst: true },
+  so: { value: r => r.so },
+  soSa: { value: r => r.soSa, optional: any(r => r.soSa) },
+  soGa: { value: r => r.soGa, lowFirst: true, optional: any(r => r.soSa) },
+  soSvPct: { value: r => n(r.soSvPct), text: r => pct(r.soSvPct), optional: any(r => r.soSa) },
+  a: { value: r => r.a },
+  pim: { value: r => r.pim },
+});
+
+/** The columns of the stats a league shows (its settings' keys); every column without them. */
+export function shownColumns<R>(cols: StatColumn<R>[], shown?: readonly string[] | null): StatColumn<R>[] {
+  if (!shown) return cols;
+  const on = new Set(shown);
+  return cols.filter(c => on.has(c.key));
+}
+
+const pctText = pct1;
 
 export const TEAM_COLUMNS: StatColumn<TeamTotals>[] = [
   { key: 'gp', label: 'GP', title: 'Games played', value: r => r.gp },
@@ -69,9 +123,9 @@ export const TEAM_COLUMNS: StatColumn<TeamTotals>[] = [
   { key: 'pimpg', label: 'PIM/GP', title: 'Penalty minutes per game', value: r => r.pimpg, text: r => fixed(r.pimpg, 1), lowFirst: true },
 ];
 
-/** The columns worth showing for these rows. */
-export function visibleColumns<R>(cols: StatColumn<R>[], rows: R[]): StatColumn<R>[] {
-  return cols.filter(c => !c.optional || c.optional(rows));
+/** The columns worth showing for these rows: of the stats a league shows (`shown`), those with something to show. */
+export function visibleColumns<R>(cols: StatColumn<R>[], rows: R[], shown?: readonly string[] | null): StatColumn<R>[] {
+  return shownColumns(cols, shown).filter(c => !c.optional || c.optional(rows));
 }
 
 export function cellText<R>(c: StatColumn<R>, r: R): string {

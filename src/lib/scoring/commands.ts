@@ -15,6 +15,8 @@ const strength = z.enum(['EV', 'PP', 'SH', 'EN', 'PS']);
 const note = z.string().trim().max(300).nullable().optional();
 const onIce = z.array(id).max(6);
 const number = z.string().trim().max(4).nullable();
+/** a count typed in for one player in one game (hits, faceoffs won, ...) */
+const tally = z.number().int().min(0).max(99).nullable().optional();
 
 export const CLOCK_ACTIONS = ['start', 'stop', 'set', 'resume', 'end-period', 'next-period', 'prev-period'] as const;
 export type ClockAction = (typeof CLOCK_ACTIONS)[number];
@@ -77,6 +79,7 @@ export const CommandSchema = z.discriminatedUnion('type', [
     type: z.literal('player.stats'), playerId: id,
     shots: z.number().int().min(0).max(60).nullable().optional(),
     toiSeconds: z.number().int().min(0).max(14_400).nullable().optional(),
+    hits: tally, blocks: tally, faceoffsWon: tally, faceoffsLost: tally, takeaways: tally, giveaways: tally,
   }),
   z.object({ type: z.literal('shootout.add'), teamId: id, shooterId: optPlayer, goalieId: optPlayer, scored: z.boolean() }),
   z.object({ type: z.literal('shootout.delete'), attemptId: rowId }),

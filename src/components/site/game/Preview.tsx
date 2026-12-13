@@ -7,6 +7,7 @@ import { Card, CardHeader } from '@/components/ui/Card';
 import { cx } from '@/lib/cx';
 import { formatDay, formatTime } from '@/lib/dates';
 import { fixed, pct } from '@/lib/hockey/format';
+import { type PlayerStatSettings, statShown } from '@/lib/hockey/stat-catalog';
 import { leagueTeams, type GameRow, type TeamLite } from '@/lib/hockey/queries';
 import type { Matchup } from '@/lib/site/game';
 import { ordinal } from '@/lib/text';
@@ -65,7 +66,9 @@ export function TaleOfTheTape({ away, home, m }: { away: TeamLite; home: TeamLit
   );
 }
 
-function Watch({ side, team, playerHref }: { side: Side; team: TeamLite; playerHref: Href }) {
+function Watch({ side, team, playerHref, stats }: { side: Side; team: TeamLite; playerHref: Href; stats: PlayerStatSettings }) {
+  const gaa = statShown(stats, 'goalie', 'gaa');
+  const sv = statShown(stats, 'goalie', 'svPct');
   return (
     <div className="min-w-0">
       <h3 className="mb-2 flex items-center gap-2 text-sm font-semibold text-slate-900"><TeamLogo team={team} size={20} />{team.city} {team.name}</h3>
@@ -88,7 +91,10 @@ function Watch({ side, team, playerHref }: { side: Side; team: TeamLite; playerH
               <Link href={playerHref(r.playerId)} className="block truncate text-sm font-medium text-slate-900 hover:underline">{r.player.name}</Link>
               <p className="text-xs text-slate-500">G · {r.w}-{r.l}-{r.otl + r.sol}</p>
             </div>
-            <span className="text-right text-sm tabular-nums text-slate-700"><span className="font-bold text-slate-900">{fixed(r.gaa, 2)}</span> GAA<span className="block text-xs text-slate-500">{pct(r.svPct)} SV%</span></span>
+            <span className="text-right text-sm tabular-nums text-slate-700">
+              {gaa ? <><span className="font-bold text-slate-900">{fixed(r.gaa, 2)}</span> GAA</> : <><span className="font-bold text-slate-900">{r.w}</span> W</>}
+              {sv && <span className="block text-xs text-slate-500">{pct(r.svPct)} SV%</span>}
+            </span>
           </li>
         ))}
       </ul>
@@ -96,13 +102,13 @@ function Watch({ side, team, playerHref }: { side: Side; team: TeamLite; playerH
   );
 }
 
-export function PlayersToWatch({ away, home, m, playerHref }: { away: TeamLite; home: TeamLite; m: Matchup; playerHref: Href }) {
+export function PlayersToWatch({ away, home, m, playerHref, stats }: { away: TeamLite; home: TeamLite; m: Matchup; playerHref: Href; stats: PlayerStatSettings }) {
   return (
     <Card>
       <CardHeader title="Players to watch" />
       <div className="grid gap-6 p-5 sm:grid-cols-2">
-        <Watch side={m.away} team={away} playerHref={playerHref} />
-        <Watch side={m.home} team={home} playerHref={playerHref} />
+        <Watch side={m.away} team={away} playerHref={playerHref} stats={stats} />
+        <Watch side={m.home} team={home} playerHref={playerHref} stats={stats} />
       </div>
     </Card>
   );

@@ -5,16 +5,17 @@
 //
 // seedShowcase loads one of these leagues on its own for a live site (DEMO_LEAGUE, or
 // `npm run db:demo-league`): no accounts, nothing for sale, free video.
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { db, type Tx } from '@/db';
 import {
-  cameras, divisions, gameEvents, gameLineups, games, gameShots, leagueBilling, leagueMembers, leagues, news, packageLeagues, packagePrices,
+  cameras, divisions, gameEvents, gameLineups, gamePlayerStats, games, gameShots, goalOnIce, leagueBilling, leagueMembers, leagues, news, packageLeagues, packagePrices,
   packages, payments, players, promoCodes, purchases, rosterEntries, seasons, seasonTeams, sponsors, teamFollows, teams, users,
   venues, videos,
 } from '@/db/schema';
 import type { LeagueSettings } from '@/db/schema/types';
 import { hashPassword } from '@/lib/auth/password';
 import { addDays, localParts, todayIn, zonedToUtc } from '@/lib/dates';
+import { demoCounts } from '@/lib/hockey/demo-counts';
 import { createDefaultPenalties, DEFAULT_TYPES } from '@/lib/hockey/penalties';
 import { playerSearchName } from '@/lib/text';
 import { writeRecap } from '@/lib/scoring/recap';
@@ -97,6 +98,9 @@ interface LeagueDef {
   settings: LeagueSettings;
 }
 
+
+/** The player stats the showcase league keeps beyond the standard ones (Office → Rules → Player stats). */
+const SHOWCASE_STATS: NonNullable<LeagueSettings['playerStats']> = { skater: { hits: true, blk: true, foPct: true }, goalie: { gs: true } };
 const LEAGUES: LeagueDef[] = [
   {
     slug: 'gljhl', name: 'Great Lakes Junior Hockey League', shortName: 'Great Lakes JHL', abbreviation: 'GLJHL', level: 'Junior A', region: 'Ontario',
@@ -112,7 +116,11 @@ const LEAGUES: LeagueDef[] = [
       ] },
     ],
     cycles: 4, spacing: 5,
-    settings: { periods: { count: 3, minutes: 20, otMinutes: 5, playoffOtMinutes: 20, shootout: true }, video: { access: 'package', gamePass: { enabled: true, amount: 799, currency: 'cad' } } },
+    settings: {
+      periods: { count: 3, minutes: 20, otMinutes: 5, playoffOtMinutes: 20, shootout: true }, video: { access: 'package', gamePass: { enabled: true, amount: 799, currency: 'cad' } },
+      // a junior league that keeps more: hits, blocked shots, faceoffs and goalies' starts
+      playerStats: SHOWCASE_STATS,
+    },
   },
   {
     slug: 'pswl', name: 'Prairie Senior Women’s League', shortName: 'Prairie Women’s', abbreviation: 'PSWL', level: 'Senior AAA', region: 'Manitoba',
@@ -125,7 +133,10 @@ const LEAGUES: LeagueDef[] = [
       ] },
     ],
     cycles: 5, spacing: 6,
-    settings: { periods: { count: 3, minutes: 20, otMinutes: 5, playoffOtMinutes: 20, shootout: true }, video: { access: 'package', gamePass: { enabled: true, amount: 599, currency: 'cad' } } },
+    settings: {
+      periods: { count: 3, minutes: 20, otMinutes: 5, playoffOtMinutes: 20, shootout: true }, video: { access: 'package', gamePass: { enabled: true, amount: 599, currency: 'cad' } },
+      playerStats: { skater: { evg: true, foPct: true } },
+    },
   },
   {
     slug: 'coastal-u15', name: 'Coastal U15 AAA League', shortName: 'Coastal U15', abbreviation: 'CU15', level: 'U15 AAA', region: 'British Columbia',
@@ -138,7 +149,11 @@ const LEAGUES: LeagueDef[] = [
       ] },
     ],
     cycles: 4, spacing: 7,
-    settings: { periods: { count: 3, minutes: 15, otMinutes: 5, playoffOtMinutes: 10, shootout: true }, recaps: { mode: 'draft', writer: 'template' }, video: { access: 'package', gamePass: { enabled: true, amount: 499, currency: 'cad' } } },
+    settings: {
+      periods: { count: 3, minutes: 15, otMinutes: 5, playoffOtMinutes: 10, shootout: true }, recaps: { mode: 'draft', writer: 'template' }, video: { access: 'package', gamePass: { enabled: true, amount: 499, currency: 'cad' } },
+      // a minor league keeps less: no plus/minus, shooting percentage or time on ice
+      playerStats: { skater: { pm: false, shPct: false, atoi: false } },
+    },
   },
 ];
 
@@ -309,13 +324,106 @@ export async function seedShowcase(slug: string): Promise<{ loaded: boolean; lea
     });
     return { loaded: true, ...b };
   });
-  if (!built.loaded) return { loaded: false, leagueId: built.leagueId };
+  if (!built.loaded) {
+    // loaded by an earlier version: its finished games get the player stats added since
+    const n = await upgradeShowcase(built.leagueId, def);
+    if (n) console.log(`[demo-league] ${def.name}: player stats filled in for ${n} games in ${Date.now() - t0} ms`);
+    return { loaded: false, leagueId: built.leagueId };
+  }
   if (built.lastFinal) {
     await writeRecap(built.lastFinal, { create: true })
       .catch(err => console.warn(`[demo-league] no recap for game ${built.lastFinal}: ${(err as Error).message}`));
   }
   console.log(`[demo-league] ${def.name} loaded at /${slug} in ${Date.now() - t0} ms`);
   return { loaded: true, leagueId: built.leagueId };
+}
+
+/**
+ * A showcase league loaded before its player stats grew gets them, once: for each finished game the
+ * numbers typed in after it (shots and time on ice where missing, hits, blocked shots, faceoffs,
+ * takeaways, giveaways) and who was on the ice for its goals, and the league keeps the showcase's
+ * choice of stats unless it has made its own. Only ever a demo league (settings.demo). Returns how
+ * many games got numbers.
+ */
+async function upgradeShowcase(leagueId: number, def: LeagueDef): Promise<number> {
+  return db.transaction(async tx => {
+    await tx.execute(sql`select pg_advisory_xact_lock(${SHOWCASE_LOCK})`);
+    const [lg] = await tx.select({ settings: leagues.settings, demo: sql<boolean>`coalesce((${leagues.settings} ->> 'demo') = 'true', false)` })
+      .from(leagues).where(eq(leagues.id, leagueId)).limit(1);
+    if (!lg?.demo) return 0;
+    const [had] = await tx.select({ n: sql<number>`count(*)::int` }).from(gamePlayerStats)
+      .innerJoin(games, eq(games.id, gamePlayerStats.gameId))
+      .where(and(eq(games.leagueId, leagueId), sql`${gamePlayerStats.hits} is not null`));
+    if (had.n > 0) return 0;
+    if (!lg.settings?.playerStats && def.settings.playerStats) {
+      await tx.update(leagues).set({ settings: { ...lg.settings, playerStats: def.settings.playerStats } }).where(eq(leagues.id, leagueId));
+    }
+    const finals = await tx.select({ id: games.id, homeTeamId: games.homeTeamId, awayTeamId: games.awayTeamId })
+      .from(games).where(and(eq(games.leagueId, leagueId), eq(games.status, 'final'))).orderBy(games.id);
+    if (!finals.length) return 0;
+    const ids = finals.map(g => g.id);
+    const lineups = await tx.select({ gameId: gameLineups.gameId, teamId: gameLineups.teamId, playerId: gameLineups.playerId, position: players.position })
+      .from(gameLineups).innerJoin(players, eq(players.id, gameLineups.playerId)).where(inArray(gameLineups.gameId, ids));
+    const goals = await tx.select({
+      id: gameEvents.id, gameId: gameEvents.gameId, teamId: gameEvents.teamId, playerId: gameEvents.playerId,
+      assist1Id: gameEvents.assist1Id, assist2Id: gameEvents.assist2Id, strength: gameEvents.strength,
+    }).from(gameEvents).where(and(inArray(gameEvents.gameId, ids), eq(gameEvents.type, 'goal'))).orderBy(gameEvents.period, gameEvents.elapsed, gameEvents.id);
+    const shots = await tx.select({ gameId: gameShots.gameId, teamId: gameShots.teamId, n: sql<number>`sum(${gameShots.shots})::int` })
+      .from(gameShots).where(inArray(gameShots.gameId, ids)).groupBy(gameShots.gameId, gameShots.teamId);
+    const counted = new Set((await tx.selectDistinct({ eventId: goalOnIce.eventId }).from(goalOnIce)
+      .innerJoin(gameEvents, eq(gameEvents.id, goalOnIce.eventId)).where(inArray(gameEvents.gameId, ids))).map(r => r.eventId));
+
+    const statRows: (typeof gamePlayerStats.$inferInsert)[] = [];
+    const onIceRows: (typeof goalOnIce.$inferInsert)[] = [];
+    const gameSeconds = (def.settings.periods?.count ?? 3) * (def.settings.periods?.minutes ?? 20) * 60;
+    for (const g of finals) {
+      const sk = lineups.filter(l => l.gameId === g.id && l.position !== 'G');
+      if (!sk.length) continue;
+      const mine = goals.filter(x => x.gameId === g.id);
+      const r = rng(g.id * 7919 + 13);
+      // the players on the ice for each goal: those in on it, two defencemen, then the rest
+      const onIce = (tid: number, must: (number | null)[], n: number) => {
+        const out = new Set(must.filter((x): x is number => !!x));
+        const team = sk.filter(l => l.teamId === tid);
+        const d = team.filter(l => l.position === 'D');
+        while (d.filter(l => out.has(l.playerId)).length < 2 && d.some(l => !out.has(l.playerId)) && out.size < n) {
+          const left = d.filter(l => !out.has(l.playerId));
+          out.add(left[Math.floor(r() * left.length)].playerId);
+        }
+        while (out.size < n && team.some(l => !out.has(l.playerId))) {
+          const left = team.filter(l => !out.has(l.playerId));
+          out.add(left[Math.floor(r() * left.length)].playerId);
+        }
+        return [...out];
+      };
+      for (const x of mine) {
+        if (counted.has(x.id)) continue;
+        const opp = x.teamId === g.homeTeamId ? g.awayTeamId : g.homeTeamId;
+        for (const pid of onIce(x.teamId, [x.playerId, x.assist1Id, x.assist2Id], x.strength === 'SH' ? 4 : 5)) onIceRows.push({ eventId: x.id, teamId: x.teamId, playerId: pid });
+        for (const pid of onIce(opp, [], x.strength === 'PP' ? 4 : 5)) onIceRows.push({ eventId: x.id, teamId: opp, playerId: pid });
+      }
+      const goalsBy = new Map<number, number>();
+      for (const x of mine) if (x.playerId) goalsBy.set(x.playerId, (goalsBy.get(x.playerId) || 0) + 1);
+      const shotsByTeam = new Map(shots.filter(x => x.gameId === g.id).map(x => [x.teamId, x.n]));
+      const teamOf = new Map(sk.map(l => [l.playerId, l.teamId]));
+      for (const [playerId, c] of demoCounts(sk, r, { gameSeconds, shotsByTeam, goalsBy })) {
+        statRows.push({ gameId: g.id, playerId, teamId: teamOf.get(playerId)!, ...c });
+      }
+    }
+    for (let i = 0; i < onIceRows.length; i += 2000) await tx.insert(goalOnIce).values(onIceRows.slice(i, i + 2000)).onConflictDoNothing();
+    for (let i = 0; i < statRows.length; i += 1000) {
+      // numbers already kept (the simulator keeps shots shot by shot) stay as they are
+      await tx.insert(gamePlayerStats).values(statRows.slice(i, i + 1000)).onConflictDoUpdate({
+        target: [gamePlayerStats.gameId, gamePlayerStats.playerId],
+        set: {
+          shots: sql`coalesce(${gamePlayerStats.shots}, excluded.shots)`, toiSeconds: sql`coalesce(${gamePlayerStats.toiSeconds}, excluded.toi_seconds)`,
+          hits: sql`excluded.hits`, blocks: sql`excluded.blocks`, faceoffsWon: sql`excluded.faceoffs_won`, faceoffsLost: sql`excluded.faceoffs_lost`,
+          takeaways: sql`excluded.takeaways`, giveaways: sql`excluded.giveaways`,
+        },
+      });
+    }
+    return new Set(statRows.map(x => x.gameId)).size;
+  });
 }
 
 /** Puck drop of the live game in a demo loaded now: about fifty minutes ago, when that is today and after 11:00. */
@@ -574,7 +682,32 @@ async function simulateGame(
       }
     }
   }
-  await tx.insert(gameEvents).values(events);
+  const saved = await tx.insert(gameEvents).values(events).returning({ id: gameEvents.id });
+
+  // who was on the ice for each goal (plus/minus): the players in on it, then two defencemen and forwards
+  const crand = rng(g.id * 7919 + 13);
+  const onIce = (tid: number, must: (number | null | undefined)[], n: number) => {
+    const out = new Set(must.filter((x): x is number => !!x));
+    const sk = skaters(tid);
+    const d = sk.filter(p => p.position === 'D');
+    while (d.filter(p => out.has(p.id)).length < 2 && d.some(p => !out.has(p.id)) && out.size < n) {
+      const left = d.filter(p => !out.has(p.id));
+      out.add(left[Math.floor(crand() * left.length)].id);
+    }
+    while (out.size < n && sk.some(p => !out.has(p.id))) {
+      const left = sk.filter(p => !out.has(p.id));
+      out.add(left[Math.floor(crand() * left.length)].id);
+    }
+    return [...out];
+  };
+  const onIceRows: (typeof goalOnIce.$inferInsert)[] = [];
+  events.forEach((e, i) => {
+    if (e.type !== 'goal') return;
+    const opp = e.teamId === H ? A : H;
+    for (const pid of onIce(e.teamId, [e.playerId, e.assist1Id, e.assist2Id], e.strength === 'SH' ? 4 : 5)) onIceRows.push({ eventId: saved[i].id, teamId: e.teamId, playerId: pid });
+    for (const pid of onIce(opp, [], e.strength === 'PP' ? 4 : 5)) onIceRows.push({ eventId: saved[i].id, teamId: opp, playerId: pid });
+  });
+  if (onIceRows.length) await tx.insert(goalOnIce).values(onIceRows);
 
   // shots by period (never fewer than the goals scored)
   const lastPeriod = live ? 2 : finalType === 'OT' || finalType === 'SO' ? 4 : 3;
@@ -591,6 +724,14 @@ async function simulateGame(
   await tx.insert(gameLineups).values([H, A].flatMap(tid => byTeam.get(tid)!.map(p => ({
     gameId: g.id, teamId: tid, playerId: p.id, number: p.number, starter: p.id === gh.id || p.id === ga.id,
   }))));
+  // what the scorekeeper typed in after the game: shots, time on ice, hits, blocks, faceoffs, ...
+  if (!live) {
+    const goalsBy = new Map<number, number>();
+    for (const e of events) if (e.type === 'goal' && e.playerId) goalsBy.set(e.playerId, (goalsBy.get(e.playerId) || 0) + 1);
+    const shotsByTeam = new Map([H, A].map(tid => [tid, shotRows.filter(x => x.teamId === tid).reduce((n, x) => n + (x.shots ?? 0), 0)]));
+    const counts = demoCounts([H, A].flatMap(tid => skaters(tid).map(p => ({ playerId: p.id, teamId: tid, position: p.position }))), crand, { gameSeconds: 3 * plen, shotsByTeam, goalsBy });
+    await tx.insert(gamePlayerStats).values([...counts].map(([playerId, c]) => ({ gameId: g.id, playerId, teamId: skaters(H).some(p => p.id === playerId) ? H : A, ...c })));
+  }
 
   let hs = count(H);
   let as = count(A);

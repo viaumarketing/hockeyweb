@@ -60,6 +60,13 @@ function Abbr({ team }: { team: ConsoleTeam }) {
   );
 }
 
+/** A team's faceoff percentage from its players' faceoffs won and lost. */
+function teamFoPct(rows: { fow: number | null; fol: number | null }[]): string {
+  const won = rows.reduce((n, r) => n + (r.fow ?? 0), 0);
+  const all = won + rows.reduce((n, r) => n + (r.fol ?? 0), 0);
+  return all ? ((100 * won) / all).toFixed(1) : '';
+}
+
 export function GameSheet({ state, detail, scorer }: { state: ConsoleState; detail: GameDetail; scorer: boolean }) {
   const { sheet, home, away, league, info } = state;
   const g = sheet.game;
@@ -286,9 +293,10 @@ export function GameSheet({ state, detail, scorer }: { state: ConsoleState; deta
                   {rows.length ? (
                     <Table head={<>
                       <th className={thn}>#</th><th className={th}>Player</th><th className={th}>Pos</th>
-                      <th className={thn}>G</th><th className={thn}>A</th><th className={thn}>P</th><th className={thn}>PIM</th>
+                      <th className={thn}>G</th><th className={thn}>A</th><th className={thn}>P</th>{detail.hasPim && <th className={thn}>PIM</th>}
                       {detail.hasPlusMinus && <th className={thn}>+/-</th>}
                       {detail.hasPlayerShots && <th className={thn}>SOG</th>}
+                      {detail.counts.map(c => <th key={c.key} className={thn} title={c.title}>{c.label}</th>)}
                       {detail.hasToi && <th className={thn}>TOI</th>}
                     </>}>
                       {rows.map(r => (
@@ -303,9 +311,10 @@ export function GameSheet({ state, detail, scorer }: { state: ConsoleState; deta
                           <td className={tdn}>{r.g || ''}</td>
                           <td className={tdn}>{r.a || ''}</td>
                           <td className={cx(tdn, 'font-semibold')}>{r.pts || ''}</td>
-                          <td className={tdn}>{r.pim || ''}</td>
+                          {detail.hasPim && <td className={tdn}>{r.pim || ''}</td>}
                           {detail.hasPlusMinus && <td className={tdn}>{r.pm ? plusMinus(r.pm) : ''}</td>}
                           {detail.hasPlayerShots && <td className={tdn}>{r.sog ?? ''}</td>}
+                          {detail.counts.map(c => <td key={c.key} className={tdn}>{r[c.key] == null ? '' : c.pct ? (r[c.key]! * 100).toFixed(1) : r[c.key]}</td>)}
                           {detail.hasToi && <td className={tdn}>{r.toi != null ? mmss(r.toi) : ''}</td>}
                         </tr>
                       ))}
@@ -316,9 +325,10 @@ export function GameSheet({ state, detail, scorer }: { state: ConsoleState; deta
                         <td className={tdn}>{sum('g')}</td>
                         <td className={tdn}>{sum('a')}</td>
                         <td className={tdn}>{sum('pts')}</td>
-                        <td className={tdn}>{sum('pim')}</td>
+                        {detail.hasPim && <td className={tdn}>{sum('pim')}</td>}
                         {detail.hasPlusMinus && <td className={td} />}
                         {detail.hasPlayerShots && <td className={tdn}>{rows.reduce((n, r) => n + (r.sog ?? 0), 0) || ''}</td>}
+                        {detail.counts.map(c => <td key={c.key} className={tdn}>{c.pct ? teamFoPct(rows) : rows.reduce((n, r) => n + (r[c.key] ?? 0), 0) || ''}</td>)}
                         {detail.hasToi && <td className={td} />}
                       </tr>
                     </Table>

@@ -1,11 +1,12 @@
 // The scoring rules: what each console command does to a game sheet, and what it may not do.
 // Pure (no database, no clock of its own), so the console runs it to show a change the moment it
 // is made, the server runs the very same code to save it (server.ts), and the tests run it freely.
+import { TRACKED_INPUTS } from '@/lib/hockey/stat-catalog';
 import { type Command, FINAL_OK, PREGAME_OK } from './commands';
 import { goalieAt } from './strength';
 import { gameTime, MAX_PERIOD, ordinal, periodLabel, periodLen, remainingMs } from './time';
 import {
-  type ChangeKind, type Effect, type ReduceContext, type RosterPlayer, type Sheet, type SheetEvent,
+  type ChangeKind, type Effect, type PlayerStatRow, type ReduceContext, type RosterPlayer, type Sheet, type SheetEvent,
   type SheetRules, STRENGTHS, type Strength,
 } from './types';
 
@@ -243,7 +244,7 @@ export function applyCommand(input: Sheet, cmd: Command, ctx: ReduceContext): Re
   const bumpPlayerShots = (pid: number, tid: number, delta: number) => {
     let r = s.pstats.find(x => x.playerId === pid);
     if (!r) {
-      r = { playerId: pid, teamId: tid, shots: null, toiSeconds: null };
+      r = blankStatRow(pid, tid);
       s.pstats.push(r);
     }
     r.teamId = tid;
@@ -528,12 +529,11 @@ export function applyCommand(input: Sheet, cmd: Command, ctx: ReduceContext): Re
       if (!tid) fail('That player is not in this game');
       let r = s.pstats.find(x => x.playerId === cmd.playerId);
       if (!r) {
-        r = { playerId: cmd.playerId, teamId: tid!, shots: null, toiSeconds: null };
+        r = blankStatRow(cmd.playerId, tid!);
         s.pstats.push(r);
       }
-      if (cmd.shots !== undefined) r.shots = cmd.shots;
-      if (cmd.toiSeconds !== undefined) r.toiSeconds = cmd.toiSeconds;
-      if (r.shots == null && r.toiSeconds == null) s.pstats = s.pstats.filter(x => x.playerId !== cmd.playerId);
+      for (const k of TRACKED_INPUTS) if (cmd[k] !== undefined) r[k] = cmd[k];
+      if (TRACKED_INPUTS.every(k => r[k] == null)) s.pstats = s.pstats.filter(x => x.playerId !== cmd.playerId);
       break;
     }
 
@@ -680,6 +680,11 @@ export function blankEvent(id: number, type: SheetEvent['type'], teamId: number,
     playerId: null, assist1Id: null, assist2Id: null, strength: null, penaltyClassId: null, infraction: null, pim: null, servedById: null, note: null,
     ...rest,
   };
+}
+
+/** A player's numbers for one game before any are typed in. */
+export function blankStatRow(playerId: number, teamId: number): PlayerStatRow {
+  return { playerId, teamId, shots: null, toiSeconds: null, hits: null, blocks: null, faceoffsWon: null, faceoffsLost: null, takeaways: null, giveaways: null };
 }
 
 /** A penalty made consistent: its minutes follow its length (the league's penalty classes). */

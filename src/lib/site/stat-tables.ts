@@ -11,6 +11,8 @@ export interface TableQuery {
   pos?: string | null;
   sort?: string | null;
   dir?: SortDir | null;
+  /** the stats the league shows (league.rules.playerStats); every column without it */
+  shown?: readonly string[] | null;
 }
 
 export interface Table<R> {
@@ -21,7 +23,7 @@ export interface Table<R> {
 }
 
 function order<R>(rows: R[], all: StatColumn<R>[], q: TableQuery, fallback: string, tiebreak: (a: R, b: R) => number): Table<R> {
-  const cols = visibleColumns(all, rows);
+  const cols = visibleColumns(all, rows, q.shown);
   const key = q.sort && cols.some(c => c.key === q.sort) ? q.sort : fallback;
   const dir = q.dir ?? (cols.find(c => c.key === key)?.lowFirst ? 'asc' : 'desc');
   return { rows: sortRows(rows, cols, key, dir, tiebreak), cols, key, dir };

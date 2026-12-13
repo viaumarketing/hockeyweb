@@ -25,6 +25,8 @@ export const GET = route<{ slug: string; kind: string }>(async (url, { slug, kin
   const pos = q.get('pos');
   const dir: SortDir | null = q.get('dir') === 'asc' ? 'asc' : q.get('dir') === 'desc' ? 'desc' : null;
   const query = { teamId: team?.id, pos: pos === 'F' || pos === 'D' ? pos : null, sort: q.get('sort'), dir };
+  // only the stats the league shows (Office → Rules → Player stats)
+  const stats = league.rules.playerStats;
   const limit = intQuery(url, 'limit', 100, 1, 1000);
   const offset = intQuery(url, 'offset', 0, 0, 100_000);
   const asCsv = q.get('format') === 'csv';
@@ -33,7 +35,7 @@ export const GET = route<{ slug: string; kind: string }>(async (url, { slug, kin
   const meta = { season: seasonJson(season), type, team: team ? teamJson(team) : null };
 
   if (kind === 'skaters') {
-    const t = skaterTable(await skaterStatsFor(league, season.id, type), query);
+    const t = skaterTable(await skaterStatsFor(league, season.id, type), { ...query, shown: stats.skater });
     if (asCsv) return file(csv(['Player', 'Team', 'Pos'], t.cols, t.rows, r => [r.player.name, r.team.abbr, r.position]), 'text/csv; charset=utf-8', 300, name, true);
     return json({
       ...meta, sort: t.key, dir: t.dir, total: t.rows.length, columns: t.cols.map(c => ({ key: c.key, label: c.label, title: c.title })),
@@ -44,7 +46,7 @@ export const GET = route<{ slug: string; kind: string }>(async (url, { slug, kin
     }, 300);
   }
   if (kind === 'goalies') {
-    const t = goalieTable(await goalieStatsFor(league, season.id, type), query);
+    const t = goalieTable(await goalieStatsFor(league, season.id, type), { ...query, shown: stats.goalie });
     if (asCsv) return file(csv(['Goalie', 'Team'], t.cols, t.rows, r => [r.player.name, r.team.abbr]), 'text/csv; charset=utf-8', 300, name, true);
     return json({
       ...meta, sort: t.key, dir: t.dir, total: t.rows.length, columns: t.cols.map(c => ({ key: c.key, label: c.label, title: c.title })),

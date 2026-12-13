@@ -32,6 +32,7 @@ import { mapUrl } from '@/lib/site/links';
 import { heightValue } from '@/lib/site/table-sort';
 import { teamSiteUrls, teamSponsors } from '@/lib/site/teamsite';
 import { newsList } from '@/lib/site/news';
+import { type PlayerStatSettings, statShown } from '@/lib/hockey/stat-catalog';
 import { GOALIE_COLUMNS, SKATER_COLUMNS, visibleColumns } from '@/lib/site/stat-columns';
 import { findTeam, teamPageData, type TeamPageData } from '@/lib/site/teams';
 import { cleanUrl, contrastText, ordinal, safeColor } from '@/lib/text';
@@ -85,7 +86,7 @@ export async function TeamPage({ site, teamKey, searchParams, home }: { site: Si
         ) : tab === 'schedule' ? (
           <ScheduleTab site={site} team={team} data={data} base={base} seasonParam={seasonParam} typeParam={one(searchParams.type)} gameHref={gameHref} />
         ) : tab === 'stats' ? (
-          <StatsTab data={data} playerHref={playerHref} seasonName={season.name} />
+          <StatsTab data={data} playerHref={playerHref} seasonName={season.name} stats={league.rules.playerStats} />
         ) : (
           <div className="grid gap-6 lg:grid-cols-3">
             <div className="min-w-0 space-y-8 lg:col-span-2">
@@ -152,7 +153,7 @@ export async function TeamPage({ site, teamKey, searchParams, home }: { site: Si
                   <StandingsTable site={site} rows={division.rows} variant="compact" highlight={team.id} caption={`${division.name} standings`} short />
                 </Card>
               )}
-              <LeadersCard data={data} playerHref={playerHref} />
+              <LeadersCard data={data} playerHref={playerHref} stats={league.rules.playerStats} />
               <TeamStatsCard data={data} all={allStats} />
               {data.venue && (
                 <Card>
@@ -308,8 +309,11 @@ function LeaderLine({ label, name, photoKey, href: link, value, sub }: { label: 
   );
 }
 
-export function LeadersCard({ data, playerHref }: { data: TeamPageData; playerHref: (id: number) => string }) {
-  const { points, goals, assists, plusMinus: pm, goalie } = data.leaders;
+export function LeadersCard({ data, playerHref, stats }: { data: TeamPageData; playerHref: (id: number) => string; stats: PlayerStatSettings }) {
+  const { points, goals, assists, goalie } = data.leaders;
+  const pm = statShown(stats, 'skater', 'pm') ? data.leaders.plusMinus : null;
+  const gaa = statShown(stats, 'goalie', 'gaa');
+  const sv = statShown(stats, 'goalie', 'svPct');
   if (!points && !goalie) return null;
   return (
     <Card>
@@ -325,8 +329,8 @@ export function LeadersCard({ data, playerHref }: { data: TeamPageData; playerHr
             name={goalie.player.name}
             photoKey={goalie.player.photoKey}
             href={playerHref(goalie.playerId)}
-            value={fixed(goalie.gaa, 2)}
-            sub={`${goalie.w}-${goalie.l}-${goalie.otl + goalie.sol} · ${pct(goalie.svPct)} SV% · GAA`}
+            value={gaa ? fixed(goalie.gaa, 2) : String(goalie.w)}
+            sub={`${goalie.w}-${goalie.l}-${goalie.otl + goalie.sol}${sv ? ` · ${pct(goalie.svPct)} SV%` : ''} · ${gaa ? 'GAA' : 'wins'}`}
           />
         )}
       </ul>
@@ -576,7 +580,7 @@ export function ScheduleTab({ site, team, data, base, seasonParam, typeParam, ga
   );
 }
 
-export function StatsTab({ data, playerHref, seasonName }: { data: TeamPageData; playerHref: (id: number) => string; seasonName: string }) {
+export function StatsTab({ data, playerHref, seasonName, stats }: { data: TeamPageData; playerHref: (id: number) => string; seasonName: string; stats: PlayerStatSettings }) {
   if (!data.skaters.length && !data.goalies.length) {
     return <Empty title="No stats yet">Player stats for {seasonName} appear here after the team's first game.</Empty>;
   }
@@ -587,7 +591,7 @@ export function StatsTab({ data, playerHref, seasonName }: { data: TeamPageData;
           <CardHeader title="Skaters" subtitle={`${seasonName} regular season`} />
           <StatTable
             rows={data.skaters}
-            columns={visibleColumns(SKATER_COLUMNS, data.skaters)}
+            columns={visibleColumns(SKATER_COLUMNS, data.skaters, stats.skater)}
             rowKey={r => r.playerId}
             caption="Skater stats"
             clientSort
@@ -600,7 +604,7 @@ export function StatsTab({ data, playerHref, seasonName }: { data: TeamPageData;
           <CardHeader title="Goalies" subtitle={`${seasonName} regular season`} />
           <StatTable
             rows={data.goalies}
-            columns={visibleColumns(GOALIE_COLUMNS, data.goalies)}
+            columns={visibleColumns(GOALIE_COLUMNS, data.goalies, stats.goalie)}
             rowKey={r => r.playerId}
             caption="Goalie stats"
             clientSort

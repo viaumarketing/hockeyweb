@@ -195,7 +195,7 @@ export async function TeamSiteStats({ site, sp }: { site: Site; sp: SP }) {
           </FilterForm>
         ) : undefined}
       />
-      {!season || !data ? <NoSeason /> : <StatsTab data={data} playerHref={id => href(site, `/players/${id}`)} seasonName={season.name} />}
+      {!season || !data ? <NoSeason /> : <StatsTab data={data} playerHref={id => href(site, `/players/${id}`)} seasonName={season.name} stats={site.league.rules.playerStats} />}
     </Page>
   );
 }

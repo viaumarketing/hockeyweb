@@ -162,7 +162,9 @@ export class ConsoleStore {
       // a page more than two minutes old came from the device's copy: its server time is stale
       const stale = Math.abs(initial.serverNow - Date.now()) > 120_000;
       if (saved?.v === 1 && saved.base?.sheet?.game?.id === initial.sheet.game.id && saved.base.sheet.game.version > initial.sheet.game.version) {
-        this.set({ base: { ...initial, ...saved.base }, sheet: saved.base.sheet, offset: stale ? Number(saved.offset) || 0 : this.snap.offset });
+        // a copy kept before the league's player stats reached the console keeps this page's rules
+        const rules = saved.base.rules?.stats ? saved.base.rules : initial.rules;
+        this.set({ base: { ...initial, ...saved.base, rules }, sheet: saved.base.sheet, offset: stale ? Number(saved.offset) || 0 : this.snap.offset });
         return true;
       }
       if (stale) this.set({ offset: saved?.v === 1 ? Number(saved.offset) || 0 : 0 });

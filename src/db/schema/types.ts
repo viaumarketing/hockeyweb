@@ -25,6 +25,8 @@ export interface LeagueSettings {
   recaps?: { mode?: 'draft' | 'publish' | 'off'; writer?: 'template' | 'claude' };
   /** Default puck-drop time for new games (HH:MM, league time). */
   defaultGameTime?: string;
+  /** Player stats turned on or off from their defaults, by kind and key (src/lib/hockey/stat-catalog.ts). */
+  playerStats?: { skater?: Record<string, boolean>; goalie?: Record<string, boolean> };
   /** Every game of the league's history is on the site: career milestones and big nights show. */
   historyComplete?: boolean;
   /** Waiver rule (see the waivers module). */

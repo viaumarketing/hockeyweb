@@ -50,6 +50,13 @@
       "when": 1797197126528,
       "tag": "0006_public",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797201514644,
+      "tag": "0007_player_stats",
+      "breakpoints": true
     }
   ]
 }

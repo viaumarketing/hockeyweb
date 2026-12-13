@@ -1,9 +1,11 @@
 'use client';
-// Players' shots on goal and time on ice: typed in after the game (or kept shot by shot when this
-// device asks for the shooter), or pasted from a timekeeping sheet. They show on the box score and
-// in the players' stats.
+// The numbers kept for each player in a game, as the league chose under Office → Rules → Player
+// stats: shots on goal, time on ice, hits, blocked shots, faceoffs, takeaways and giveaways. Typed
+// in after the game (shots can also be kept shot by shot when this device asks for the shooter), and
+// time on ice can be pasted from a timekeeping sheet. They show on the box score and in the stats.
 import { ClipboardPaste, Crosshair } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { TRACKED_INPUT_LABELS, type TrackedInput } from '@/lib/hockey/stat-catalog';
 import { cx } from '@/lib/cx';
 import { parseToi, parseToiPaste } from '@/lib/scoring/checks';
 import { shotsFor } from '@/lib/scoring/format';
@@ -13,21 +15,25 @@ import { Btn, inputCls, PlayerGrid, Sheet, TeamChip } from './parts';
 
 const cell = cx(inputCls, 'h-11 px-2 text-center tabular-nums');
 
-function StatInput({ value, onSave, kind, label, disabled }: { value: number | null; onSave: (v: number | null) => void; kind: 'shots' | 'toi'; label: string; disabled: boolean }) {
-  const shown = value == null ? '' : kind === 'toi' ? mmss(value) : String(value);
+/** The most the console takes for one player in one game (the command allows the same). */
+const MAX: Record<Exclude<TrackedInput, 'toiSeconds'>, number> = { shots: 60, hits: 99, blocks: 99, faceoffsWon: 99, faceoffsLost: 99, takeaways: 99, giveaways: 99 };
+
+function StatInput({ value, onSave, input, label, disabled }: { value: number | null; onSave: (v: number | null) => void; input: TrackedInput; label: string; disabled: boolean }) {
+  const toi = input === 'toiSeconds';
+  const shown = value == null ? '' : toi ? mmss(value) : String(value);
   const [text, setText] = useState(shown);
   const [bad, setBad] = useState(false);
   useEffect(() => setText(shown), [shown]);
   const commit = () => {
     const t = text.trim();
-    const v = !t ? null : kind === 'toi' ? parseToi(t) : /^\d{1,2}$/.test(t) ? Number(t) : null;
+    const v = !t ? null : toi ? parseToi(t) : /^\d{1,2}$/.test(t) && Number(t) <= MAX[input as keyof typeof MAX] ? Number(t) : null;
     if (t && v == null) return setBad(true);
     setBad(false);
     if (v !== value) onSave(v);
   };
   return (
-    <input aria-label={label} className={cx(cell, kind === 'toi' ? 'w-24' : 'w-16', bad && 'ring-2 ring-red-400')} value={text} disabled={disabled}
-      inputMode={kind === 'toi' ? 'text' : 'numeric'} placeholder={kind === 'toi' ? 'mm:ss' : '–'} autoComplete="off"
+    <input aria-label={label} className={cx(cell, toi ? 'w-24' : 'w-14', bad && 'ring-2 ring-red-400')} value={text} disabled={disabled}
+      inputMode={toi ? 'text' : 'numeric'} placeholder={toi ? 'mm:ss' : '–'} autoComplete="off"
       onChange={e => setText(e.target.value)} onBlur={commit} onKeyDown={e => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }} />
   );
 }
@@ -35,6 +41,7 @@ function StatInput({ value, onSave, kind, label, disabled }: { value: number | n
 function TeamStats({ teamId }: { teamId: number }) {
   const api = useConsoleApi();
   const { sheet } = api;
+  const inputs = api.rules.stats.inputs;
   const t = api.team(teamId);
   const players = api.dressed(teamId);
   const [paste, setPaste] = useState<string | null>(null);
@@ -42,7 +49,7 @@ function TeamStats({ teamId }: { teamId: number }) {
   const credited = sheet.pstats.filter(r => r.teamId === teamId).reduce((n, r) => n + (r.shots ?? 0), 0);
   const total = shotsFor(sheet, teamId);
   const ro = api.readOnly || sheet.game.status === 'final';
-  const save = (playerId: number, patch: { shots?: number | null; toiSeconds?: number | null }) => api.run({ type: 'player.stats', playerId, ...patch }, 'Player stats', { quiet: true });
+  const save = (playerId: number, patch: Partial<Record<TrackedInput, number | null>>) => api.run({ type: 'player.stats', playerId, ...patch }, 'Player stats', { quiet: true });
   const fill = () => {
     const { rows, skipped } = parseToiPaste(paste ?? '', players.map(p => ({ playerId: p.playerId, number: p.number || null })));
     let n = 0;
@@ -55,32 +62,37 @@ function TeamStats({ teamId }: { teamId: number }) {
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <TeamChip team={t} />
         <h3 className="font-display text-xl font-bold uppercase">{t.city} {t.name}</h3>
-        <span className={cx('ml-auto text-sm', credited > total ? 'text-amber-200' : 'text-slate-400')}>{credited} of {total} shots credited to players</span>
+        {inputs.includes('shots') && <span className={cx('ml-auto text-sm', credited > total ? 'text-amber-200' : 'text-slate-400')}>{credited} of {total} shots credited to players</span>}
       </div>
       {players.length ? (
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="text-left text-slate-400">
-              <th className="w-12 py-1 font-semibold">#</th><th className="py-1 font-semibold">Player</th>
-              <th className="w-16 py-1 text-center font-semibold">SOG</th><th className="w-24 py-1 text-center font-semibold">TOI</th>
-            </tr>
-          </thead>
-          <tbody>
-            {players.map(p => {
-              const r = stat(p.playerId);
-              return (
-                <tr key={p.playerId} className="border-t border-white/5">
-                  <td className="score py-1 text-lg">{p.number || '–'}</td>
-                  <td className="truncate py-1">{p.name}{p.position === 'G' ? <span className="text-slate-400"> · G</span> : null}</td>
-                  <td className="py-1 text-center"><StatInput kind="shots" label={`Shots for ${p.name}`} value={r?.shots ?? null} disabled={ro} onSave={v => save(p.playerId, { shots: v })} /></td>
-                  <td className="py-1 text-center"><StatInput kind="toi" label={`Time on ice for ${p.name}`} value={r?.toiSeconds ?? null} disabled={ro} onSave={v => save(p.playerId, { toiSeconds: v })} /></td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+        <div className="-mx-1 overflow-x-auto px-1">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="text-left text-slate-400">
+                <th className="w-12 py-1 font-semibold">#</th><th className="py-1 font-semibold">Player</th>
+                {inputs.map(k => <th key={k} className={cx('py-1 text-center font-semibold', k === 'toiSeconds' ? 'w-24' : 'w-14')}><abbr title={TRACKED_INPUT_LABELS[k].title} className="no-underline">{TRACKED_INPUT_LABELS[k].label}</abbr></th>)}
+              </tr>
+            </thead>
+            <tbody>
+              {players.map(p => {
+                const r = stat(p.playerId);
+                return (
+                  <tr key={p.playerId} className="border-t border-white/5">
+                    <td className="score py-1 text-lg">{p.number || '–'}</td>
+                    <td className="max-w-40 truncate py-1 pr-2">{p.name}{p.position === 'G' ? <span className="text-slate-400"> · G</span> : null}</td>
+                    {inputs.map(k => (
+                      <td key={k} className="px-0.5 py-1 text-center">
+                        <StatInput input={k} label={`${TRACKED_INPUT_LABELS[k].title} for ${p.name}`} value={r?.[k] ?? null} disabled={ro} onSave={v => save(p.playerId, { [k]: v })} />
+                      </td>
+                    ))}
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
       ) : <p className="rounded-xl bg-white/5 px-4 py-6 text-center text-slate-400">No players dressed for this team yet.</p>}
-      {!ro && players.length > 0 && (
+      {!ro && players.length > 0 && inputs.includes('toiSeconds') && (
         paste == null ? (
           <Btn className="mt-3 h-11" onClick={() => setPaste('')}><ClipboardPaste className="size-4" /> Paste time on ice</Btn>
         ) : (
@@ -98,20 +110,24 @@ function TeamStats({ teamId }: { teamId: number }) {
   );
 }
 
-/** The Players tab: shots and time on ice for each player, and whether this device asks for the shooter. */
+/** The Players tab: the numbers the league keeps for each player, and whether this device asks for the shooter. */
 export function PlayerStats({ shooters, onShooters }: { shooters: boolean; onShooters: (v: boolean) => void }) {
   const api = useConsoleApi();
   const g = api.sheet.game;
+  const inputs = api.rules.stats.inputs;
   return (
     <div className="space-y-4">
-      <label className="flex items-start gap-3 rounded-2xl bg-white/[0.04] p-4 ring-1 ring-inset ring-white/10">
-        <input type="checkbox" className="mt-1 size-5 accent-sky-400" checked={shooters} onChange={e => onShooters(e.target.checked)} />
-        <span>
-          <span className="flex items-center gap-2 font-semibold"><Crosshair className="size-4" /> Ask for the shooter on each shot</span>
-          <span className="block text-sm text-slate-400">On this device: tapping +1 asks who shot, and a goal counts as the scorer’s shot. Leave it off to count team shots only and type players’ shots here after the game.</span>
-        </span>
-      </label>
-      <div className="grid gap-4 xl:grid-cols-2">
+      {inputs.includes('shots') && (
+        <label className="flex items-start gap-3 rounded-2xl bg-white/[0.04] p-4 ring-1 ring-inset ring-white/10">
+          <input type="checkbox" className="mt-1 size-5 accent-sky-400" checked={shooters} onChange={e => onShooters(e.target.checked)} />
+          <span>
+            <span className="flex items-center gap-2 font-semibold"><Crosshair className="size-4" /> Ask for the shooter on each shot</span>
+            <span className="block text-sm text-slate-400">On this device: tapping +1 asks who shot, and a goal counts as the scorer’s shot. Leave it off to count team shots only and type players’ shots here after the game.</span>
+          </span>
+        </label>
+      )}
+      {/* two teams side by side while the tables are narrow; one above the other once they are wide */}
+      <div className={cx('grid gap-4', inputs.length <= 3 && 'xl:grid-cols-2')}>
         <TeamStats teamId={g.awayTeamId} />
         <TeamStats teamId={g.homeTeamId} />
       </div>

@@ -49,8 +49,10 @@ export const GET = route<{ slug: string; id: string }>(async (_url, { slug, id }
     })),
     stars: d.stars.map((s, i) => (s ? { star: i + 1, player: personJson(s), team: s.team?.abbr ?? null } : null)).filter(Boolean),
     lineups: d.hasLineups ? Object.fromEntries([A, H].map(tid => [tid === H ? 'home' : 'away', (d.lineups[tid] ?? []).map(p => ({
-      player: personJson(p), goals: p.g, assists: p.a, points: p.pts, pim: p.pim,
+      player: personJson(p), goals: p.g, assists: p.a, points: p.pts, ...(d.hasPim ? { pim: p.pim } : {}),
       ...(d.hasPlusMinus ? { plusMinus: p.pm } : {}), ...(d.hasPlayerShots ? { shots: p.sog } : {}), ...(d.hasToi ? { toi: p.toi } : {}),
+      // the counts the league keeps (hits, blocked shots, faceoffs, takeaways, giveaways), under the stats' keys
+      ...Object.fromEntries(d.counts.map(c => [c.key, p[c.key]])),
     }))])) : null,
     officials: crew.map(c => ({ name: c.name, role: c.role, number: c.number })),
     teams: { away: teamJson(g.away), home: teamJson(g.home) },

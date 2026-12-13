@@ -175,7 +175,7 @@ export async function TeamSiteHome({ site }: { site: Site }) {
                 <StandingsTable site={{ base: lb }} rows={division.rows} variant="compact" highlight={team.id} caption={`${division.name} standings`} short />
               </Card>
             )}
-            {data && <LeadersCard data={data} playerHref={playerHref} />}
+            {data && <LeadersCard data={data} playerHref={playerHref} stats={site.league.rules.playerStats} />}
           </aside>
         </div>
       </Page>

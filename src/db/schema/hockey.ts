@@ -270,13 +270,22 @@ export const gameLineups = pgTable('game_lineups', {
   starter: boolean().notNull().default(false),
 }, t => [primaryKey({ columns: [t.gameId, t.playerId] }), index('lineups_player_idx').on(t.playerId)]);
 
-/** Per-game numbers entered by the scorekeeper: shots on goal and time on ice (seconds). */
+/**
+ * Per-game numbers entered by the scorekeeper: shots on goal, time on ice (seconds), and the stats a
+ * league turns on to track (hits, blocked shots, faceoffs, takeaways, giveaways). Null: not entered.
+ */
 export const gamePlayerStats = pgTable('game_player_stats', {
   gameId: integer().notNull().references(() => games.id, { onDelete: 'cascade' }),
   playerId: integer().notNull().references(() => players.id, { onDelete: 'cascade' }),
   teamId: integer().notNull().references(() => teams.id),
   shots: integer(),
   toiSeconds: integer(),
+  hits: integer(),
+  blocks: integer(),
+  faceoffsWon: integer(),
+  faceoffsLost: integer(),
+  takeaways: integer(),
+  giveaways: integer(),
 }, t => [primaryKey({ columns: [t.gameId, t.playerId] })]);
 
 /** Commands the scorekeeper console already sent, by the id the device gave each: saved exactly once. */

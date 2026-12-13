@@ -162,7 +162,8 @@ export function GoalForm({ teamId: initialTeam, event, onClose }: { teamId: numb
           </Field>
         </div>
       </div>
-      <section className="mt-4 rounded-2xl bg-white/[0.04] ring-1 ring-inset ring-white/10">
+      {/* who was on the ice only counts for plus/minus: asked while the league shows it, or to fix a goal that has it */}
+      {(api.rules.stats.plusMinus || savedFor.length > 0 || savedAgainst.length > 0) && <section className="mt-4 rounded-2xl bg-white/[0.04] ring-1 ring-inset ring-white/10">
         <button type="button" className="flex w-full items-center gap-2 px-4 py-3 text-left font-semibold" aria-expanded={onIceOpen} onClick={() => setOnIceOpen(o => !o)}>
           <Users className="size-5 text-slate-400" /> On the ice (plus/minus)
           <span className="text-sm font-normal text-slate-400">{forIds.length || againstIds.length ? `${forIds.length} + ${againstIds.length} picked` : 'optional'}</span>
@@ -182,7 +183,7 @@ export function GoalForm({ teamId: initialTeam, event, onClose }: { teamId: numb
             </div>
           </div>
         )}
-      </section>
+      </section>}
     </Sheet>
   );
 }

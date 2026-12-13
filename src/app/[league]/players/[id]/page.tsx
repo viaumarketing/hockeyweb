@@ -20,6 +20,8 @@ import { cx } from '@/lib/cx';
 import { ageOn, formatDay } from '@/lib/dates';
 import { fixed, pct, plusMinus, posName, toi } from '@/lib/hockey/format';
 import { leagueTeams } from '@/lib/hockey/queries';
+import { type PlayerStatSettings, statShown } from '@/lib/hockey/stat-catalog';
+import { combineGoalies, combineSkaters, type GoalieTotals, type SkaterTotals } from '@/lib/hockey/stats';
 import { href } from '@/lib/leagues';
 import { publicSuspensions, versus, type GameBrief } from '@/lib/site/discipline';
 import { playerMilestones } from '@/lib/site/milestones';
@@ -27,6 +29,7 @@ import { playerMovement } from '@/lib/site/movement';
 import { intParam, one, siteOr404 } from '@/lib/site/params';
 import { getPlayer, playerPageData, type CareerLine, type PlayerPageData } from '@/lib/site/players';
 import type { SplitRow } from '@/lib/site/splits';
+import { cellText, GOALIE_COLUMNS, SKATER_COLUMNS, type StatColumn, visibleColumns } from '@/lib/site/stat-columns';
 import { mediaUrl } from '@/lib/storage-url';
 import { contrastText, safeColor } from '@/lib/text';
 
@@ -67,6 +70,7 @@ export default async function PlayerPage({ params, searchParams }: PageProps<'/[
   const site = await siteOr404(seg);
   const sp = await searchParams;
   const { league } = site;
+  const stats = league.rules.playerStats;
   const p = await getPlayer(league.id, intParam(id, 0));
   if (!p) notFound();
   const askedSeason = intParam(sp.season, 0);
@@ -148,18 +152,14 @@ export default async function PlayerPage({ params, searchParams }: PageProps<'/[
                   <StatBox label="Goals" value={sk.g} />
                   <StatBox label="Assists" value={sk.a} />
                   <StatBox label="Points" value={sk.pts} />
-                  {sk.pm !== 0 || d.career.some(c => c.skater && c.skater.pm !== 0) ? <StatBox label="+/-" value={plusMinus(sk.pm)} /> : <StatBox label="PP goals" value={sk.ppg} />}
-                  <StatBox label="PIM" value={sk.pim} />
+                  {seasonBoxes(sk, stats, sk.pm !== 0 || d.career.some(c => c.skater && c.skater.pm !== 0)).map(b => <StatBox key={b.label} label={b.label} value={b.value} />)}
                 </>
               )}
               {gl && (
                 <>
                   <StatBox label="Games" value={gl.gp} />
                   <StatBox label="Record" value={`${gl.w}-${gl.l}-${gl.otl + gl.sol}`} />
-                  <StatBox label="GAA" value={fixed(gl.gaa, 2)} />
-                  <StatBox label="SV%" value={pct(gl.svPct)} />
-                  <StatBox label="Shutouts" value={gl.so} />
-                  <StatBox label="Saves" value={gl.sv} />
+                  {goalieBoxes(gl, stats).map(b => <StatBox key={b.label} label={b.label} value={b.value} />)}
                 </>
               )}
             </div>
@@ -170,7 +170,7 @@ export default async function PlayerPage({ params, searchParams }: PageProps<'/[
           <div className="min-w-0 space-y-8 lg:col-span-2">
             <section aria-labelledby="career-title">
               <SectionTitle id="career-title" title="Career" />
-              {d.career.length ? <CareerTable d={d} teamHref={teamHref} gameLen={league.rules.periods.count * league.rules.periods.minutes * 60} /> : <Empty title="No seasons yet">{name}'s seasons appear here once on a roster.</Empty>}
+              {d.career.length ? <CareerTable d={d} teamHref={teamHref} gameLen={league.rules.periods.count * league.rules.periods.minutes * 60} stats={stats} /> : <Empty title="No seasons yet">{name}'s seasons appear here once on a roster.</Empty>}
             </section>
 
             <section aria-labelledby="log-title">
@@ -194,7 +194,7 @@ export default async function PlayerPage({ params, searchParams }: PageProps<'/[
                   ]}
                 />
               )}
-              {d.log.length ? <GameLog d={d} gameHref={gameHref} /> : <Empty title="No games yet">{d.logSeason ? `No ${d.type === 'playoff' ? 'playoff' : ''} games in ${d.logSeason.seasonName} yet.` : 'No games yet.'}</Empty>}
+              {d.log.length ? <GameLog d={d} gameHref={gameHref} stats={stats} /> : <Empty title="No games yet">{d.logSeason ? `No ${d.type === 'playoff' ? 'playoff' : ''} games in ${d.logSeason.seasonName} yet.` : 'No games yet.'}</Empty>}
             </section>
 
             {discipline.length > 0 && (
@@ -237,7 +237,7 @@ export default async function PlayerPage({ params, searchParams }: PageProps<'/[
             {d.splits.map(g => (
               <Card key={g.title}>
                 <CardHeader title={g.title} subtitle={d.logSeason ? `${d.logSeason.seasonName}${d.type === 'playoff' ? ' playoffs' : ''}` : undefined} />
-                <SplitTable rows={g.rows} goalie={d.isGoalie} />
+                <SplitTable rows={g.rows} goalie={d.isGoalie} stats={stats} />
               </Card>
             ))}
           </aside>
@@ -247,22 +247,47 @@ export default async function PlayerPage({ params, searchParams }: PageProps<'/[
   );
 }
 
-function CareerTable({ d, teamHref, gameLen }: { d: PlayerPageData; teamHref: (slug: string) => string; gameLen: number }) {
+/** The season card's last two boxes for a skater: the league's stats, plus/minus first when it is kept. */
+function seasonBoxes(sk: SkaterTotals, stats: PlayerStatSettings, hasPm: boolean): { label: string; value: string | number }[] {
+  const all: Record<string, { label: string; value: string | number }> = {
+    pm: { label: '+/-', value: plusMinus(sk.pm) }, ppg: { label: 'PP goals', value: sk.ppg }, pim: { label: 'PIM', value: sk.pim },
+    gwg: { label: 'Game winners', value: sk.gwg }, sog: { label: 'Shots', value: sk.sog }, shg: { label: 'SH goals', value: sk.shg },
+    hits: { label: 'Hits', value: sk.hits }, blk: { label: 'Blocks', value: sk.blk },
+  };
+  const order = [...(hasPm ? ['pm', 'pim', 'ppg'] : ['ppg', 'pim']), 'gwg', 'sog', 'shg', 'hits', 'blk'];
+  return order.filter(k => statShown(stats, 'skater', k)).slice(0, 2).map(k => all[k]);
+}
+
+/** The season card's last four boxes for a goalie. */
+function goalieBoxes(gl: GoalieTotals, stats: PlayerStatSettings): { label: string; value: string | number }[] {
+  const all: Record<string, { label: string; value: string | number }> = {
+    gaa: { label: 'GAA', value: fixed(gl.gaa, 2) }, svPct: { label: 'SV%', value: pct(gl.svPct) }, so: { label: 'Shutouts', value: gl.so },
+    sv: { label: 'Saves', value: gl.sv }, gs: { label: 'Starts', value: gl.gs }, min: { label: 'Minutes', value: gl.min }, sa: { label: 'Shots against', value: gl.sa },
+  };
+  return ['gaa', 'svPct', 'so', 'sv', 'gs', 'min', 'sa'].filter(k => statShown(stats, 'goalie', k)).slice(0, 4).map(k => all[k]);
+}
+
+function CareerTable({ d, teamHref, gameLen, stats }: { d: PlayerPageData; teamHref: (slug: string) => string; gameLen: number; stats: PlayerStatSettings }) {
   const goalie = d.isGoalie;
-  const hasPm = d.career.some(c => c.skater && c.skater.pm !== 0);
   const groups: [string, CareerLine[]][] = [
     ['Regular season', d.career.filter(c => c.type === 'regular')],
     ['Playoffs', d.career.filter(c => c.type === 'playoff' && (c.skater || c.goalie))],
   ];
+  // the league's stats, the same in both tables; GP has its own place after the team
+  const skCols = visibleColumns(SKATER_COLUMNS, d.career.flatMap(c => (c.skater ? [c.skater] : [])), stats.skater).filter(c => c.key !== 'gp');
+  const gCols = visibleColumns(GOALIE_COLUMNS, d.career.flatMap(c => (c.goalie ? [c.goalie] : [])), stats.goalie).filter(c => c.key !== 'gp');
+  const cols: StatColumn<never>[] = (goalie ? gCols : skCols) as StatColumn<never>[];
+  const line = (c: CareerLine) => (goalie ? c.goalie ?? combineGoalies([], gameLen) : c.skater ?? combineSkaters([]));
   return (
     <div className="space-y-4">
       {groups.filter(([, rows]) => rows.length).map(([title, rows]) => {
-        const sum = { gp: 0, g: 0, a: 0, pts: 0, pim: 0, pm: 0, w: 0, l: 0, otl: 0, sa: 0, ga: 0, so: 0, toi: 0 };
-        for (const c of rows) {
-          if (c.skater) Object.assign(sum, { gp: sum.gp + c.skater.gp, g: sum.g + c.skater.g, a: sum.a + c.skater.a, pts: sum.pts + c.skater.pts, pim: sum.pim + c.skater.pim, pm: sum.pm + c.skater.pm });
-          if (c.goalie) Object.assign(sum, { gp: sum.gp + c.goalie.gp, w: sum.w + c.goalie.w, l: sum.l + c.goalie.l, otl: sum.otl + c.goalie.otl + c.goalie.sol, sa: sum.sa + c.goalie.sa, ga: sum.ga + c.goalie.ga, so: sum.so + c.goalie.so, toi: sum.toi + c.goalie.toi });
-        }
+        const sum = goalie
+          ? combineGoalies(rows.flatMap(c => (c.goalie ? [c.goalie] : [])), gameLen)
+          : combineSkaters(rows.flatMap(c => (c.skater ? [c.skater] : [])));
         const seasonsPlayed = new Set(rows.map(r => r.seasonId)).size;
+        const cells = (r: object) => cols.map((c, i) => (
+          <td key={c.key} className={cx('num', c.key === 'pts' && 'font-semibold text-slate-900', i === cols.length - 1 && '!pr-4')}>{cellText(c, r as never)}</td>
+        ));
         return (
           <Card key={title}>
             <CardHeader title={title} className="py-2.5" />
@@ -273,37 +298,17 @@ function CareerTable({ d, teamHref, gameLen }: { d: PlayerPageData; teamHref: (s
                   <tr>
                     <th scope="col" className="sticky-col !pl-4">Season</th>
                     <th scope="col">Team</th>
-                    <th scope="col" className="num">GP</th>
-                    {goalie ? (
-                      <>
-                        <th scope="col" className="num">W</th><th scope="col" className="num">L</th><th scope="col" className="num" title="Overtime and shootout losses">OTL</th>
-                        <th scope="col" className="num">GAA</th><th scope="col" className="num">SV%</th><th scope="col" className="num !pr-4">SO</th>
-                      </>
-                    ) : (
-                      <>
-                        <th scope="col" className="num">G</th><th scope="col" className="num">A</th><th scope="col" className="num">PTS</th>
-                        {hasPm && <th scope="col" className="num">+/-</th>}<th scope="col" className="num !pr-4">PIM</th>
-                      </>
-                    )}
+                    <th scope="col" className="num"><abbr title="Games played" className="no-underline">GP</abbr></th>
+                    {cols.map((c, i) => <th key={c.key} scope="col" className={cx('num', i === cols.length - 1 && '!pr-4')}><abbr title={c.title} className="no-underline">{c.label}</abbr></th>)}
                   </tr>
                 </thead>
                 <tbody>
                   {rows.map(c => (
                     <tr key={`${c.seasonId}:${c.team.id}`}>
                       <td className="sticky-col !pl-4 font-medium text-slate-900">{c.seasonName}</td>
-                      <td><TeamCell team={c.team} href={teamHref(c.team.slug)} size={20} /></td>
-                      {goalie ? (
-                        <>
-                          <td className="num">{c.goalie?.gp ?? 0}</td><td className="num">{c.goalie?.w ?? 0}</td><td className="num">{c.goalie?.l ?? 0}</td>
-                          <td className="num">{c.goalie ? c.goalie.otl + c.goalie.sol : 0}</td><td className="num">{c.goalie ? fixed(c.goalie.gaa, 2) : '-'}</td>
-                          <td className="num">{c.goalie ? pct(c.goalie.svPct) : '-'}</td><td className="num !pr-4">{c.goalie?.so ?? 0}</td>
-                        </>
-                      ) : (
-                        <>
-                          <td className="num">{c.skater?.gp ?? 0}</td><td className="num">{c.skater?.g ?? 0}</td><td className="num">{c.skater?.a ?? 0}</td>
-                          <td className="num font-semibold text-slate-900">{c.skater?.pts ?? 0}</td>{hasPm && <td className="num">{plusMinus(c.skater?.pm ?? 0)}</td>}<td className="num !pr-4">{c.skater?.pim ?? 0}</td>
-                        </>
-                      )}
+                      <td><TeamCell team={c.team} href={teamHref(c.team.slug)} size={20} short /></td>
+                      <td className="num">{line(c).gp}</td>
+                      {cells(line(c))}
                     </tr>
                   ))}
                   {seasonsPlayed > 1 && (
@@ -311,16 +316,7 @@ function CareerTable({ d, teamHref, gameLen }: { d: PlayerPageData; teamHref: (s
                       <td className="sticky-col !pl-4">Totals</td>
                       <td className="text-slate-500">{seasonsPlayed} seasons</td>
                       <td className="num">{sum.gp}</td>
-                      {goalie ? (
-                        <>
-                          <td className="num">{sum.w}</td><td className="num">{sum.l}</td><td className="num">{sum.otl}</td>
-                          <td className="num">{sum.toi ? fixed((sum.ga * gameLen) / sum.toi, 2) : '-'}</td><td className="num">{sum.sa ? pct((sum.sa - sum.ga) / sum.sa) : '-'}</td><td className="num !pr-4">{sum.so}</td>
-                        </>
-                      ) : (
-                        <>
-                          <td className="num">{sum.g}</td><td className="num">{sum.a}</td><td className="num">{sum.pts}</td>{hasPm && <td className="num">{plusMinus(sum.pm)}</td>}<td className="num !pr-4">{sum.pim}</td>
-                        </>
-                      )}
+                      {cells(sum)}
                     </tr>
                   )}
                 </tbody>
@@ -333,11 +329,33 @@ function CareerTable({ d, teamHref, gameLen }: { d: PlayerPageData; teamHref: (s
   );
 }
 
-function GameLog({ d, gameHref }: { d: PlayerPageData; gameHref: (id: number) => string }) {
+type LogLine = PlayerPageData['log'][number];
+
+/** A skater's game log columns: the league's stats that a single game has. */
+const LOG_COLUMNS: { key: string; stat: string; label: string; title: string; text: (x: LogLine) => string; has?: (x: LogLine) => boolean; strong?: boolean }[] = [
+  { key: 'g', stat: 'g', label: 'G', title: 'Goals', text: x => String(x.g) },
+  { key: 'a', stat: 'a', label: 'A', title: 'Assists', text: x => String(x.a) },
+  { key: 'pts', stat: 'pts', label: 'PTS', title: 'Points', text: x => String(x.pts), strong: true },
+  { key: 'pm', stat: 'pm', label: '+/-', title: 'Plus/minus', text: x => plusMinus(x.pm), has: x => x.pm !== 0 },
+  { key: 'pim', stat: 'pim', label: 'PIM', title: 'Penalty minutes', text: x => String(x.pim) },
+  { key: 'sog', stat: 'sog', label: 'SOG', title: 'Shots on goal', text: x => (x.sog == null ? '-' : String(x.sog)), has: x => x.sog != null },
+  { key: 'hits', stat: 'hits', label: 'HIT', title: 'Hits', text: x => (x.hits == null ? '-' : String(x.hits)), has: x => x.hits != null },
+  { key: 'blk', stat: 'blk', label: 'BLK', title: 'Blocked shots', text: x => (x.blk == null ? '-' : String(x.blk)), has: x => x.blk != null },
+  { key: 'fow', stat: 'fow', label: 'FOW', title: 'Faceoffs won', text: x => (x.fow == null ? '-' : String(x.fow)), has: x => x.fow != null },
+  { key: 'fol', stat: 'fol', label: 'FOL', title: 'Faceoffs lost', text: x => (x.fol == null ? '-' : String(x.fol)), has: x => x.fol != null },
+  {
+    key: 'foPct', stat: 'foPct', label: 'FO%', title: 'Faceoff percentage',
+    text: x => ((x.fow ?? 0) + (x.fol ?? 0) ? ((100 * (x.fow ?? 0)) / ((x.fow ?? 0) + (x.fol ?? 0))).toFixed(1) : '-'), has: x => (x.fow ?? 0) + (x.fol ?? 0) > 0,
+  },
+  { key: 'tk', stat: 'tk', label: 'TK', title: 'Takeaways', text: x => (x.tk == null ? '-' : String(x.tk)), has: x => x.tk != null },
+  { key: 'gv', stat: 'gv', label: 'GV', title: 'Giveaways', text: x => (x.gv == null ? '-' : String(x.gv)), has: x => x.gv != null },
+  { key: 'toi', stat: 'atoi', label: 'TOI', title: 'Time on ice', text: x => toi(x.toi), has: x => x.toi != null },
+];
+
+function GameLog({ d, gameHref, stats }: { d: PlayerPageData; gameHref: (id: number) => string; stats: PlayerStatSettings }) {
   const goalie = d.isGoalie;
-  const hasSog = d.log.some(x => x.sog != null);
-  const hasPm = d.log.some(x => x.pm !== 0);
-  const hasToi = d.log.some(x => x.toi != null);
+  const cols = LOG_COLUMNS.filter(c => statShown(stats, 'skater', c.stat) && (!c.has || d.log.some(c.has)));
+  const gSv = statShown(stats, 'goalie', 'svPct');
   return (
     <Card>
       <div className="overflow-x-auto">
@@ -351,16 +369,9 @@ function GameLog({ d, gameHref }: { d: PlayerPageData; gameHref: (id: number) =>
               {goalie ? (
                 <>
                   <th scope="col" title="Decision">Dec</th><th scope="col" className="num">SA</th><th scope="col" className="num">GA</th>
-                  <th scope="col" className="num">SV%</th><th scope="col" className="num !pr-4">TOI</th>
+                  {gSv && <th scope="col" className="num">SV%</th>}<th scope="col" className="num !pr-4">TOI</th>
                 </>
-              ) : (
-                <>
-                  <th scope="col" className="num">G</th><th scope="col" className="num">A</th><th scope="col" className="num">PTS</th>
-                  {hasPm && <th scope="col" className="num">+/-</th>}<th scope="col" className={cx('num', !hasSog && !hasToi && '!pr-4')}>PIM</th>
-                  {hasSog && <th scope="col" className={cx('num', !hasToi && '!pr-4')}>SOG</th>}
-                  {hasToi && <th scope="col" className="num !pr-4">TOI</th>}
-                </>
-              )}
+              ) : cols.map((c, i) => <th key={c.key} scope="col" className={cx('num', i === cols.length - 1 && '!pr-4')}><abbr title={c.title} className="no-underline">{c.label}</abbr></th>)}
             </tr>
           </thead>
           <tbody>
@@ -383,16 +394,9 @@ function GameLog({ d, gameHref }: { d: PlayerPageData; gameHref: (id: number) =>
                   {goalie && x.goalie ? (
                     <>
                       <td>{x.goalie.decision ?? ''}</td><td className="num">{x.goalie.sa}</td><td className="num">{x.goalie.ga}</td>
-                      <td className="num">{pct(x.goalie.svPct)}</td><td className="num !pr-4">{toi(x.goalie.toi)}</td>
+                      {gSv && <td className="num">{pct(x.goalie.svPct)}</td>}<td className="num !pr-4">{toi(x.goalie.toi)}</td>
                     </>
-                  ) : (
-                    <>
-                      <td className="num">{x.g}</td><td className="num">{x.a}</td><td className="num font-semibold text-slate-900">{x.pts}</td>
-                      {hasPm && <td className="num">{plusMinus(x.pm)}</td>}<td className={cx('num', !hasSog && !hasToi && '!pr-4')}>{x.pim}</td>
-                      {hasSog && <td className={cx('num', !hasToi && '!pr-4')}>{x.sog ?? '-'}</td>}
-                      {hasToi && <td className="num !pr-4">{toi(x.toi)}</td>}
-                    </>
-                  )}
+                  ) : cols.map((c, i) => <td key={c.key} className={cx('num', c.strong && 'font-semibold text-slate-900', i === cols.length - 1 && '!pr-4')}>{c.text(x)}</td>)}
                 </tr>
               );
             })}
@@ -403,7 +407,9 @@ function GameLog({ d, gameHref }: { d: PlayerPageData; gameHref: (id: number) =>
   );
 }
 
-function SplitTable({ rows, goalie }: { rows: SplitRow[]; goalie: boolean }) {
+function SplitTable({ rows, goalie, stats }: { rows: SplitRow[]; goalie: boolean; stats: PlayerStatSettings }) {
+  const gaa = statShown(stats, 'goalie', 'gaa');
+  const sv = statShown(stats, 'goalie', 'svPct');
   return (
     <div className="overflow-x-auto">
       <table className="data-table">
@@ -412,7 +418,7 @@ function SplitTable({ rows, goalie }: { rows: SplitRow[]; goalie: boolean }) {
             <th scope="col" className="sticky-col !pl-4"><span className="sr-only">Split</span></th>
             <th scope="col" className="num">GP</th>
             {goalie ? (
-              <><th scope="col" className="num">W</th><th scope="col" className="num">GAA</th><th scope="col" className="num !pr-4">SV%</th></>
+              <><th scope="col" className={cx('num', !gaa && !sv && '!pr-4')}>W</th>{gaa && <th scope="col" className={cx('num', !sv && '!pr-4')}>GAA</th>}{sv && <th scope="col" className="num !pr-4">SV%</th>}</>
             ) : (
               <><th scope="col" className="num">G</th><th scope="col" className="num">A</th><th scope="col" className="num !pr-4">PTS</th></>
             )}
@@ -424,7 +430,7 @@ function SplitTable({ rows, goalie }: { rows: SplitRow[]; goalie: boolean }) {
               <td className="sticky-col max-w-44 truncate !pl-4 font-medium text-slate-800">{r.label}</td>
               <td className="num">{r.gp}</td>
               {goalie ? (
-                <><td className="num">{r.w}</td><td className="num">{fixed(r.gaa, 2)}</td><td className="num !pr-4">{pct(r.svPct)}</td></>
+                <><td className={cx('num', !gaa && !sv && '!pr-4')}>{r.w}</td>{gaa && <td className={cx('num', !sv && '!pr-4')}>{fixed(r.gaa, 2)}</td>}{sv && <td className="num !pr-4">{pct(r.svPct)}</td>}</>
               ) : (
                 <><td className="num">{r.g}</td><td className="num">{r.a}</td><td className="num !pr-4 font-semibold text-slate-900">{r.pts}</td></>
               )}

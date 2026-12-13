@@ -145,7 +145,7 @@ export default async function GamePage({ params }: PageProps<'/[league]/games/[i
             ) : preview ? (
               <>
                 <TaleOfTheTape away={d.away} home={d.home} m={preview} />
-                <PlayersToWatch away={d.away} home={d.home} m={preview} playerHref={playerHref} />
+                <PlayersToWatch away={d.away} home={d.home} m={preview} playerHref={playerHref} stats={league.rules.playerStats} />
               </>
             ) : null}
           </div>
