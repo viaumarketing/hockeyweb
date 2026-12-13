@@ -57,6 +57,7 @@ export default async function RosterPage({ params, searchParams }: PageProps<'/o
       items={[
         { href: b, label: 'Team' },
         { href: `${b}/roster`, label: 'Roster', active: true },
+        { href: `${b}/sponsors`, label: 'Sponsors' },
         { href: `${o.base}/games?team=${team.id}`, label: 'Games' },
       ]}
     />
