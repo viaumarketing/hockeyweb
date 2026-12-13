@@ -165,6 +165,7 @@ const TABLE_HIDE: Record<string, string[]> = {
   game_shots: ['game_id', 'team_id', 'period'],
   game_player_stats: ['game_id', 'team_id', 'player_id'],
   awards: ['award_type_id'],
+  trades: ['executed'],
   penalty_reviews: ['event_id', 'decided_by', 'decided_at'],
   incident_reports: ['decided_by', 'decided_at'],
 };
@@ -208,7 +209,7 @@ const LABELS: Record<string, string> = {
   high_team_id: 'Higher seed', low_team_id: 'Lower seed', opponent_id: 'Opponent', disabled_at: 'Turned off',
   email_verified_at: 'Email confirmed', platform_role: 'Platform role', password: 'Password',
   totp_enabled_at: 'Two-step sign-in', current_team: 'Current team', overall: 'Overall pick', pick: 'Pick',
-  original_team_id: 'Original team', skipped: 'Skipped', price_id: 'Price', package_id: 'Package',
+  original_team_id: 'Original team', skipped: 'Skipped', effective_date: 'Effective', price_id: 'Price', package_id: 'Package',
   cancel_at_period_end: 'Ends at the end of the period', canceled_at: 'Cancelled', current_period_end: 'Paid until',
 };
 const TABLE_LABELS: Record<string, Record<string, string>> = {
@@ -775,18 +776,20 @@ function lineFor(c: Change, N: Names): Built | null {
       break;
     }
     case 'trades': {
-      L.href = `${b}/movement`;
+      L.href = cur ? `${b}/movement/trades/${c.rowId}` : `${b}/movement/trades`;
       L.tradeId = Number(c.rowId);
-      if (c.op === 'insert') L.text = was.proposed_by_team_id != null ? `${abbrText(N, was.proposed_by_team_id)} proposed a trade` : 'Started a trade';
+      if (c.op === 'insert') L.text = was.proposed_by_team_id != null ? `${abbrText(N, was.proposed_by_team_id)} proposed a trade` : 'Recorded a trade';
       else if (c.op === 'delete') L.text = 'Deleted a trade';
-      else if (changed('status')) {
-        L.text = ({ approved: 'Approved the trade', rejected: 'Turned down the trade', cancelled: 'Cancelled the trade', league: 'Sent the trade to the league for approval' } as Record<string, string>)[str(n.status)] || 'Changed the trade';
+      else if (changed('status') && str(o.status) === 'approved') {
+        L.text = 'Undid the trade: everyone went back to their old team';
+      } else if (changed('status')) {
+        L.text = ({ approved: 'Approved the trade', rejected: 'Turned down the trade', cancelled: 'Withdrew the trade', league: 'Sent the trade to the league for approval' } as Record<string, string>)[str(n.status)] || 'Changed the trade';
         L.details = details(c, N, ['status', 'decided_by', 'decided_at']);
       } else { L.text = 'Changed the trade'; L.details = details(c, N); }
       break;
     }
     case 'trade_items': {
-      L.href = `${b}/movement`;
+      L.href = was.trade_id != null ? `${b}/movement/trades/${was.trade_id}` : `${b}/movement/trades`;
       L.tradeId = was.trade_id == null ? null : Number(was.trade_id);
       const what = was.player_id != null ? playerText(N, was.player_id) : str(was.description) || humanize(str(was.kind));
       L.text = `${c.op === 'insert' ? 'Added' : c.op === 'delete' ? 'Took out' : 'Changed'} a trade piece: ${what} (${abbrText(N, was.from_team_id)} to ${abbrText(N, was.to_team_id)})`;
@@ -794,7 +797,7 @@ function lineFor(c: Change, N: Names): Built | null {
     }
     case 'waivers': {
       const p = full(was) || (was.player_id != null ? playerText(N, was.player_id) : 'a player');
-      L.href = `${b}/movement`;
+      L.href = cur ? `${b}/movement/waivers/${c.rowId}` : `${b}/movement/waivers`;
       if (c.op === 'insert') L.text = `Put ${p} on waivers (${abbrText(N, was.team_id)})`;
       else if (c.op === 'delete') L.text = `Deleted the waiver of ${p}`;
       else if (changed('status')) L.text = ({ claimed: `${p} was claimed off waivers`, cleared: `${p} cleared waivers`, cancelled: `Took ${p} off waivers`, decide: `${p}’s waiver closed with claims to decide` } as Record<string, string>)[str(n.status)] || `Changed the waiver of ${p}`;
@@ -805,7 +808,7 @@ function lineFor(c: Change, N: Names): Built | null {
       const w = N.get('waivers', was.waiver_id);
       const p = full(w) || 'a player';
       const team = abbrText(N, was.team_id);
-      L.href = `${b}/movement`;
+      L.href = w ? `${b}/movement/waivers/${was.waiver_id}` : `${b}/movement/waivers`;
       if (c.op === 'insert') L.text = `${team} put in a claim for ${p}`;
       else if (c.op === 'delete') L.text = `Deleted ${team}’s claim for ${p}`;
       else if (changed('status')) L.text = ({ approved: `Approved ${team}’s claim for ${p}`, rejected: `Turned down ${team}’s claim for ${p}`, withdrawn: `${team} withdrew their claim for ${p}`, closed: `Closed ${team}’s claim for ${p}` } as Record<string, string>)[str(n.status)] || `Changed ${team}’s claim for ${p}`;
@@ -816,7 +819,7 @@ function lineFor(c: Change, N: Names): Built | null {
       const p = full(was) || (was.player_id != null ? playerText(N, was.player_id) : 'a player');
       const list = nameOf(N, 'player_lists', was.list_id);
       const team = was.team_id != null ? ` (${abbrText(N, was.team_id)})` : '';
-      L.href = `${b}/movement`;
+      L.href = N.get('player_lists', was.list_id) ? `${b}/movement/lists/${was.list_id}` : `${b}/movement/lists`;
       L.text = c.op === 'insert' ? `Added ${p} to the list ${list}${team}` : c.op === 'delete' ? `Took ${p} off the list ${list}${team}` : `Changed ${p} on the list ${list}${team}`;
       if (c.op === 'update') L.details = details(c, N);
       break;
@@ -879,7 +882,7 @@ function lineFor(c: Change, N: Names): Built | null {
       L.href = ({
         sponsors: `${b}/sponsors`, penalty_classes: `${b}/rules/penalties`, penalty_types: `${b}/rules/penalties`,
         award_types: `${b}/awards`, teams: cur ? `${b}/history?team=${c.rowId}` : null, divisions: `${b}/seasons`,
-        venues: `${b}/venues`, officials: `${b}/officials`, player_lists: `${b}/movement`, drafts: `${b}/movement`,
+        venues: `${b}/venues`, officials: `${b}/officials`, player_lists: cur ? `${b}/movement/lists/${c.rowId}` : `${b}/movement/lists`, drafts: `${b}/movement`,
         cameras: `${b}/video`, packages: `${b}/store`, package_prices: `${b}/store`, promo_codes: `${b}/store`,
         playoff_series: `${b}/playoffs`, home_dates: `${b}/schedule`, staff: `${b}/teams`,
       } as Record<string, string | null>)[c.table] ?? null;

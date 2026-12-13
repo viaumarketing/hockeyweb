@@ -11,6 +11,7 @@ import { mmss, periodLabel } from '@/lib/hockey/format';
 import { defineJob } from '@/lib/jobs';
 import { sendMail } from '@/lib/mail';
 import { leagueAdmins, penaltyToReview } from '@/lib/people/discipline';
+import { settleWaivers } from '@/lib/people/waivers';
 
 // ---------------------------------------------------------------------------------------------
 // Scheduled stories go live: the site's cached news is dropped at the story's time.
@@ -77,4 +78,18 @@ onGameEvent('people.discipline', async e => {
       button: { label: 'Open the review list', url: `${env.appUrl}/office/${league.slug}/discipline` },
     });
   }
+});
+
+// ---------------------------------------------------------------------------------------------
+// Waivers: when claims close, a player with claims goes to the league to decide; a player nobody
+// claimed is released. The office pages do the same when they open.
+// ---------------------------------------------------------------------------------------------
+
+defineJob({
+  name: 'people.waivers',
+  cron: '*/5 * * * *',
+  retryLimit: 0,
+  async run() {
+    for (const leagueId of await settleWaivers(null)) invalidateLeague(leagueId);
+  },
 });

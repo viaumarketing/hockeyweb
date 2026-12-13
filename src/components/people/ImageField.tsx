@@ -61,9 +61,9 @@ export function ImageField({ label = 'Picture', current, library, hint, fit = 'c
             }}
           />
           {library.length > 0 && (
-            <Select key={`lib-${k}`} name="libraryKey" aria-label="Or take one from the media library" defaultValue="" disabled={!!file}
+            <Select key={`lib-${k}`} name="libraryKey" aria-label="Pick a picture from the media library" title="Pick a picture from the media library" defaultValue="" disabled={!!file}
               onChange={e => { setPick(e.target.value); if (e.target.value) setRemove(false); }} className="h-9">
-              <option value="">Or take one from the media library…</option>
+              <option value="">From the library…</option>
               {library.map(m => <option key={m.key} value={m.key}>{m.name}</option>)}
             </Select>
           )}

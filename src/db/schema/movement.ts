@@ -1,6 +1,6 @@
 // Player movement: player lists (protected, affiliate, custom), the draft, trades and waivers.
 import {
-  boolean, date, index, integer, pgTable, primaryKey, text, unique,
+  boolean, date, index, integer, jsonb, pgTable, primaryKey, text, unique,
 } from 'drizzle-orm/pg-core';
 import { createdAt, id, ts } from './_helpers';
 import { leagues } from './leagues';
@@ -117,6 +117,10 @@ export const trades = pgTable('trades', {
   leagueNote: text(),
   decidedBy: integer().references(() => users.id, { onDelete: 'set null' }),
   decidedAt: ts(),
+  /** the day the players moved (an approved trade) */
+  effectiveDate: date(),
+  /** what approving it changed, so the league can undo it (see src/lib/people/trades.ts) */
+  executed: jsonb().$type<Record<string, unknown>>(),
   createdAt: createdAt(),
 }, t => [index('trades_league_idx').on(t.leagueId, t.status)]);
 
