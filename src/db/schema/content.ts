@@ -1,5 +1,5 @@
 // Content the site writes or keeps: game recaps, season awards.
-import { boolean, index, integer, jsonb, pgTable, text } from 'drizzle-orm/pg-core';
+import { boolean, index, integer, jsonb, pgTable, text, uniqueIndex } from 'drizzle-orm/pg-core';
 import { createdAt, id, ts } from './_helpers';
 import { leagues } from './leagues';
 import { games, news, players, seasons, teams } from './hockey';
@@ -43,3 +43,23 @@ export const awards = pgTable('awards', {
   createdBy: integer().references(() => users.id, { onDelete: 'set null' }),
   createdAt: createdAt(),
 }, t => [index('awards_season_idx').on(t.seasonId), index('awards_player_idx').on(t.playerId)]);
+
+/**
+ * Images in a league's media library: uploaded there, or with a story, a logo or a sponsor.
+ * Files are stored under a hash of their content, so the same image uploaded twice is one file.
+ */
+export const mediaFiles = pgTable('media_files', {
+  id: id(),
+  leagueId: integer().notNull().references(() => leagues.id, { onDelete: 'cascade' }),
+  key: text().notNull(),
+  /** the file's name when it was uploaded */
+  name: text().notNull(),
+  contentType: text().notNull(),
+  size: integer().notNull(),
+  /** what the picture shows, for screen readers */
+  alt: text(),
+  /** where it was uploaded: library | logo | news | sponsor */
+  source: text().notNull().default('library'),
+  uploadedBy: integer().references(() => users.id, { onDelete: 'set null' }),
+  createdAt: createdAt(),
+}, t => [uniqueIndex('media_files_key').on(t.leagueId, t.key), index('media_files_league_idx').on(t.leagueId, t.createdAt)]);
