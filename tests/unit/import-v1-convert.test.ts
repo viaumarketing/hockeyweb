@@ -129,7 +129,9 @@ describe('V1 settings', () => {
     expect(L.domains).toEqual({ league: ['coastalhockey.ca'], baseDomain: 'coastalhockey.ca' });
     expect(L.logo).toBe('/uploads/logo.png');
     expect(L.settings.waivers).toMatchObject({ on: true, places: ['BC', 'AB'], holidays: [{ date: '2026-12-25', name: 'Christmas' }, { date: '2027-01-01', name: null }] });
-    expect(L.settings).toMatchObject({ contactPhone: '555-0100', historyComplete: true, twoStepRequired: 'admin', scheduleMatchups: { mode: 'all' } });
+    expect(L.settings).toMatchObject({ historyComplete: true, twoStepRequired: 'admin', scheduleMatchups: { mode: 'all' } });
+    expect(L.settings).not.toHaveProperty('contactPhone');
+    expect(L.contactPhone).toBe('555-0100');
   });
 
   it('falls back on a time zone V2 does not know', () => {

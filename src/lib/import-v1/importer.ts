@@ -344,7 +344,8 @@ class Run {
         id: this.leagueId, slug: this.o.slug, name: L.name, shortName: L.shortName, abbreviation: L.abbreviation,
         timezone: L.timezone, status: this.o.hidden ? 'hidden' : 'active', listed: !this.o.hidden, logoKey,
         primaryColor: L.primaryColor, secondaryColor: L.secondaryColor, tagline: L.tagline, about: L.about,
-        websiteUrl: cleanUrl(this.settings.site_url), contactEmail: L.contactEmail, social: L.social, settings,
+        websiteUrl: cleanUrl(this.settings.site_url), contactEmail: L.contactEmail,
+        contactPhone: L.contactPhone, mailingAddress: L.mailingAddress, social: L.social, settings,
       }]);
       return { written: 1, note: `${L.name} (${L.timezone})` };
     });

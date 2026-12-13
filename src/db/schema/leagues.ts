@@ -30,6 +30,9 @@ export const leagues = pgTable('leagues', {
   about: text(),
   websiteUrl: text(),
   contactEmail: text(),
+  contactPhone: text(),
+  /** the league's mailing address, as lines */
+  mailingAddress: text(),
   social: jsonb().$type<SocialLinks>().notNull().default({}),
   settings: jsonb().$type<LeagueSettings>().notNull().default({}),
   sortOrder: integer().notNull().default(0),
