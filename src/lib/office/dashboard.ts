@@ -38,7 +38,20 @@ const NOUNS: Record<string, [string, string]> = {
   playoff_teams: ['playoff seed', 'playoff seeds'], home_dates: ['home date', 'home dates'], news: ['story', 'stories'], staff: ['staff member', 'staff'],
   sponsors: ['sponsor', 'sponsors'], suspensions: ['suspension', 'suspensions'], leagues: ['league setting', 'league settings'],
   league_members: ['staff role', 'staff roles'], game_lineups: ['lineup entry', 'lineup entries'], game_shots: ['shot count', 'shot counts'],
+  penalty_reviews: ['penalty review', 'penalty reviews'], incident_reports: ['incident report', 'incident reports'],
+  suspension_moves: ['suspension update', 'suspension updates'], media_files: ['media file', 'media files'], recaps: ['recap', 'recaps'],
+  cameras: ['camera', 'cameras'], videos: ['video', 'videos'], award_types: ['award', 'awards'], awards: ['award winner', 'award winners'],
+  trades: ['trade', 'trades'], trade_teams: ['trade detail', 'trade details'], trade_items: ['trade detail', 'trade details'],
+  waivers: ['waiver', 'waivers'], waiver_claims: ['waiver claim', 'waiver claims'], player_lists: ['list', 'lists'], list_entries: ['list entry', 'list entries'],
+  drafts: ['draft', 'drafts'], draft_picks: ['draft pick', 'draft picks'], draft_order: ['draft slot', 'draft slots'], draft_prospects: ['prospect', 'prospects'],
+  packages: ['package', 'packages'], package_prices: ['price', 'prices'], package_leagues: ['package league', 'package leagues'],
+  purchases: ['purchase', 'purchases'], payments: ['payment', 'payments'], penalty_classes: ['penalty class', 'penalty classes'],
+  penalty_types: ['penalty type', 'penalty types'], game_signoffs: ['sign-off', 'sign-offs'], shootout_attempts: ['shootout attempt', 'shootout attempts'],
+  goal_on_ice: ['on-ice entry', 'on-ice entries'], game_player_stats: ['player stat line', 'player stat lines'], league_domains: ['domain', 'domains'],
 };
+
+/** "a penalty review" / "an incident report" */
+const withArticle = (noun: string) => `${/^[aeiou]/i.test(noun) ? 'an' : 'a'} ${noun}`;
 const VERB: Record<string, string> = { insert: 'added', update: 'changed', delete: 'removed' };
 
 /** "changed 2 games and added a player" from the rows of one save. */
@@ -47,8 +60,9 @@ export function describeChange(rows: { tableName: string; op: string }[]): strin
   for (const r of rows) counts.set(`${r.op}|${r.tableName}`, (counts.get(`${r.op}|${r.tableName}`) || 0) + 1);
   const parts = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k, n]) => {
     const [op, table] = k.split('|');
-    const [one, many] = NOUNS[table] || [table.replace(/_/g, ' '), table.replace(/_/g, ' ')];
-    return `${VERB[op] || op} ${n === 1 ? `a ${one}` : `${n} ${many}`}`;
+    const plural = table.replace(/_/g, ' ');
+    const [one, many] = NOUNS[table] || [plural.replace(/ies$/, 'y').replace(/(?<!s)s$/, ''), plural];
+    return `${VERB[op] || op} ${n === 1 ? withArticle(one) : `${n} ${many}`}`;
   });
   const extra = counts.size > 3 ? ' and more' : '';
   return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}${extra}` : `${parts[0] || 'saved'}${extra}`;

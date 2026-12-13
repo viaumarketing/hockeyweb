@@ -37,7 +37,7 @@ export default async function PurchasesPage() {
   const billing = !!me?.cus && me.mode === stripeMode() && purchases.some(p => p.source === 'stripe');
 
   return (
-    <div className="mx-auto w-full max-w-5xl px-4 py-8 sm:px-6 sm:py-10">
+    <div>
       <PageHeader
         title="Packages & passes"
         subtitle="What you have, when it renews or ends, and your receipts."
