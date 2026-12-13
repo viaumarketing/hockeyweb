@@ -206,53 +206,60 @@ function TeamHeader({ site, team, data, siteUrl }: { site: Site; team: TeamRow; 
   const website = cleanUrl(team.website);
   const tickets = cleanUrl(team.ticketsUrl);
   const social = Object.entries(team.social || {}).map(([k, v]) => [k, cleanUrl(v as string)] as const).filter(([, v]) => !!v);
-  const facts = p
+  const facts: { label: string; value: string }[] = p
     ? [
-      `${p.row.w}-${p.row.l}-${p.row.otl + p.row.sol}${p.row.t ? `-${p.row.t}` : ''}`,
-      `${p.row.pts} pts`,
-      p.divRank ? `${ordinal(p.divRank)}${p.divName ? ` in ${p.divName}` : ''}` : null,
-      p.row.streak ? `Streak ${p.row.streak}` : null,
-    ].filter(Boolean)
+      { label: 'Record', value: `${p.row.w}-${p.row.l}-${p.row.otl + p.row.sol}${p.row.t ? `-${p.row.t}` : ''}` },
+      { label: 'Points', value: String(p.row.pts) },
+      ...(p.divRank ? [{ label: p.divName ? `In ${p.divName}` : 'Place', value: ordinal(p.divRank) }] : []),
+      ...(p.row.streak ? [{ label: 'Streak', value: p.row.streak }] : []),
+    ]
     : [];
   return (
     <div className="relative overflow-hidden" style={{ backgroundColor: primary, color: fg }}>
-      <div aria-hidden className="pointer-events-none absolute inset-0" style={{ background: `radial-gradient(42rem 20rem at 100% 0%, color-mix(in oklab, ${secondary} 45%, transparent), transparent 70%)` }} />
-      <div aria-hidden className="absolute inset-x-0 bottom-0 h-1" style={{ backgroundColor: secondary }} />
-      <div className="relative mx-auto flex max-w-7xl flex-col gap-5 px-4 py-6 sm:flex-row sm:items-center sm:px-6 sm:py-8">
-        <div className="flex min-w-0 flex-1 items-center gap-4 sm:gap-6">
-          <span className="flex size-20 shrink-0 items-center justify-center rounded-2xl bg-white shadow-lg sm:size-24">
-            <TeamLogo team={team} size={64} />
+      <div aria-hidden className="absolute inset-x-0 bottom-0 h-1.5" style={{ backgroundColor: secondary }} />
+      <div className="relative mx-auto flex max-w-7xl flex-col gap-6 px-4 py-8 sm:px-6 lg:flex-row lg:items-end lg:py-10">
+        <div className="flex min-w-0 flex-1 items-center gap-5 sm:gap-7">
+          <span className="flex size-24 shrink-0 items-center justify-center rounded-full bg-white shadow-[0_8px_28px_-8px_rgb(0_0_0/0.5)] sm:size-32">
+            <TeamLogo team={team} size={72} className="sm:hidden" />
+            <TeamLogo team={team} size={96} className="hidden sm:block" />
           </span>
           <div className="min-w-0">
-            <p className="text-sm font-semibold uppercase tracking-[0.14em] opacity-80">{team.city}</p>
-            <h1 className="font-display text-3xl font-extrabold uppercase leading-none tracking-tight sm:text-5xl">{team.name}</h1>
-            {facts.length > 0 && (
-              <p className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-medium opacity-90">
-                {facts.map((f, i) => <span key={i} className="flex items-center gap-2">{i > 0 && <span aria-hidden className="opacity-50">·</span>}{f}</span>)}
-                {p?.clinched && <span className="rounded-full bg-white/20 px-2 py-0.5 text-xs font-bold uppercase" title={p.clinched.title}>{p.clinched.title}</span>}
-              </p>
-            )}
+            <p className="text-base font-medium opacity-85 sm:text-lg">{team.city}</p>
+            <h1 className="font-display text-4xl leading-[0.9] font-extrabold uppercase sm:text-6xl">{team.name}</h1>
+            {p?.clinched && <p className="mt-2 inline-block rounded-sm bg-white/20 px-2 py-0.5 text-xs font-bold" title={p.clinched.title}>{p.clinched.title}</p>}
           </div>
         </div>
+        {facts.length > 0 && (
+          <dl className="flex flex-wrap gap-x-8 gap-y-3 lg:pb-1">
+            {facts.map(f => (
+              <div key={f.label}>
+                <dt className="text-xs font-semibold opacity-75">{f.label}</dt>
+                <dd className="score text-3xl sm:text-4xl">{f.value}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
+      </div>
+      <div className="relative mx-auto max-w-7xl px-4 pb-6 sm:px-6">
         <div className="flex flex-wrap items-center gap-2">
           <FollowButton site={site} teamId={team.id} />
           {tickets && (
-            <a href={tickets} target="_blank" rel="noopener noreferrer" className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-accent px-3 text-sm font-semibold text-accent-contrast shadow-sm hover:brightness-110">
+            <a href={tickets} target="_blank" rel="noopener noreferrer" className="inline-flex h-9 items-center gap-1.5 rounded bg-accent px-3 text-sm font-semibold text-accent-contrast shadow-sm hover:brightness-110">
               <Ticket className="size-4" aria-hidden /> Tickets
             </a>
           )}
           {siteUrl && !sameHost(siteUrl, website) && (
-            <a href={siteUrl} className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-white/15 px-3 text-sm font-semibold ring-1 ring-inset ring-white/25 hover:bg-white/25">
+            <a href={siteUrl} className="inline-flex h-9 items-center gap-1.5 rounded bg-white/15 px-3 text-sm font-semibold ring-1 ring-inset ring-white/25 hover:bg-white/25">
               <LayoutTemplate className="size-4" aria-hidden /> Team site
             </a>
           )}
           {website && (
-            <a href={website} target="_blank" rel="noopener noreferrer" className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-white/15 px-3 text-sm font-semibold ring-1 ring-inset ring-white/25 hover:bg-white/25">
+            <a href={website} target="_blank" rel="noopener noreferrer" className="inline-flex h-9 items-center gap-1.5 rounded bg-white/15 px-3 text-sm font-semibold ring-1 ring-inset ring-white/25 hover:bg-white/25">
               <Globe className="size-4" aria-hidden /> Website
             </a>
           )}
           {social.map(([k, v]) => (
-            <a key={k} href={v!} target="_blank" rel="noopener noreferrer" className="inline-flex h-9 items-center rounded-lg px-2.5 text-sm font-semibold opacity-85 hover:bg-white/15 hover:opacity-100">
+            <a key={k} href={v!} target="_blank" rel="noopener noreferrer" className="inline-flex h-9 items-center rounded px-2.5 text-sm font-semibold opacity-85 hover:bg-white/15 hover:opacity-100">
               {SOCIAL_LABEL[k] || k}
             </a>
           ))}

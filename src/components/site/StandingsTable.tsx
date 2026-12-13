@@ -77,7 +77,7 @@ export function StandingsTable({ site, rows, variant = 'full', marks, cut = 0, s
                       )}
                     </span>
                     {m && (
-                      <abbr title={m.title} className={cx('rounded px-1 text-[0.6875rem] font-bold uppercase no-underline', m.mark === 'e' ? 'bg-slate-100 text-slate-500' : 'bg-accent-soft text-accent')}>
+                      <abbr title={m.title} className={cx('rounded px-1 text-[0.6875rem] font-bold uppercase no-underline', m.mark === 'e' ? 'bg-slate-100 text-slate-500' : 'bg-accent text-accent-contrast')}>
                         {m.mark}
                       </abbr>
                     )}

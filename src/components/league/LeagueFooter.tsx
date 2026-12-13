@@ -1,3 +1,5 @@
+// The league site's footer: its partners on white, then the league's mark, contacts and every
+// section of the site on its deep colour.
 import Link from 'next/link';
 import { and, asc, eq, isNull } from 'drizzle-orm';
 import { PlatformMark } from '@/components/layout/PlatformMark';
@@ -7,63 +9,122 @@ import { platformName } from '@/lib/commerce/settings';
 import { env } from '@/lib/env';
 import { href, type Site } from '@/lib/leagues';
 import { mediaUrl } from '@/lib/storage-url';
+import { LeagueMark } from './LeagueMark';
+
+const SOCIAL_NAMES: Record<string, string> = { x: 'X', twitter: 'X', youtube: 'YouTube', tiktok: 'TikTok', linkedin: 'LinkedIn' };
 
 export async function LeagueFooter({ site }: { site: Site }) {
   const { league } = site;
   const sp = await db.select().from(sponsors).where(and(eq(sponsors.leagueId, league.id), isNull(sponsors.teamId), eq(sponsors.active, true))).orderBy(asc(sponsors.sortOrder)).limit(24).catch(() => []);
   const social = Object.entries(league.social || {}).filter(([, v]) => !!v) as [string, string][];
+  const groups: { title: string; links: { label: string; to: string; external?: boolean }[] }[] = [
+    {
+      title: 'League',
+      links: [
+        { label: 'Scores', to: href(site, '/scores') },
+        { label: 'Schedule', to: href(site, '/schedule') },
+        { label: 'Standings', to: href(site, '/standings') },
+        { label: 'Stats', to: href(site, '/stats') },
+        { label: 'Teams', to: href(site, '/teams') },
+        { label: 'News', to: href(site, '/news') },
+        { label: 'Transactions', to: href(site, '/transactions') },
+      ],
+    },
+    {
+      title: 'History',
+      links: [
+        { label: 'Records', to: href(site, '/records') },
+        { label: 'Awards', to: href(site, '/awards') },
+        { label: 'Season archive', to: href(site, '/seasons') },
+        { label: 'Suspensions', to: href(site, '/suspensions') },
+        { label: 'Player lists', to: href(site, '/lists') },
+      ],
+    },
+    {
+      title: 'Fans',
+      links: [
+        { label: 'Add the schedule to your calendar', to: `/api/v2/leagues/${league.slug}/calendar.ics`, external: true },
+        { label: 'Download the schedule (CSV)', to: `/api/v2/leagues/${league.slug}/schedule?format=csv`, external: true },
+        { label: 'Team websites', to: href(site, '/teams') },
+        { label: 'Player search', to: href(site, '/search') },
+        { label: `About the ${league.shortName || league.name}`, to: href(site, '/about') },
+      ],
+    },
+  ];
   return (
-    <footer className="mt-16 border-t border-slate-200 bg-white">
+    <footer className="mt-16">
       {sp.length > 0 && (
-        <div className="border-b border-slate-100">
-          <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-center gap-x-10 gap-y-4 px-4 py-6 sm:px-6">
-            {sp.map(s => {
-              const logo = mediaUrl(s.logoKey);
-              const inner = logo
-                // eslint-disable-next-line @next/next/no-img-element
-                ? <img src={logo} alt={s.name} className="h-10 w-auto object-contain opacity-80 grayscale transition hover:opacity-100 hover:grayscale-0" loading="lazy" />
-                : <span className="text-sm font-semibold text-slate-500">{s.name}</span>;
-              return s.url ? <a key={s.id} href={s.url} target="_blank" rel="noopener noreferrer sponsored">{inner}</a> : <span key={s.id}>{inner}</span>;
-            })}
+        <section aria-labelledby="partners-title" className="border-t border-line bg-white">
+          <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6">
+            <h2 id="partners-title" className="text-center text-sm font-semibold text-slate-500">Our partners</h2>
+            <div className="mt-5 flex flex-wrap items-center justify-center gap-x-12 gap-y-5">
+              {sp.map(s => {
+                const logo = mediaUrl(s.logoKey);
+                const inner = logo
+                  // eslint-disable-next-line @next/next/no-img-element
+                  ? <img src={logo} alt={s.name} className="h-11 w-auto object-contain opacity-75 grayscale transition hover:opacity-100 hover:grayscale-0" loading="lazy" />
+                  : <span className="font-display text-xl font-extrabold uppercase text-slate-400 transition-colors hover:text-slate-700">{s.name}</span>;
+                return s.url ? <a key={s.id} href={s.url} target="_blank" rel="noopener noreferrer sponsored">{inner}</a> : <span key={s.id}>{inner}</span>;
+              })}
+            </div>
+          </div>
+        </section>
+      )}
+      <div className="h-[3px] bg-accent" aria-hidden />
+      <div className="bg-brand-deep text-brand-contrast">
+        <div className="mx-auto grid max-w-7xl gap-10 px-4 py-12 sm:px-6 lg:grid-cols-12">
+          <div className="lg:col-span-4">
+            <Link href={href(site, '/')} className="inline-flex items-center gap-4">
+              <LeagueMark league={league} size={64} />
+              <span className="font-display text-[1.75rem] leading-none font-extrabold uppercase">{league.shortName || league.name}</span>
+            </Link>
+            {league.tagline && <p className="mt-3 max-w-xs text-sm opacity-75">{league.tagline}</p>}
+            <div className="mt-5 space-y-1 text-sm opacity-85">
+              {league.contactEmail && <a href={`mailto:${league.contactEmail}`} className="block hover:underline">{league.contactEmail}</a>}
+              {league.contactPhone && <a href={`tel:${league.contactPhone.replace(/[^\d+]/g, '')}`} className="block hover:underline">{league.contactPhone}</a>}
+              {league.websiteUrl && <a href={league.websiteUrl} className="block hover:underline" rel="noopener">{league.websiteUrl.replace(/^https?:\/\//, '')}</a>}
+              {league.mailingAddress && <address className="pt-1 whitespace-pre-line not-italic opacity-90">{league.mailingAddress}</address>}
+            </div>
+            {social.length > 0 && (
+              <ul className="mt-5 flex flex-wrap gap-2" aria-label="Follow the league">
+                {social.map(([k, v]) => (
+                  <li key={k}>
+                    <a href={v} target="_blank" rel="noopener noreferrer" className="inline-flex h-9 items-center rounded border border-white/20 px-3 text-sm font-semibold capitalize hover:bg-white/10">
+                      {SOCIAL_NAMES[k.toLowerCase()] ?? k}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+          <nav aria-label="Site" className="grid grid-cols-2 gap-8 sm:grid-cols-3 lg:col-span-8">
+            {groups.map(gr => (
+              <div key={gr.title} className={gr.title === 'Fans' ? 'col-span-2 sm:col-span-1' : undefined}>
+                <h2 className="font-display text-lg font-extrabold uppercase">{gr.title}</h2>
+                <ul className="mt-3 space-y-2 text-sm">
+                  {gr.links.map(l => (
+                    <li key={l.label}>
+                      {l.external
+                        ? <a href={l.to} className="opacity-80 hover:underline hover:opacity-100">{l.label}</a>
+                        : <Link href={l.to} className="opacity-80 hover:underline hover:opacity-100">{l.label}</Link>}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </nav>
+        </div>
+        <div className="border-t border-white/10">
+          <div className="mx-auto flex max-w-7xl flex-col gap-2 px-4 py-4 text-xs sm:flex-row sm:items-center sm:justify-between sm:px-6">
+            <p className="opacity-70">© {new Date().getFullYear()} {league.name}</p>
+            <p className="opacity-80">
+              Powered by{' '}
+              <a href={env.appUrl} className="inline-flex items-center gap-1.5 align-middle font-semibold hover:underline">
+                <PlatformMark size={16} lazy />{await platformName()}
+              </a>
+            </p>
           </div>
         </div>
-      )}
-      <div className="mx-auto grid max-w-7xl gap-6 px-4 py-8 text-sm text-slate-500 sm:grid-cols-3 sm:px-6">
-        <div>
-          <p className="font-display text-lg font-bold uppercase text-slate-800">{league.name}</p>
-          {league.contactEmail && <a href={`mailto:${league.contactEmail}`} className="mt-1 block hover:text-slate-800">{league.contactEmail}</a>}
-          {league.contactPhone && <a href={`tel:${league.contactPhone.replace(/[^\d+]/g, '')}`} className="mt-1 block hover:text-slate-800">{league.contactPhone}</a>}
-          {league.websiteUrl && <a href={league.websiteUrl} className="mt-1 block hover:text-slate-800" rel="noopener">{league.websiteUrl.replace(/^https?:\/\//, '')}</a>}
-          {league.mailingAddress && <address className="mt-2 whitespace-pre-line not-italic">{league.mailingAddress}</address>}
-        </div>
-        <nav className="flex flex-wrap content-start gap-x-4 gap-y-1.5">
-          <Link href={href(site, '/scores')} className="hover:text-slate-800">Scores</Link>
-          <Link href={href(site, '/standings')} className="hover:text-slate-800">Standings</Link>
-          <Link href={href(site, '/stats')} className="hover:text-slate-800">Stats</Link>
-          <Link href={href(site, '/records')} className="hover:text-slate-800">Records</Link>
-          <Link href={href(site, '/awards')} className="hover:text-slate-800">Awards</Link>
-          <Link href={href(site, '/transactions')} className="hover:text-slate-800">Transactions</Link>
-          <Link href={href(site, '/teams')} className="hover:text-slate-800">Teams</Link>
-          <Link href={href(site, '/news')} className="hover:text-slate-800">News</Link>
-          <Link href={href(site, '/about')} className="hover:text-slate-800">About</Link>
-          {social.map(([k, v]) => <a key={k} href={v} target="_blank" rel="noopener noreferrer" className="capitalize hover:text-slate-800">{k}</a>)}
-          <span className="mt-2 flex w-full flex-wrap gap-x-4 gap-y-1.5 border-t border-slate-100 pt-2" aria-label="For fans">
-            <span className="font-semibold text-slate-700">Fans</span>
-            <a href={`/api/v2/leagues/${league.slug}/calendar.ics`} className="hover:text-slate-800">Subscribe to calendar</a>
-            <a href={`/api/v2/leagues/${league.slug}/schedule?format=csv`} className="hover:text-slate-800">Download schedule (CSV)</a>
-            <Link href={href(site, '/teams')} className="hover:text-slate-800">Team websites</Link>
-            <Link href={href(site, '/search')} className="hover:text-slate-800">Player search</Link>
-            <Link href={href(site, '/seasons')} className="hover:text-slate-800">Season archive</Link>
-            <Link href={href(site, '/suspensions')} className="hover:text-slate-800">Suspensions</Link>
-            <Link href={href(site, '/lists')} className="hover:text-slate-800">Player lists</Link>
-          </span>
-        </nav>
-        <p className="sm:text-right">
-          Powered by{' '}
-          <a href={env.appUrl} className="inline-flex items-center gap-1.5 align-middle font-semibold text-slate-700 hover:underline">
-            <PlatformMark size={18} lazy />{await platformName()}
-          </a>
-        </p>
       </div>
     </footer>
   );

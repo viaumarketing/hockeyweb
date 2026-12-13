@@ -14,7 +14,11 @@
   --accent-contrast: #ffffff;
   --ice: #f4f7fb;
   --live: #ef4444;
+  --line: #e2e8f0;
   --radius: 0.875rem;
+  --brand-deep: color-mix(in oklab, var(--brand) 78%, black);
+  --site-sans: var(--font-inter), ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --site-display: var(--font-barlow), var(--font-inter), ui-sans-serif, system-ui, sans-serif;
 }
 
 @theme inline {
@@ -29,8 +33,12 @@
   --color-live: var(--live);
   /* the logo's own red, for highlights on the platform's black bands */
   --color-logo-red: #fc0c0e;
-  --font-sans: var(--font-inter), ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-  --font-display: var(--font-barlow), var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  /* the faces come from --site-sans and --site-display, so a part of the page can swap them
+     (the league and team sites set Archivo: see .league-site) */
+  --font-sans: var(--site-sans);
+  --font-display: var(--site-display);
+  --color-line: var(--line);
+  --color-brand-deep: var(--brand-deep);
   --radius-card: var(--radius);
 }
 
@@ -72,6 +80,50 @@
   }
   [hidden] {
     display: none !important;
+  }
+}
+
+/*
+  The league and team sites: Archivo throughout (condensed and heavy for names, headings and
+  scores, normal width for reading), a cooler ice, hairlines instead of shadows, and tighter
+  corners. Set on the wrapper of every public league page. In the components layer, so a
+  utility class on an element still wins.
+*/
+@layer components {
+  .league-site {
+    --site-sans: var(--font-archivo), ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+    --site-display: var(--font-archivo), ui-sans-serif, system-ui, sans-serif;
+    --ice: #edf1f5;
+    --line: #d6dee8;
+    --radius: 0.375rem;
+    --brand-deep: color-mix(in oklab, var(--brand) 72%, black);
+    font-family: var(--site-sans);
+    font-feature-settings: normal;
+    background: var(--ice);
+  }
+  .league-site .font-display,
+  .league-site .score {
+    font-stretch: 72%;
+  }
+  .league-site .card {
+    box-shadow: none;
+    border-color: var(--line);
+  }
+  .league-site .eyebrow {
+    font-size: 0.8125rem;
+    letter-spacing: 0;
+    text-transform: none;
+    color: rgb(71 85 105);
+  }
+  .league-site .data-table th {
+    background: #f5f7fa;
+    border-color: var(--line);
+    color: rgb(51 65 85);
+    font-weight: 700;
+    letter-spacing: 0.02em;
+  }
+  .league-site .data-table td {
+    border-color: color-mix(in oklab, var(--line) 70%, white);
   }
 }
 

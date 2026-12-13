@@ -9,9 +9,9 @@ export function Page({ children, className, narrow }: { children: ReactNode; cla
 /** A section's heading, with a link or control on the right. */
 export function SectionTitle({ title, action, id, className }: { title: ReactNode; action?: ReactNode; id?: string; className?: string }) {
   return (
-    <div className={cx('mb-3 flex items-end justify-between gap-3', className)}>
-      <h2 id={id} className="font-display text-xl font-extrabold uppercase tracking-wide text-slate-900 sm:text-2xl">{title}</h2>
-      {action && <div className="shrink-0 text-sm">{action}</div>}
+    <div className={cx('mb-4 flex items-end justify-between gap-3 border-b-2 border-brand pb-2', className)}>
+      <h2 id={id} className="font-display text-2xl leading-none font-extrabold uppercase text-slate-900 sm:text-[1.75rem]">{title}</h2>
+      {action && <div className="shrink-0 text-sm font-semibold">{action}</div>}
     </div>
   );
 }

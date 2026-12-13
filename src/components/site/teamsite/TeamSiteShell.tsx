@@ -10,7 +10,7 @@ import { TeamLogo } from '@/components/hockey/TeamLogo';
 import { AccountMenu } from '@/components/layout/AccountMenu';
 import { PlatformMark } from '@/components/layout/PlatformMark';
 import { LeagueMark } from '@/components/league/LeagueMark';
-import { LeagueNav } from '@/components/league/LeagueNav';
+import { LeagueNav, MobileMenu } from '@/components/league/LeagueNav';
 import { SOCIAL_LABEL } from '@/components/site/SeasonSelect';
 import { SponsorBand, telHref } from '@/components/site/team/TeamCards';
 import { officeLeaguesFor } from '@/lib/auth/office';
@@ -76,7 +76,7 @@ export async function TeamSiteShell({ site, hasMoves, children }: { site: Site; 
   const foot = 'hover:underline';
 
   return (
-    <div style={style} className="flex min-h-dvh flex-col">
+    <div style={style} className="league-site flex min-h-dvh flex-col">
       <div className="bg-slate-950 text-xs text-white/75">
         <div className="mx-auto flex h-9 max-w-7xl items-center gap-4 px-4 sm:px-6">
           <a href={lb} className="flex min-w-0 items-center gap-2 hover:text-white">
@@ -89,24 +89,25 @@ export async function TeamSiteShell({ site, hasMoves, children }: { site: Site; 
         </div>
       </div>
 
-      <header className="bg-brand text-brand-contrast">
-        <div className="mx-auto flex h-20 max-w-7xl items-center gap-3 px-4 sm:px-6">
-          <Link href={href(site, '/')} className="flex min-w-0 items-center gap-3">
-            <span className="flex size-14 shrink-0 items-center justify-center rounded-xl bg-white shadow-md">
-              <TeamLogo team={team} size={44} />
+      <header className="relative z-30 bg-brand text-brand-contrast">
+        <div className="mx-auto flex h-[4.5rem] max-w-7xl items-center gap-3 px-4 sm:h-24 sm:px-6">
+          <Link href={href(site, '/')} className="flex min-w-0 items-center gap-3 sm:gap-4">
+            <span className="flex size-12 shrink-0 items-center justify-center rounded-full bg-white shadow-[0_4px_16px_-4px_rgb(0_0_0/0.45)] sm:size-16">
+              <TeamLogo team={team} size={34} className="sm:hidden" />
+              <TeamLogo team={team} size={46} className="hidden sm:block" />
             </span>
             <span className="min-w-0">
-              <span className="block truncate text-xs font-semibold uppercase tracking-[0.14em] opacity-80">{team.city}</span>
-              <span className="block truncate font-display text-2xl font-extrabold uppercase leading-none tracking-tight sm:text-3xl">{team.name}</span>
+              <span className="block truncate text-[0.8125rem] font-medium opacity-80 sm:text-sm">{team.city}</span>
+              <span className="block truncate font-display text-[1.625rem] font-extrabold uppercase leading-none sm:text-[2.25rem]">{team.name}</span>
             </span>
           </Link>
           <div className="ml-auto flex items-center gap-2">
             {tickets ? (
-              <a href={tickets} target="_blank" rel="noopener noreferrer" className="hidden h-9 items-center gap-1.5 rounded-lg bg-accent px-3 text-sm font-semibold text-accent-contrast shadow-sm hover:brightness-110 sm:inline-flex">
+              <a href={tickets} target="_blank" rel="noopener noreferrer" className="hidden h-9 items-center gap-1.5 rounded bg-accent px-3.5 text-sm font-bold text-accent-contrast hover:brightness-110 sm:inline-flex">
                 <Ticket className="size-4" aria-hidden /> Tickets
               </a>
             ) : team.ticketsInfo ? (
-              <Link href={href(site, '/about#tickets')} className="hidden h-9 items-center gap-1.5 rounded-lg bg-accent px-3 text-sm font-semibold text-accent-contrast shadow-sm hover:brightness-110 sm:inline-flex">
+              <Link href={href(site, '/about#tickets')} className="hidden h-9 items-center gap-1.5 rounded bg-accent px-3.5 text-sm font-bold text-accent-contrast hover:brightness-110 sm:inline-flex">
                 <Ticket className="size-4" aria-hidden /> Tickets
               </Link>
             ) : null}
@@ -114,20 +115,23 @@ export async function TeamSiteShell({ site, hasMoves, children }: { site: Site; 
               <Link href={`/office/${league.slug}/teams/${team.id}`} className="hidden rounded-lg px-3 py-1.5 text-sm font-semibold opacity-90 hover:bg-white/10 sm:block">Office</Link>
             )}
             <AccountMenu viewer={viewer} officeLeagues={office} absolute={site.mode !== 'path'} />
+            <MobileMenu items={nav} />
           </div>
         </div>
         <LeagueNav items={nav} />
+        <div aria-hidden className="h-[3px] bg-accent" />
       </header>
 
       <main className="flex-1">{children}</main>
 
       <footer className="mt-16">
         <SponsorBand sponsors={sponsors} />
-        <div className="bg-brand text-sm text-brand-contrast">
+        <div aria-hidden className="h-[3px] bg-accent" />
+        <div className="bg-brand-deep text-sm text-brand-contrast">
           <div className="mx-auto grid max-w-7xl gap-8 px-4 py-10 sm:grid-cols-2 sm:px-6 lg:grid-cols-4">
             <div>
               <Link href={href(site, '/')} className="flex items-center gap-3">
-                <span className="flex size-12 shrink-0 items-center justify-center rounded-xl bg-white"><TeamLogo team={team} size={36} /></span>
+                <span className="flex size-14 shrink-0 items-center justify-center rounded-full bg-white"><TeamLogo team={team} size={40} /></span>
                 <span className="font-display text-xl font-extrabold uppercase leading-tight">{full}</span>
               </Link>
               <p className="mt-3 opacity-80">The official website of the {full}.</p>
@@ -138,7 +142,7 @@ export async function TeamSiteShell({ site, hasMoves, children }: { site: Site; 
               )}
             </div>
             <nav aria-label="Team">
-              <h2 className="font-display text-base font-bold uppercase tracking-wide">Team</h2>
+              <h2 className="font-display text-lg font-extrabold uppercase">Team</h2>
               <ul className="mt-2 space-y-1.5 opacity-85">
                 {nav.slice(1).map(n => <li key={n.href}><Link href={n.href} className={foot}>{n.label}</Link></li>)}
                 {(tickets || team.ticketsInfo) && <li><Link href={href(site, '/about#tickets')} className={foot}>Tickets</Link></li>}
@@ -147,7 +151,7 @@ export async function TeamSiteShell({ site, hasMoves, children }: { site: Site; 
             <div>
               {venue && (
                 <>
-                  <h2 className="font-display text-base font-bold uppercase tracking-wide">Home arena</h2>
+                  <h2 className="font-display text-lg font-extrabold uppercase">Home arena</h2>
                   <p className="mt-2 font-semibold">{venue.name}</p>
                   {(venue.address || venue.city) && <p className="opacity-80">{[venue.address, venue.city].filter(Boolean).join(', ')}</p>}
                   <a href={mapUrl(venue.name, venue.address, venue.city)} target="_blank" rel="noopener noreferrer" className={`mt-1 inline-block opacity-85 ${foot}`}>Map and directions</a>
@@ -155,14 +159,14 @@ export async function TeamSiteShell({ site, hasMoves, children }: { site: Site; 
               )}
               {(team.email || team.phone) && (
                 <>
-                  <h2 className={`font-display text-base font-bold uppercase tracking-wide ${venue ? 'mt-5' : ''}`}>Contact</h2>
+                  <h2 className={`font-display text-lg font-extrabold uppercase ${venue ? 'mt-5' : ''}`}>Contact</h2>
                   {team.email && <a href={`mailto:${team.email}`} className={`mt-2 block break-all opacity-85 ${foot}`}>{team.email}</a>}
                   {team.phone && <a href={telHref(team.phone)} className={`mt-1 block opacity-85 ${foot}`}>{team.phone}</a>}
                 </>
               )}
             </div>
             <nav aria-label="League">
-              <h2 className="flex items-center gap-2 font-display text-base font-bold uppercase tracking-wide">
+              <h2 className="flex items-center gap-2 font-display text-lg font-extrabold uppercase">
                 <LeagueMark league={league} size={22} /> {league.shortName || league.name}
               </h2>
               <ul className="mt-2 space-y-1.5 opacity-85">

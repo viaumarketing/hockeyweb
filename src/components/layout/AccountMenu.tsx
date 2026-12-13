@@ -22,7 +22,7 @@ export function AccountMenu({ viewer, officeLeagues = [], absolute = false, tone
     return (
       <Link
         href={app(`/login${next ? `?next=${encodeURIComponent(next)}` : ''}`, absolute)}
-        className={cx('rounded-lg px-3 py-1.5 text-sm font-semibold', tone === 'dark' ? 'bg-white/10 text-white hover:bg-white/20' : 'bg-slate-900 text-white hover:bg-slate-700')}
+        className={cx('whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-semibold', tone === 'dark' ? 'bg-white/10 text-white hover:bg-white/20' : 'bg-slate-900 text-white hover:bg-slate-700')}
       >
         Sign in
       </Link>

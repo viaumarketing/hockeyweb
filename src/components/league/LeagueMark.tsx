@@ -1,6 +1,7 @@
 // A league's logo, or a badge with its abbreviation in its colours.
 import { cx } from '@/lib/cx';
 import { mediaUrl } from '@/lib/storage-url';
+import { contrastText, safeColor } from '@/lib/text';
 
 export function LeagueMark({ league, size = 40, className }: {
   league: { name: string; abbreviation?: string | null; shortName?: string | null; logoKey?: string | null; primaryColor?: string | null; secondaryColor?: string | null };
@@ -16,8 +17,8 @@ export function LeagueMark({ league, size = 40, className }: {
   return (
     <span
       aria-hidden
-      className={cx('inline-flex shrink-0 items-center justify-center rounded-xl font-display font-extrabold tracking-tight ring-2 ring-inset ring-white/25', className)}
-      style={{ width: size, height: size, background: league.secondaryColor || '#c8102e', color: '#fff', fontSize: size * (text.length > 3 ? 0.3 : 0.38) }}
+      className={cx('inline-flex shrink-0 items-center justify-center rounded-full font-display font-extrabold tracking-tight shadow-[inset_0_0_0_2px_rgb(255_255_255/0.85),inset_0_0_0_4px_rgb(0_0_0/0.18)]', className)}
+      style={{ width: size, height: size, background: safeColor(league.secondaryColor, '#c8102e'), color: contrastText(safeColor(league.secondaryColor, '#c8102e')), fontSize: size * (text.length > 3 ? 0.28 : 0.36) }}
     >
       {text}
     </span>

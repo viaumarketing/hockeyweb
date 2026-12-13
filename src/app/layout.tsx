@@ -4,7 +4,7 @@ import { Flash } from '@/components/ui/Flash';
 import { BRAND } from '@/lib/brand';
 import { platformName } from '@/lib/commerce/settings';
 import { env } from '@/lib/env';
-import { barlow, inter } from './fonts';
+import { archivo, barlow, inter } from './fonts';
 import './globals.css';
 
 // Every page reads live data (scores, sign-in): nothing is pre-rendered at build time.
@@ -36,7 +36,7 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: LayoutProps<'/'>) {
   return (
-    <html lang="en" className={`${inter.variable} ${barlow.variable}`}>
+    <html lang="en" className={`${inter.variable} ${barlow.variable} ${archivo.variable}`}>
       <body className="min-h-dvh font-sans">
         {children}
         <Suspense>

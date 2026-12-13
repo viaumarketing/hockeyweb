@@ -5,6 +5,7 @@ import { LeagueFooter } from '@/components/league/LeagueFooter';
 import { LeagueHeader } from '@/components/league/LeagueHeader';
 import { ScoreStrip } from '@/components/league/ScoreStrip';
 import { SitePaused } from '@/components/league/SitePaused';
+import { TeamRail } from '@/components/league/TeamRail';
 import { GoalToasts } from '@/components/live/GoalToasts';
 import { TeamSiteShell, teamSiteMetadata } from '@/components/site/teamsite/TeamSiteShell';
 import { isLeagueStaff } from '@/lib/auth/permissions';
@@ -49,18 +50,19 @@ export default async function LeagueLayout({ children, params }: LayoutProps<'/[
     '--accent-contrast': contrastText(accent),
   } as CSSProperties;
   // a plan that ran out (and its grace period): the public sees a pause page, the league's staff the site
-  if (standing.sitePaused && !staff) return <div style={style}><SitePaused league={league} /></div>;
+  if (standing.sitePaused && !staff) return <div style={style} className="league-site"><SitePaused league={league} /></div>;
   const season = await getCurrentSeason(league.id);
   const features = await leagueFeatures(league.id, season?.id ?? null);
   // a team's own website: its own colours, menu and footer
   if (site.teamId) return <TeamSiteShell site={site} hasMoves={features.hasMoves}>{children}</TeamSiteShell>;
   return (
-    <div style={style} className="flex min-h-dvh flex-col">
+    <div style={style} className="league-site flex min-h-dvh flex-col">
       {standing.sitePaused && (
         <p className="bg-red-600 px-4 py-2 text-center text-sm font-semibold text-white">
           This site is paused for the public: only the league&apos;s staff see it. Renew the plan in the office, under Plan &amp; billing.
         </p>
       )}
+      <TeamRail site={site} />
       <LeagueHeader site={site} hasPlayoffs={features.hasPlayoffs} hasVideo={features.hasVideo} hasMoves={features.hasMoves} />
       <ScoreStrip site={site} />
       <main className="flex-1">{children}</main>
