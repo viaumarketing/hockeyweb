@@ -3,6 +3,7 @@
 import { Check, CloudOff, Loader2, LogIn, RotateCcw, X } from 'lucide-react';
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { cx } from '@/lib/cx';
+import { jerseyMatch } from '@/lib/scoring/checks';
 import { mmss, parseClock } from '@/lib/scoring/time';
 import type { TimeMode } from '@/lib/scoring/format';
 import type { Snapshot, SyncState, Toast } from './useConsole';
@@ -99,9 +100,53 @@ export interface GridPlayer {
 }
 
 /** Players by number: one big tap each. marks: a label shown on a picked player ("G", "A1"). */
-export function PlayerGrid({ players, marks = {}, onPick, disabled, size = 'lg' }: {
+/** Typing a jersey number on the keyboard picks the player (one grid on screen at a time). */
+function useJerseyKeys(active: boolean, players: GridPlayer[], onPick: (playerId: number) => void, disabled?: (p: GridPlayer) => boolean) {
+  const latest = useRef({ players, onPick, disabled });
+  latest.current = { players, onPick, disabled };
+  useEffect(() => {
+    if (!active) return;
+    let typed = '';
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const pick = (n: string) => {
+      const { players: list, onPick: fn, disabled: off } = latest.current;
+      const p = list.find(x => x.number === n && !off?.(x));
+      if (p) fn(p.playerId);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || !/^\d$/.test(e.key)) return;
+      if ((e.target as HTMLElement).closest('input, textarea, select, [contenteditable="true"], [data-time-entry]')) return;
+      e.preventDefault();
+      if (timer) clearTimeout(timer);
+      const { players: list, disabled: off } = latest.current;
+      const nums = list.filter(x => x.number && !off?.(x)).map(x => x.number);
+      let next = (typed + e.key).slice(-3);
+      let m = jerseyMatch(next, nums);
+      if (!m.pick && !m.wait) m = jerseyMatch((next = e.key), nums);
+      typed = m.wait ? next : '';
+      if (m.pick) return pick(m.pick);
+      if (m.wait) {
+        timer = setTimeout(() => {
+          const n = typed;
+          typed = '';
+          if (nums.includes(n)) pick(n);
+        }, 900);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      if (timer) clearTimeout(timer);
+    };
+  }, [active]);
+}
+
+export function PlayerGrid({ players, marks = {}, onPick, disabled, size = 'lg', keys = false }: {
   players: GridPlayer[]; marks?: Record<number, string>; onPick: (playerId: number) => void; disabled?: (p: GridPlayer) => boolean; size?: 'lg' | 'md';
+  /** pick a player by typing their number */
+  keys?: boolean;
 }) {
+  useJerseyKeys(keys, players, onPick, disabled);
   if (!players.length) return <p className="rounded-xl bg-white/5 px-4 py-6 text-center text-slate-400">No players dressed for this team yet. Set the lineup first.</p>;
   return (
     <div className={cx('grid gap-2', size === 'lg' ? 'grid-cols-[repeat(auto-fill,minmax(4.75rem,1fr))]' : 'grid-cols-[repeat(auto-fill,minmax(4rem,1fr))]')}>
@@ -185,13 +230,27 @@ export function TimeEntry({ value, onChange, periodLength, mode, onMode, nowElap
     commit(next);
   };
   const invalid = typed != null && (parseClock(fromDigits(typed)) == null || (parseClock(fromDigits(typed)) ?? 0) > periodLength);
+  const back = () => {
+    const n = (typed ?? '').slice(0, -1);
+    setTyped(n);
+    if (n) commit(n);
+  };
+  // with the focus here (tap the time), the keyboard's digits type the time
+  const onKey = (e: React.KeyboardEvent) => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (/^\d$/.test(e.key)) press(e.key);
+    else if (e.key === 'Backspace') back();
+    else return;
+    e.preventDefault();
+    e.stopPropagation();
+  };
   return (
-    <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
+    <div className="flex flex-col gap-3 sm:flex-row sm:items-start" data-time-entry onKeyDown={onKey}>
       <div className="flex-1">
         <div className="flex items-baseline justify-between gap-2">
           <span className="eyebrow !text-slate-400">{mode === 'remaining' ? 'Clock time (left in the period)' : 'Time elapsed in the period'}</span>
         </div>
-        <output aria-live="polite" className={cx('score mt-1 block rounded-xl bg-black/40 px-4 py-3 text-center text-6xl ring-1 ring-inset', invalid ? 'text-red-400 ring-red-500/60' : 'text-white ring-white/10')}>
+        <output aria-live="polite" tabIndex={0} title="Tap, then type the time on the keyboard" className={cx('score mt-1 block rounded-xl bg-black/40 px-4 py-3 text-center text-6xl ring-1 ring-inset focus:outline-none focus:ring-2 focus:ring-sky-400', invalid ? 'text-red-400 ring-red-500/60' : 'text-white ring-white/10')}>
           {display}
         </output>
         <div className="mt-2 flex flex-wrap gap-2">
@@ -209,7 +268,7 @@ export function TimeEntry({ value, onChange, periodLength, mode, onMode, nowElap
         ))}
         <Btn className="h-14 text-sm" onClick={() => { setTyped(''); }} aria-label="Clear">Clear</Btn>
         <Btn className="score h-14 text-2xl" onClick={() => press('0')}>0</Btn>
-        <Btn className="h-14 text-sm" onClick={() => { const n = (typed ?? '').slice(0, -1); setTyped(n); if (n) commit(n); }} aria-label="Delete a digit">⌫</Btn>
+        <Btn className="h-14 text-sm" onClick={back} aria-label="Delete a digit">⌫</Btn>
       </div>
     </div>
   );

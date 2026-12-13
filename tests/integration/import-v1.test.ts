@@ -159,7 +159,8 @@ describe.skipIf(!ok)('importing a V1 league', async () => {
     expect(g101.notes).toBeNull(); // its crew is in game_officials
     expect(g101).toMatchObject({ status: 'final', home_score: 3, away_score: 1, final_type: 'REG', version: 1 });
     expect(by.get('2026-10-10')!.venue).toBe('Wolf Arena');
-    expect(by.get('2026-10-10')!.notes).toBe('Officials: Sam Stripes');
+    expect(by.get('2026-10-10')!.notes).toBeNull();
+    expect(by.get('2026-10-10')!.officials).toBe('Sam Stripes'); // no crew assigned: the names as typed
     expect(by.get('2026-10-17')).toMatchObject({ venue: null, venue_name: 'Neutral Site Rink', final_type: 'SO' });
     const tba = by.get('2026-11-01')!;
     expect(tba.time).toBeNull();

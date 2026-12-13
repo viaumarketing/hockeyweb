@@ -9,6 +9,7 @@ import { defineJob } from '@/lib/jobs';
 import { pruneEmailLog } from '@/lib/mail';
 import '@/lib/mail';
 import '@/lib/game-events';
+import '@/lib/people/reports';
 // each module's jobs and game-event listeners
 import './tasks/accounts';
 import './tasks/billing';

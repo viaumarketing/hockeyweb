@@ -1,12 +1,89 @@
 'use client';
 // The end of the game: shootout, three stars, attendance, making it final, the signatures, reopening.
-import { Check, Eraser, FileText, Lock, PenLine, RotateCcw, Trash2 } from 'lucide-react';
+import { AlertTriangle, Check, CheckCircle2, Eraser, FileText, Lock, PenLine, RotateCcw, Trash2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { cx } from '@/lib/cx';
+import { type Check as CheckItem, finalChecks, periodSummary } from '@/lib/scoring/checks';
 import { shootoutTally, suggestFinalType } from '@/lib/scoring/reducer';
+import { periodLabel } from '@/lib/scoring/time';
 import type { FinalType, SignSide } from '@/lib/scoring/types';
 import { useConsoleApi } from './context';
 import { Btn, Field, inputCls, Segmented, TeamChip } from './parts';
+import { ReportSection } from './report';
+
+/** Warnings worth a look (and what is fine), as a short list. */
+export function Checklist({ items }: { items: CheckItem[] }) {
+  return (
+    <ul className="space-y-1.5 text-sm">
+      {items.map(c => (
+        <li key={c.text} className={cx('flex items-start gap-2 rounded-xl px-3 py-2 ring-1 ring-inset', c.tone === 'warn' ? 'bg-amber-400/10 text-amber-100 ring-amber-400/25' : 'bg-emerald-400/10 text-emerald-100 ring-emerald-400/20')}>
+          {c.tone === 'warn' ? <AlertTriangle className="mt-0.5 size-4 shrink-0" /> : <CheckCircle2 className="mt-0.5 size-4 shrink-0" />}
+          <span>{c.text}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** The officials: the crew the league assigned, and a change on the night (or the names, when none is assigned). */
+export function OfficialsField() {
+  const api = useConsoleApi();
+  const g = api.sheet.game;
+  const crew = api.base.crew;
+  const [text, setText] = useState(g.officials ?? '');
+  useEffect(() => setText(g.officials ?? ''), [g.officials]);
+  const save = () => {
+    const v = text.trim() || null;
+    if (v !== (g.officials ?? null)) api.run({ type: 'meta', officials: v }, 'Officials', { quiet: true });
+  };
+  return (
+    <div className="space-y-2">
+      {crew.length > 0 && (
+        <p className="text-sm text-slate-300">
+          Assigned: {crew.map(c => `${c.name} (${c.role}${c.number ? ` #${c.number}` : ''})`).join(' · ')}
+        </p>
+      )}
+      <Field label={crew.length ? 'A change tonight (who replaced whom)' : 'Officials (referees and linesmen)'}>
+        <input className={inputCls} value={text} maxLength={200} disabled={api.readOnly} autoComplete="off"
+          placeholder={crew.length ? 'e.g. Sam Lee refereed instead of Alex Roy' : 'e.g. Sam Lee (referee), Alex Roy, Kim Chan'}
+          onChange={e => setText(e.target.value)} onBlur={save} onKeyDown={e => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }} />
+      </Field>
+    </div>
+  );
+}
+
+/** Goals and shots by period, and penalties: the numbers to check against the arena's sheet. */
+function Summary() {
+  const api = useConsoleApi();
+  const g = api.sheet.game;
+  const sum = periodSummary(api.sheet, api.rules, [g.awayTeamId, g.homeTeamId]);
+  const th = 'px-2 py-1.5 text-right font-semibold text-slate-400';
+  const td = 'px-2 py-1.5 text-right tabular-nums';
+  return (
+    <div className="overflow-x-auto rounded-xl ring-1 ring-inset ring-white/10">
+      <table className="w-full text-sm">
+        <thead>
+          <tr className="border-b border-white/10">
+            <th className="px-2 py-1.5 text-left font-semibold text-slate-400">Goals (shots)</th>
+            {sum.periods.map(p => <th key={p} className={th}>{periodLabel(p, api.rules.regulation)}</th>)}
+            <th className={th}>Total</th>
+            <th className={th}>Penalties</th>
+          </tr>
+        </thead>
+        <tbody>
+          {sum.rows.map(r => (
+            <tr key={r.teamId} className="border-b border-white/5 last:border-0">
+              <td className="px-2 py-1.5"><TeamChip team={api.team(r.teamId)} /></td>
+              {sum.periods.map((p, i) => <td key={p} className={td}>{r.goals[i]} <span className="text-slate-400">({r.shots[i]})</span></td>)}
+              <td className={cx(td, 'font-bold')}>{r.totalGoals} <span className="font-normal text-slate-400">({r.totalShots})</span></td>
+              <td className={td}>{r.penalties} · {r.pim} min</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
 
 function PlayerSelect({ value, onChange, label, teamIds }: { value: number | null; onChange: (v: number | null) => void; label: string; teamIds: number[] }) {
   const api = useConsoleApi();
@@ -226,6 +303,10 @@ export function FinalPanel() {
           <p className="mt-1 text-sm text-slate-400">
             {api.team(g.awayTeamId).abbr} {g.awayScore} – {api.team(g.homeTeamId).abbr} {g.homeScore}. Suggested: {suggested === 'REG' ? 'regulation' : suggested === 'OT' ? 'overtime' : 'shootout'}.
           </p>
+          <div className="mt-3 grid gap-3 lg:grid-cols-2">
+            <Checklist items={finalChecks(api.sheet, api.rules, [api.team(g.awayTeamId), api.team(g.homeTeamId)])} />
+            <Summary />
+          </div>
           <div className="mt-3 flex flex-wrap items-center gap-3">
             <Segmented label="How it ended" size="lg" value={type} onChange={v => { setType(v); setConfirm(false); }}
               options={[{ value: 'REG', label: 'Regulation' }, { value: 'OT', label: 'Overtime' }, ...(api.rules.shootout ? [{ value: 'SO' as FinalType, label: 'Shootout' }] : [])]} />
@@ -255,6 +336,13 @@ export function FinalPanel() {
           </Field>
         </div>
       </section>
+
+      <section className="rounded-2xl bg-white/[0.04] p-4 ring-1 ring-inset ring-white/10">
+        <h3 className="mb-2 font-display text-xl font-bold uppercase">Officials</h3>
+        <OfficialsField />
+      </section>
+
+      <ReportSection />
 
       {isFinal && (
         <section className="space-y-3">

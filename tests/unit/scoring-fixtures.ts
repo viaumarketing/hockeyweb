@@ -46,7 +46,7 @@ export function sheet(game: Partial<SheetGame> = {}): Sheet {
     game: {
       id: 1, leagueId: 1, seasonId: 1, gameType: 'regular', status: 'scheduled', period: 0, intermission: false, clockMode: 'run',
       clockRemainingMs: null, clockRunning: false, clockStartedAt: null, homeTeamId: H, awayTeamId: A, homeScore: 0, awayScore: 0,
-      finalType: null, soWinnerTeamId: null, attendance: null, notes: null, star1Id: null, star2Id: null, star3Id: null, officialAt: null,
+      finalType: null, soWinnerTeamId: null, attendance: null, notes: null, officials: null, star1Id: null, star2Id: null, star3Id: null, officialAt: null,
       version: 0, ...game,
     },
     events: [], onIce: [], shots: [], lineup: [], pstats: [], shootout: [], signoffs: [],

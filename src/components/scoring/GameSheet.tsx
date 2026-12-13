@@ -289,6 +289,7 @@ export function GameSheet({ state, detail, scorer }: { state: ConsoleState; deta
                       <th className={thn}>G</th><th className={thn}>A</th><th className={thn}>P</th><th className={thn}>PIM</th>
                       {detail.hasPlusMinus && <th className={thn}>+/-</th>}
                       {detail.hasPlayerShots && <th className={thn}>SOG</th>}
+                      {detail.hasToi && <th className={thn}>TOI</th>}
                     </>}>
                       {rows.map(r => (
                         <tr key={r.id}>
@@ -305,6 +306,7 @@ export function GameSheet({ state, detail, scorer }: { state: ConsoleState; deta
                           <td className={tdn}>{r.pim || ''}</td>
                           {detail.hasPlusMinus && <td className={tdn}>{r.pm ? plusMinus(r.pm) : ''}</td>}
                           {detail.hasPlayerShots && <td className={tdn}>{r.sog ?? ''}</td>}
+                          {detail.hasToi && <td className={tdn}>{r.toi != null ? mmss(r.toi) : ''}</td>}
                         </tr>
                       ))}
                       <tr className="border-t-2! border-slate-900! font-bold">
@@ -317,6 +319,7 @@ export function GameSheet({ state, detail, scorer }: { state: ConsoleState; deta
                         <td className={tdn}>{sum('pim')}</td>
                         {detail.hasPlusMinus && <td className={td} />}
                         {detail.hasPlayerShots && <td className={tdn}>{rows.reduce((n, r) => n + (r.sog ?? 0), 0) || ''}</td>}
+                        {detail.hasToi && <td className={td} />}
                       </tr>
                     </Table>
                   ) : <Empty>No lineup recorded.</Empty>}
@@ -371,7 +374,8 @@ export function GameSheet({ state, detail, scorer }: { state: ConsoleState; deta
                     </li>
                   ))}
                 </ul>
-              ) : <Empty>Not assigned.</Empty>}
+              ) : g.officials ? null : <Empty>Not assigned.</Empty>}
+              {g.officials ? <p className={state.crew.length ? 'mt-1 text-slate-600' : undefined}>{state.crew.length ? `On the night: ${g.officials}` : g.officials}</p> : null}
             </Section>
             <Section title="Notes">
               {g.notes ? <p className="whitespace-pre-wrap">{g.notes}</p> : <Empty>None.</Empty>}

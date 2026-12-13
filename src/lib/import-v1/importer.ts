@@ -756,8 +756,8 @@ class Run {
         const venue = text(g.venue);
         const venueId = venue ? this.venueByName.get(norm(venue)) ?? null : this.teamVenue.get(homeTeamId) ?? null;
         const notes = [text(g.notes)];
-        const officials = text(g.officials);
-        if (officials && !crews.has(Number(g.id))) notes.push(`Officials: ${officials}`);
+        // the officials V1's scorekeeper typed: kept when the league assigned no crew (else the crew is in game_officials)
+        const officials = crews.has(Number(g.id)) ? null : text(g.officials);
         const seriesId = this.ref(this.series, g.series_id, 'playoff series', where);
         if (text(g.series_label) && seriesId == null) notes.push(text(g.series_label));
         const finalType = text(g.final_type)?.toUpperCase() ?? null;
@@ -774,6 +774,7 @@ class Run {
           finalType: finalType === 'REG' || finalType === 'OT' || finalType === 'SO' ? finalType : null,
           soWinnerTeamId: this.ref(this.teams, g.so_winner_team_id, 'team', where), attendance: int(g.attendance),
           notes: notes.filter(Boolean).join('\n') || null,
+          officials,
           star1Id: this.ref(this.players, g.star1_id, 'player', where), star2Id: this.ref(this.players, g.star2_id, 'player', where),
           star3Id: this.ref(this.players, g.star3_id, 'player', where), seriesId, autoCancelled: bool(g.auto_cancelled),
           streamUrl: cleanUrl(text(g.stream_url)), cameraId: this.ref(this.cameras, g.camera_id, 'camera', where), freeVideo: bool(g.free_video),

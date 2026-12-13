@@ -37,10 +37,20 @@ function TeamLineup({ teamId }: { teamId: number }) {
   const setLineup = (next: LineupRow[], label: string) => {
     api.run({ type: 'lineup.set', teamId, players: next.map(r => ({ playerId: r.playerId, number: r.number })) }, label, { quiet: true });
   };
+  const apText = (r: RosterPlayer) => {
+    if (r.status !== 'ap') return '';
+    const n = api.base.apGames[r.playerId] ?? 0;
+    return api.base.apLimit ? ` · ${n} of ${api.base.apLimit} games` : ` · ${n} ${n === 1 ? 'game' : 'games'}`;
+  };
   const toggle = (r: RosterPlayer) => {
     if (api.readOnly) return;
-    if (dressedIds.has(r.playerId)) setLineup(rows.filter(x => x.playerId !== r.playerId), `${t.abbr} lineup`);
-    else setLineup([...rows, { teamId, playerId: r.playerId, number: r.number, starter: false }], `${t.abbr} lineup`);
+    if (dressedIds.has(r.playerId)) return setLineup(rows.filter(x => x.playerId !== r.playerId), `${t.abbr} lineup`);
+    // an affiliate player at the league's limit: dressing them is the scorekeeper's call, once confirmed
+    const n = api.base.apGames[r.playerId] ?? 0;
+    const limit = api.base.apLimit;
+    if (r.status === 'ap' && limit && n >= limit
+      && !window.confirm(`${r.firstName} ${r.lastName} has played ${n} of the ${limit} affiliate games allowed this season. Dress them anyway?`)) return;
+    setLineup([...rows, { teamId, playerId: r.playerId, number: r.number, starter: false }], `${t.abbr} lineup`);
   };
   const setNumber = (pid: number, value: string) => {
     const v = value.trim().replace(/^#/, '') || null;
@@ -78,7 +88,7 @@ function TeamLineup({ teamId }: { teamId: number }) {
                 className="score h-12 w-16 shrink-0 rounded-xl bg-black/30 text-center text-2xl text-white ring-1 ring-inset ring-white/15 focus:outline-none focus:ring-2 focus:ring-sky-400 disabled:opacity-50" />
               <span className="min-w-0 flex-1">
                 <span className="block truncate font-semibold">{r.firstName} {r.lastName}{r.letter ? <span className="ml-1 text-amber-300">({r.letter})</span> : null}</span>
-                <span className="block truncate text-xs text-slate-400">{r.position}{STATUS[r.status] ? ` · ${STATUS[r.status]}` : ''}{r.suspended && r.status !== 'suspended' ? ' · Suspended this game' : ''}</span>
+                <span className="block truncate text-xs text-slate-400">{r.position}{STATUS[r.status] ? ` · ${STATUS[r.status]}` : ''}{apText(r)}{r.suspended && r.status !== 'suspended' ? ' · Suspended this game' : ''}</span>
               </span>
               {r.position === 'G' && (
                 <button type="button" aria-pressed={isStarter} disabled={api.readOnly}
