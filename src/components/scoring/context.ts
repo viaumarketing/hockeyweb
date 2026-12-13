@@ -35,6 +35,8 @@ export interface ConsoleApi {
   /** seconds into the current period by the console's clock (null on the arena clock) */
   elapsedNow: () => number | null;
   readOnly: boolean;
+  /** this device asks for the shooter on each shot (and counts a goal as the scorer's shot) */
+  shooters: boolean;
 }
 
 export const ConsoleContext = createContext<ConsoleApi | null>(null);

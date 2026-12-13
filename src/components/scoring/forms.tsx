@@ -112,7 +112,7 @@ export function GoalForm({ teamId: initialTeam, event, onClose }: { teamId: numb
       }, `${label} changed`)
       : api.run({
         type: 'goal.add', teamId, period, elapsed, playerId: scorer, assist1Id: assists[0] ?? null, assist2Id: assists[1] ?? null, strength: st,
-        note: note || null, addShot: true, ...onIce,
+        note: note || null, addShot: true, shooterShot: api.shooters && !!scorer, ...onIce,
       }, label, { undo: true });
     if (ok) onClose();
   };
@@ -138,7 +138,7 @@ export function GoalForm({ teamId: initialTeam, event, onClose }: { teamId: numb
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-slate-400">
             <span><b className="text-white">1st tap</b> scorer</span><span><b className="text-white">2nd, 3rd</b> assists</span><span>tap again to remove</span>
           </div>
-          <PlayerGrid players={players} marks={marks} onPick={pick} />
+          <PlayerGrid players={players} marks={marks} onPick={pick} keys />
         </div>
         <div className="space-y-3">
           <MomentBlock period={period} elapsed={elapsed} onPeriod={setPeriod} onElapsed={setElapsed} startOpen={api.elapsedNow() == null && !event} />
@@ -259,7 +259,7 @@ export function PenaltyForm({ teamId, event, onClose }: { teamId: number; event?
               Bench penalty
             </Btn>
           </div>
-          <PlayerGrid players={skaters} marks={playerId ? { [playerId]: '✓' } : {}} onPick={pid => setPlayerId(pid === playerId ? undefined : pid)} />
+          <PlayerGrid players={skaters} marks={playerId ? { [playerId]: '✓' } : {}} onPick={pid => setPlayerId(pid === playerId ? undefined : pid)} keys />
           {needsServer && (
             <div>
               <p className="mb-2 mt-4 text-sm font-semibold">Served by <span className="font-normal text-slate-400">({playerId === null ? 'a bench penalty' : isGoalie ? "a goalie's penalty" : 'a misconduct'}: optional)</span></p>
@@ -361,7 +361,7 @@ export function GoalieForm({ teamId, event, onClose }: { teamId: number; event?:
             <span className="eyebrow !text-slate-400">{event ? 'Goalie' : 'Change of goalie'}</span>
             {goalies.length > 0 && <Btn t="quiet" className="h-10 text-sm" onClick={() => setAll(a => !a)}>{all ? 'Goalies only' : 'Any player'}</Btn>}
           </div>
-          <PlayerGrid players={players} marks={pick ? { [pick]: '✓' } : {}} onPick={pid => setPick(pid === pick ? undefined : pid)} disabled={p => !event && p.playerId === inNet} />
+          <PlayerGrid players={players} marks={pick ? { [pick]: '✓' } : {}} onPick={pid => setPick(pid === pick ? undefined : pid)} disabled={p => !event && p.playerId === inNet} keys />
           {event && <Btn className="mt-3 h-12" aria-pressed={pick === null} t={pick === null ? 'primary' : 'plain'} onClick={() => setPick(null)}>Empty net</Btn>}
         </div>
       </div>
