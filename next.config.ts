@@ -3,6 +3,8 @@ import type { NextConfig } from 'next';
 const nextConfig: NextConfig = {
   // A self-contained server (server.js + the node_modules it needs) for the Docker image on Railway.
   output: 'standalone',
+  // The app's own folder is the root, even when another lockfile sits in a folder above it.
+  outputFileTracingRoot: process.cwd(),
   poweredByHeader: false,
   // Live score streams (Server-Sent Events) must never be buffered by a compressor; they send
   // `Cache-Control: no-transform`, which the compressor respects. Pages are still compressed.
@@ -10,6 +12,7 @@ const nextConfig: NextConfig = {
   // Packages that talk to the network or load native code stay outside the server bundle.
   serverExternalPackages: ['pg', 'pg-boss', '@aws-sdk/client-s3', '@aws-sdk/s3-request-presigner', 'stripe'],
   turbopack: {
+    root: process.cwd(),
     rules: {
       '*.css': {
         loaders: ['@tailwindcss/turbopack'],
