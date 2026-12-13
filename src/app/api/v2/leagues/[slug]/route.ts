@@ -28,6 +28,7 @@ export const GET = route<{ slug: string }>(async (_url, { slug }) => {
       news: `${api}/news`,
       rss: `${api}/news.rss`,
       calendar: `${api}/calendar.ics`,
+      drafts: `${api}/drafts`,
     },
   }, 300);
 });

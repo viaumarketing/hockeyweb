@@ -47,6 +47,9 @@ const ENDPOINTS: Endpoint[] = [
   { path: '/api/v2/leagues/:slug/games/:id', about: 'One game: score and shots by period, every goal and penalty, goalies, stars, lineups and officials.' },
   { path: '/api/v2/leagues/:slug/playoffs', about: 'The bracket and each series; before the playoffs, the picture if the season ended today.', params: [SEASON], example: '/playoffs' },
   { path: '/api/v2/leagues/:slug/news', about: 'Published stories and game recaps, newest first.', params: [TEAM, ['kind', 'story or recap'], ['limit, offset', 'up to 100 a page']], example: '/news' },
+  { path: '/api/v2/leagues/:slug/drafts', about: 'The league’s drafts, live ones first, with how many picks are made.', example: '/drafts' },
+  { path: '/api/v2/leagues/:slug/drafts/:draft', about: 'One draft (its slug or id): every pick, the team on the clock with the seconds left, and the next picks. Never cached while it runs.' },
+  { path: '/api/v2/leagues/:slug/drafts/:draft/status', about: 'A light answer for tickers: the draft’s status, the pick on the clock and the last pick.' },
 ];
 
 const FEEDS: Endpoint[] = [
