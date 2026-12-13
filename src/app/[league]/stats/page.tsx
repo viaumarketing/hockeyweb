@@ -2,7 +2,7 @@
 // by team and position, regular season or playoffs, in pages, with the leaders on top.
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { BarChart3, ChevronLeft, ChevronRight, Download } from 'lucide-react';
+import { BarChart3, ChevronLeft, ChevronRight, Download, Trophy } from 'lucide-react';
 import { AutoSelect } from '@/components/site/AutoSelect';
 import { FilterForm, qs } from '@/components/site/Filters';
 import { LeaderList, type LeaderEntry } from '@/components/site/Leaders';
@@ -152,6 +152,7 @@ export default async function StatsPage({ params, searchParams }: PageProps<'/[l
         title="Stats"
         subtitle={`${season.name} · ${typeLabel}`}
         actions={(
+          <div className="flex flex-wrap items-end gap-3">
           <FilterForm action={href(site, '/stats')} keep={{ tab: state.tab, team: state.team, pos }}>
             <SeasonSelect seasons={seasons} value={season.id} />
             {features.hasPlayoffs && (
@@ -161,6 +162,10 @@ export default async function StatsPage({ params, searchParams }: PageProps<'/[l
               </AutoSelect>
             )}
           </FilterForm>
+          <Link href={href(site, `/records${type === 'playoff' ? '?type=playoff' : ''}`)} className="inline-flex h-9 items-center gap-1.5 text-sm font-semibold text-accent hover:underline">
+            <Trophy className="size-4" aria-hidden /> All-time records
+          </Link>
+          </div>
         )}
       />
 
