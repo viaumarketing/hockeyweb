@@ -9,7 +9,7 @@ import { Empty } from '@/components/ui/Empty';
 import { Select } from '@/components/ui/Field';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { formatDay } from '@/lib/dates';
-import { adminOffice, idOf } from '@/lib/people/context';
+import { idOf, teamsOffice } from '@/lib/people/context';
 import { leagueSuspensions, leagueTeams, teamAbbr, teamLabel } from '@/lib/people/discipline';
 import { STATE_LABEL, type Suspension } from '@/lib/people/suspensions';
 import { disciplineTabs } from '../tabs';
@@ -26,11 +26,13 @@ const SHOW = {
 type Show = keyof typeof SHOW;
 
 export default async function SuspensionsPage({ params, searchParams }: PageProps<'/office/[league]/discipline/suspensions'>) {
-  const o = await adminOffice((await params).league);
+  const o = await teamsOffice((await params).league);
   const sp = await searchParams;
   const show: Show = typeof sp.show === 'string' && sp.show in SHOW ? (sp.show as Show) : 'current';
   const teamId = idOf(sp.team);
-  const [all, teamMap] = await Promise.all([leagueSuspensions(o.league.id), leagueTeams(o.league.id)]);
+  const [every, teamMap] = await Promise.all([leagueSuspensions(o.league.id), leagueTeams(o.league.id)]);
+  // a team manager sees their own teams' suspensions: the team it was given with, or the one serving it now
+  const all = o.isAdmin ? every : every.filter(s => o.teamIds.includes(s.teamId) || o.teamIds.includes(s.servingTeamId));
   const mine = all.filter(s => !teamId || s.teamId === teamId || s.servingTeamId === teamId);
   const list = mine.filter(SHOW[show].test);
   const href = (p: { show?: string; team?: number | null }) => {
@@ -45,8 +47,8 @@ export default async function SuspensionsPage({ params, searchParams }: PageProp
   return (
     <>
       <PageHeader title="Discipline" subtitle="Every suspension of the league, worked out from the schedule."
-        actions={<ButtonLink href={`${o.base}/discipline/suspensions/new`} icon={<Gavel className="size-4" />}>New suspension</ButtonLink>} />
-      <SectionTabs tabs={disciplineTabs(o.base)} active="suspensions" />
+        actions={o.isAdmin ? <ButtonLink href={`${o.base}/discipline/suspensions/new`} icon={<Gavel className="size-4" />}>New suspension</ButtonLink> : undefined} />
+      {o.isAdmin && <SectionTabs tabs={disciplineTabs(o.base)} active="suspensions" />}
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <nav className="flex flex-wrap gap-1" aria-label="Which suspensions">
           {(Object.keys(SHOW) as Show[]).map(k => (
@@ -60,7 +62,7 @@ export default async function SuspensionsPage({ params, searchParams }: PageProp
           {show !== 'current' && <input type="hidden" name="show" value={show} />}
           <Select name="team" defaultValue={teamId ? String(teamId) : ''} aria-label="Team" className="w-auto">
             <option value="">Every team</option>
-            {[...teamMap.values()].map(t => <option key={t.id} value={t.id}>{teamLabel(t)}</option>)}
+            {[...teamMap.values()].filter(t => o.isAdmin || o.teamIds.includes(t.id)).map(t => <option key={t.id} value={t.id}>{teamLabel(t)}</option>)}
           </Select>
           <Button type="submit" variant="secondary">Show</Button>
         </form>

@@ -7,7 +7,7 @@ import { Card, CardBody, CardHeader } from '@/components/ui/Card';
 import { Empty } from '@/components/ui/Empty';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { leagueTeams } from '@/lib/hockey/queries';
-import { adminOffice } from '@/lib/people/context';
+import { teamsOffice } from '@/lib/people/context';
 import { leagueLists } from '@/lib/people/lists';
 import { LIST_KINDS } from '@/lib/people/movement-text';
 import { tradeCounts } from '@/lib/people/trades';
@@ -19,21 +19,24 @@ import { ListForm } from './ListForm';
 export const metadata: Metadata = { title: 'Player lists' };
 
 export default async function ListsPage({ params }: PageProps<'/office/[league]/movement/lists'>) {
-  const o = await adminOffice((await params).league);
+  const o = await teamsOffice((await params).league);
   const [lists, teams, tc, wc] = await Promise.all([leagueLists(o.league.id), leagueTeams(o.league.id), tradeCounts(o.league.id), waiverCounts(o.league.id)]);
-  const active = [...teams.values()].filter(t => t.active);
+  // a team manager keeps their own team's part of each list
+  const active = [...teams.values()].filter(t => (o.isAdmin ? t.active : o.teamIds.includes(t.id)));
   const base = `${o.base}/movement/lists`;
 
   return (
     <>
       <PageHeader title="Player lists" crumbs={[{ href: `${o.base}/movement`, label: 'Trades, waivers & lists' }, { label: 'Player lists' }]} />
       <SectionTabs tabs={movementTabs(o.base, { trades: (tc.pending ?? 0) + (tc.league ?? 0), waivers: wc.on + wc.decide })} active="lists" />
-      <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+      <div className={o.isAdmin ? 'grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]' : 'grid grid-cols-1 gap-6'}>
         <div className="grid min-w-0 grid-cols-1 content-start gap-6">
           {lists.length === 0 ? (
             <Card>
               <Empty className="py-12" icon={<ClipboardList />} title="No lists yet">
-                Create the league’s protected list (the players each team holds the rights to) or its affiliate list (who a team may call up).
+                {o.isAdmin
+                  ? 'Create the league’s protected list (the players each team holds the rights to) or its affiliate list (who a team may call up).'
+                  : 'The league hasn’t made any player list yet.'}
               </Empty>
             </Card>
           ) : lists.map(l => (
@@ -45,6 +48,7 @@ export default async function ListsPage({ params }: PageProps<'/office/[league]/
                   <span className="flex gap-1.5">
                     {l.public && <Badge tone="blue"><Eye className="mr-1 size-3" aria-hidden />On the site</Badge>}
                     {l.locked && <Badge tone="amber"><Lock className="mr-1 size-3" aria-hidden />Locked</Badge>}
+                    {!o.isAdmin && !l.locked && !l.teamEditable && <Badge tone="neutral">The league keeps it</Badge>}
                   </span>
                 )}
               />
@@ -69,12 +73,14 @@ export default async function ListsPage({ params }: PageProps<'/office/[league]/
             </Card>
           ))}
         </div>
-        <Card className="min-w-0 self-start">
-          <CardHeader title="New list" />
-          <CardBody>
-            <ListForm action={createList.bind(null, o.league.slug)} submit="Create the list" />
-          </CardBody>
-        </Card>
+        {o.isAdmin && (
+          <Card className="min-w-0 self-start">
+            <CardHeader title="New list" />
+            <CardBody>
+              <ListForm action={createList.bind(null, o.league.slug)} submit="Create the list" />
+            </CardBody>
+          </Card>
+        )}
       </div>
     </>
   );

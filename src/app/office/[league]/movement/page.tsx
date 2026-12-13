@@ -12,10 +12,10 @@ import { Stat } from '@/components/ui/Stat';
 import { invalidateLeague } from '@/lib/cache';
 import { formatDay, relativeTime } from '@/lib/dates';
 import { leagueTeams } from '@/lib/hockey/queries';
-import { adminOffice } from '@/lib/people/context';
+import { teamsOffice } from '@/lib/people/context';
 import { leagueLists } from '@/lib/people/lists';
 import { LIST_KINDS, moveText, OPEN_WAIVER, TRADE_STATUS, TRADE_TONE, WAIVER_STATUS, WAIVER_TONE } from '@/lib/people/movement-text';
-import { currentSeasonId, leagueTrades, tradeCounts } from '@/lib/people/trades';
+import { currentSeasonId, leagueTrades, seesTrade, tradeCounts } from '@/lib/people/trades';
 import { rosterMoveLines } from '@/lib/people/transactions';
 import { whenText } from '@/lib/people/waiver-rule';
 import { leagueWaivers, settleWaivers } from '@/lib/people/waivers';
@@ -24,13 +24,13 @@ import { movementTabs } from './tabs';
 export const metadata: Metadata = { title: 'Trades, waivers & lists' };
 
 export default async function MovementPage({ params }: PageProps<'/office/[league]/movement'>) {
-  const o = await adminOffice((await params).league);
+  const o = await teamsOffice((await params).league);
   const { league } = o;
   if ((await settleWaivers(league.id)).length) invalidateLeague(league.id);
   const seasonId = await currentSeasonId(league.id);
   const [counts, waiting, open, lists, moves, teams] = await Promise.all([
     tradeCounts(league.id),
-    leagueTrades(league.id, { statuses: ['pending', 'league'], limit: 20 }),
+    leagueTrades(league.id, { statuses: ['pending', 'league'], limit: o.isAdmin ? 20 : 200 }).then(ts => ts.filter(t => seesTrade(o, t)).slice(0, 20)),
     leagueWaivers(league.id, { statuses: OPEN_WAIVER }),
     leagueLists(league.id),
     seasonId ? rosterMoveLines(league.id, { seasonId, limit: 12 }) : [],
@@ -47,7 +47,7 @@ export default async function MovementPage({ params }: PageProps<'/office/[leagu
       <PageHeader
         title="Trades, waivers & lists"
         subtitle="Trades between teams, players on waivers, and the protected and affiliate lists each team keeps."
-        actions={<ButtonLink href={`${base}/trades/new`} icon={<Plus className="size-4" />}>New trade</ButtonLink>}
+        actions={<ButtonLink href={`${base}/trades/new`} icon={<Plus className="size-4" />}>{o.isAdmin ? 'New trade' : 'Propose a trade'}</ButtonLink>}
       />
       <SectionTabs tabs={movementTabs(o.base, { trades: waiting.length, waivers: open.length })} active="overview" />
 
@@ -63,8 +63,8 @@ export default async function MovementPage({ params }: PageProps<'/office/[leagu
           <Card>
             <CardHeader title="Trades waiting" subtitle="Waiting for a team’s answer or for the league’s approval." action={<Link href={`${base}/trades`} className="text-sm font-medium text-brand hover:underline">All trades</Link>} />
             {waiting.length === 0 ? (
-              <Empty className="py-10" icon={<ArrowLeftRight />} title="No trade waiting" action={<ButtonLink href={`${base}/trades/new`} size="sm" variant="secondary">Record a trade</ButtonLink>}>
-                Record a trade the teams agreed on, or send one to the teams to answer.
+              <Empty className="py-10" icon={<ArrowLeftRight />} title="No trade waiting" action={<ButtonLink href={`${base}/trades/new`} size="sm" variant="secondary">{o.isAdmin ? 'Record a trade' : 'Propose a trade'}</ButtonLink>}>
+                {o.isAdmin ? 'Record a trade the teams agreed on, or send one to the teams to answer.' : 'Propose a trade to another team: once they accept, the league approves it.'}
               </Empty>
             ) : (
               <ul className="divide-y divide-slate-100">

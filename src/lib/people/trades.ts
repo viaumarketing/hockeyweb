@@ -10,6 +10,7 @@ import {
   draftPicks, drafts, listEntries, playerLists, players, rosterEntries, rosterMoves, seasons, suspensionMoves,
   tradeItems, trades, tradeTeams, users, waivers,
 } from '@/db/schema';
+import { audited, type Office as PeopleOffice } from './context';
 import { leagueSuspensions } from './discipline';
 import { OPEN_WAIVER, pickLabel, playerItemText } from './movement-text';
 
@@ -265,3 +266,110 @@ export function readExecuted(v: unknown): Executed | null {
   return typeof e.date === 'string' && Array.isArray(e.rosters)
     ? { ...e, moves: e.moves ?? [], picks: e.picks ?? [], entries: e.entries ?? [], suspensionMoves: e.suspensionMoves ?? [] } : null;
 }
+
+// ---- Proposing and answering ----
+// A team manager proposes a trade for their own team: their side is accepted as they send it, the
+// other teams' managers accept or turn it down, and once every team accepts it waits for the league,
+// which approves it (executeTrade) or turns it down. The office can also send a trade for the teams.
+
+/** Who acts: the league's admins for every team, a team manager for their own teams. */
+export interface TradeOffice extends PeopleOffice {
+  isAdmin: boolean;
+  teamIds: number[];
+}
+
+export type TradeResult = { ok: string; id: number } | { error: string };
+
+const manages = (o: TradeOffice, teamId: number | null | undefined) => !!teamId && (o.isAdmin || o.teamIds.includes(teamId));
+
+/**
+ * Send a trade to the teams to answer. byTeamId is the team proposing it (a team manager's own):
+ * its side, and any other side the same person runs, is accepted at once. The office sends it for
+ * the teams with byTeamId null. Every item is checked against what its team holds now.
+ */
+export async function proposeTrade(
+  o: TradeOffice, d: { teamIds: number[]; items: ItemInput[]; notes: string | null }, byTeamId: number | null, abbr: (id: number) => string,
+): Promise<TradeResult> {
+  if (!o.isAdmin) {
+    if (!byTeamId || !manages(o, byTeamId)) return { error: 'Pick your team: a trade is proposed for a team you run.' };
+  }
+  if (byTeamId && !d.teamIds.includes(byTeamId)) return { error: 'Your team has to be in the trade.' };
+  const seasonId = await currentSeasonId(o.league.id);
+  if (!seasonId && d.items.some(i => i.kind === 'player')) return { error: 'Players move between this season’s rosters: there is no current season yet.' };
+  const now = new Date();
+  // the proposing team, and every other team in it this person runs, agree as they send it
+  const agreed = new Set(byTeamId ? d.teamIds.filter(t => t === byTeamId || (!o.isAdmin && o.teamIds.includes(t))) : []);
+  try {
+    const id = await audited(o, 'movement/trades', async tx => {
+      const described = [];
+      for (const i of d.items) described.push({ ...i, description: await describeItem(tx, o.league.id, seasonId, i, abbr) });
+      const [t] = await tx.insert(trades).values({
+        leagueId: o.league.id, status: agreed.size === d.teamIds.length ? 'league' : 'pending', seasonId, proposedByTeamId: byTeamId,
+        createdBy: o.viewer.id, notes: d.notes,
+      }).returning({ id: trades.id });
+      await tx.insert(tradeTeams).values(d.teamIds.map(teamId => ({
+        tradeId: t.id, teamId, status: agreed.has(teamId) ? 'accepted' : 'pending',
+        decidedBy: agreed.has(teamId) ? o.viewer.id : null, decidedAt: agreed.has(teamId) ? now : null,
+      })));
+      await tx.insert(tradeItems).values(described.map(i => ({
+        tradeId: t.id, fromTeamId: i.fromTeamId, toTeamId: i.toTeamId, kind: i.kind, playerId: i.playerId ?? null, pickId: i.pickId ?? null,
+        entryId: i.entryId ?? null, description: i.description,
+      })));
+      return t.id;
+    });
+    return {
+      id,
+      ok: agreed.size === d.teamIds.length ? 'Trade sent: it waits for the league’s approval.'
+        : byTeamId ? 'Trade proposed: it waits for the other team’s answer, then for the league.' : 'Trade saved: it waits for each team’s answer.',
+    };
+  } catch (e) {
+    if (e instanceof TradeError) return { error: e.message };
+    throw e;
+  }
+}
+
+/** A team's answer to a trade sent to it: from its manager, or recorded by the office. */
+export async function answerTradeFor(o: TradeOffice, tradeId: number, teamId: number, accept: boolean, teamName: (id: number) => string): Promise<TradeResult> {
+  const t = await getTrade(o.league.id, tradeId);
+  if (!t) return { error: 'That trade is gone.' };
+  if (!manages(o, teamId)) return { error: 'You can only answer for your own team.' };
+  if (t.status !== 'pending') return { error: 'This trade no longer waits for the teams.' };
+  const side = t.teams.find(x => x.teamId === teamId);
+  if (!side) return { error: 'That team isn’t in this trade.' };
+  if (side.status !== 'pending') return { error: 'That team has answered already.' };
+  const now = new Date();
+  const last = t.teams.every(x => x.teamId === teamId || x.status === 'accepted');
+  const done = await audited(o, `movement/trades/${t.id}`, async tx => {
+    const changed = await tx.update(tradeTeams).set({ status: accept ? 'accepted' : 'rejected', decidedBy: o.viewer.id, decidedAt: now })
+      .where(and(eq(tradeTeams.tradeId, t.id), eq(tradeTeams.teamId, teamId), eq(tradeTeams.status, 'pending'))).returning({ id: tradeTeams.teamId });
+    if (!changed.length) return false;
+    if (!accept) {
+      await tx.update(trades).set({ status: 'rejected', decidedAt: now, leagueNote: `Turned down by the ${teamName(teamId)}` })
+        .where(and(eq(trades.id, t.id), eq(trades.status, 'pending')));
+    } else if (last) {
+      await tx.update(trades).set({ status: 'league' }).where(and(eq(trades.id, t.id), eq(trades.status, 'pending')));
+    }
+    return true;
+  });
+  if (!done) return { error: 'That team has answered already.' };
+  const by = o.isAdmin ? 'Recorded: the' : 'The';
+  return {
+    id: t.id,
+    ok: !accept ? `${by} ${teamName(teamId)} turned it down, so the trade is off.`
+      : last ? `${by} ${teamName(teamId)} accept. Every team agreed: the trade waits for the league’s approval.` : `${by} ${teamName(teamId)} accept.`,
+  };
+}
+
+/** Withdraw a trade not decided yet: the league, or the team that proposed it. */
+export async function withdrawTradeAs(o: TradeOffice, tradeId: number): Promise<TradeResult> {
+  const t = await getTrade(o.league.id, tradeId);
+  if (!t) return { error: 'That trade is gone.' };
+  if (!o.isAdmin && !(t.proposedByTeamId && manages(o, t.proposedByTeamId))) return { error: 'Only the team that proposed the trade, or the league, can withdraw it.' };
+  if (t.status !== 'pending' && t.status !== 'league') return { error: 'This trade has been decided already.' };
+  await audited(o, `movement/trades/${t.id}`, tx => tx.update(trades).set({ status: 'cancelled', decidedBy: o.viewer.id, decidedAt: new Date() })
+    .where(and(eq(trades.id, t.id), inArray(trades.status, ['pending', 'league']))));
+  return { id: t.id, ok: 'Trade withdrawn.' };
+}
+
+/** May this person see the trade: the league, or a team in it. */
+export const seesTrade = (o: TradeOffice, t: Pick<TradeView, 'teams'>) => o.isAdmin || t.teams.some(x => o.teamIds.includes(x.teamId));

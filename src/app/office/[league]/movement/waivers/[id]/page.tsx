@@ -11,7 +11,7 @@ import { SubmitButton } from '@/components/ui/SubmitButton';
 import { invalidateLeague } from '@/lib/cache';
 import { formatStamp, todayIn } from '@/lib/dates';
 import { leagueTeams } from '@/lib/hockey/queries';
-import { adminOffice, idOf } from '@/lib/people/context';
+import { idOf, runsTeam, teamsOffice } from '@/lib/people/context';
 import { bornText, CLAIM_STATUS, OPEN_WAIVER, WAIVER_STATUS, WAIVER_TONE } from '@/lib/people/movement-text';
 import { CLAIM_ORDERS, whenText, yearsOld } from '@/lib/people/waiver-rule';
 import { claimOrder, getWaiver, leagueRule, settleWaivers } from '@/lib/people/waivers';
@@ -25,7 +25,7 @@ const CLAIM_TONE = { pending: 'amber', approved: 'green', rejected: 'red', withd
 
 export default async function WaiverPage({ params }: PageProps<'/office/[league]/movement/waivers/[id]'>) {
   const p = await params;
-  const o = await adminOffice(p.league);
+  const o = await teamsOffice(p.league);
   const { league } = o;
   if ((await settleWaivers(league.id)).length) invalidateLeague(league.id);
   const id = idOf(p.id);
@@ -40,7 +40,7 @@ export default async function WaiverPage({ params }: PageProps<'/office/[league]
   const closed = w.clearsAt.getTime() <= Date.now();
   const decided = w.claims.filter(c => c.status !== 'pending');
   const claimed = new Set(w.claims.filter(c => c.status === 'pending' || c.status === 'rejected').map(c => c.teamId));
-  const canClaim = [...teams.values()].filter(t => t.active && t.id !== w.teamId && !claimed.has(t.id));
+  const canClaim = [...teams.values()].filter(t => t.active && t.id !== w.teamId && !claimed.has(t.id) && runsTeam(o, t.id));
   const base = `${o.base}/movement`;
   const today = todayIn(tz);
 
@@ -73,7 +73,7 @@ export default async function WaiverPage({ params }: PageProps<'/office/[league]
           <Card>
             <CardHeader title="Claims" subtitle={isOpen && order.length > 1 ? 'Waiting claims are shown in the order the league decides them.' : undefined} />
             {order.length === 0 && decided.length === 0 ? (
-              <Empty className="py-10" icon={<Clock />} title="No claims yet">{isOpen ? 'Record a claim a team sends to the league.' : 'Nobody claimed the player.'}</Empty>
+              <Empty className="py-10" icon={<Clock />} title="No claims yet">{isOpen ? (o.isAdmin ? 'Record a claim a team sends to the league.' : 'Claim the player for your team with the form beside this list.') : 'Nobody claimed the player.'}</Empty>
             ) : (
               <ul className="divide-y divide-slate-100">
                 {order.map(c => (
@@ -88,11 +88,13 @@ export default async function WaiverPage({ params }: PageProps<'/office/[league]
                         </p>
                         {c.note && <p className="mt-1 text-sm text-slate-700">“{c.note}”</p>}
                       </div>
-                      <form action={withdrawClaim.bind(null, slug, w.id, c.id)}>
-                        <SubmitButton size="xs" variant="ghost" confirm={`Withdraw the ${full(c.teamId)}’ claim?`}>Withdraw</SubmitButton>
-                      </form>
+                      {runsTeam(o, c.teamId) && (
+                        <form action={withdrawClaim.bind(null, slug, w.id, c.id)}>
+                          <SubmitButton size="xs" variant="ghost" confirm={`Withdraw the ${full(c.teamId)}’ claim?`}>Withdraw</SubmitButton>
+                        </form>
+                      )}
                     </div>
-                    {w.status === 'decide' && (
+                    {w.status === 'decide' && o.isAdmin && (
                       <div className="mt-3 grid gap-2 sm:pl-10">
                         <form action={decideClaim.bind(null, slug, w.id, c.id, true)} className="flex flex-wrap items-center gap-2">
                           <Input name="leagueNote" aria-label="Note (optional)" placeholder="Note (optional)" maxLength={500} className="!h-9 min-w-0 flex-1 basis-48" />
@@ -121,10 +123,10 @@ export default async function WaiverPage({ params }: PageProps<'/office/[league]
         <div className="grid min-w-0 grid-cols-1 content-start gap-6">
           {w.status === 'on' && !closed && (
             <Card>
-              <CardHeader title="Record a claim" />
+              <CardHeader title={o.isAdmin ? 'Record a claim' : 'Claim the player'} subtitle={o.isAdmin ? undefined : 'The league decides the claims when they close, in waiver order.'} />
               <CardBody>
                 {canClaim.length === 0 ? (
-                  <p className="text-sm text-slate-600">Every other team has claimed {w.name} already.</p>
+                  <p className="text-sm text-slate-600">{o.isAdmin ? `Every other team has claimed ${w.name} already.` : o.teamIds.includes(w.teamId) ? 'Your team released this player.' : 'Your team has claimed the player already.'}</p>
                 ) : (
                   <form action={claimWaiver.bind(null, slug, w.id)} className="grid gap-3">
                     <div>
@@ -138,7 +140,7 @@ export default async function WaiverPage({ params }: PageProps<'/office/[league]
                       <Label htmlFor="claimNote">Note (optional)</Label>
                       <Input id="claimNote" name="note" maxLength={500} />
                     </div>
-                    <SubmitButton icon={<Plus className="size-4" />}>Record the claim</SubmitButton>
+                    <SubmitButton icon={<Plus className="size-4" />}>{o.isAdmin ? 'Record the claim' : 'Claim the player'}</SubmitButton>
                   </form>
                 )}
               </CardBody>
@@ -159,7 +161,7 @@ export default async function WaiverPage({ params }: PageProps<'/office/[league]
             </CardBody>
           </Card>
 
-          {isOpen && (
+          {isOpen && o.isAdmin && (
             <Card>
               <CardHeader title="Change the waivers" />
               <CardBody className="grid gap-4">

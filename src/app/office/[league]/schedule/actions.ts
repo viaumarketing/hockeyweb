@@ -1,15 +1,15 @@
 'use server';
 // The schedule builder: create a generated season, import a schedule spreadsheet, and keep the
-// teams' home dates. League admins only.
+// teams' home dates. League admins only, but for home dates: team managers keep their own team's.
 import { and, eq, inArray } from 'drizzle-orm';
-import { redirect } from 'next/navigation';
+import { forbidden, redirect } from 'next/navigation';
 import { db } from '@/db';
 import { withActor } from '@/db/actor';
 import { homeDates, teams } from '@/db/schema';
 import { invalidateLeague } from '@/lib/cache';
 import { formatDay, isIsoDay } from '@/lib/dates';
 import { withFlash, type FormState } from '@/lib/forms';
-import { actorFor, officeAdmin, toId } from '@/lib/office/context';
+import { actorFor, canTeam, office, officeAdmin, toId } from '@/lib/office/context';
 import { failed, field, fieldIds } from '@/lib/office/form';
 import { parseClock, parseDateList, readDay, TimeError } from '@/lib/office/parse';
 import { leagueSeason } from '@/lib/office/rosters';
@@ -24,6 +24,14 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 
 async function scope(slug: string, seasonId: number) {
   const o = await officeAdmin(slug);
+  const season = await leagueSeason(o.league.id, seasonId);
+  return { o, season };
+}
+
+/** Home dates: the league's admins for every team, team managers for their own. */
+async function homeScope(slug: string, seasonId: number) {
+  const o = await office(slug);
+  if (!o.isAdmin && !o.teamIds.length) forbidden();
   const season = await leagueSeason(o.league.id, seasonId);
   return { o, season };
 }
@@ -108,10 +116,11 @@ const homeDatesUrl = (base: string, seasonId: number, teamId?: number | null) =>
 
 /** Add a team's home dates: every week on one day between two dates, or a list. */
 export async function addHomeDatesAction(slug: string, seasonId: number, _prev: FormState, fd: FormData): Promise<FormState> {
-  const { o, season } = await scope(slug, seasonId);
+  const { o, season } = await homeScope(slug, seasonId);
   if (!season) return failed(fd, 'That season is gone.');
   const team = await seasonTeam(o.league.id, toId(fd.get('teamId')));
   if (!team) return failed(fd, 'Pick a team.', { teamId: 'Pick a team' });
+  if (!canTeam(o, team.id)) return failed(fd, 'You keep your own team’s home dates.', { teamId: 'Pick your team' });
   let time: string | null;
   try {
     time = parseClock(field(fd, 'time', 20));
@@ -149,13 +158,15 @@ export async function addHomeDatesAction(slug: string, seasonId: number, _prev: 
 
 /** Home dates from a spreadsheet: Team, Date, Time, Venue, Opponent, Notes. */
 export async function importHomeDates(slug: string, seasonId: number, _prev: FormState, fd: FormData): Promise<FormState> {
-  const { o, season } = await scope(slug, seasonId);
+  const { o, season } = await homeScope(slug, seasonId);
   if (!season) return failed(fd, 'That season is gone.');
   const text = String(fd.get('csv') ?? '');
   if (!text.trim()) return failed(fd, 'Paste the home dates (with a heading row) or choose a CSV file.', { csv: 'Nothing to import yet.' });
   if (text.length > 500_000) return failed(fd, 'That file is too big.');
   const plan = await planHomeDatesImport(o.league.id, text);
   if (plan.error) return failed(fd, plan.error, { csv: 'Check the heading row.' });
+  // a team manager imports their own team's dates
+  for (const r of plan.rows) if (r.teamId && !canTeam(o, r.teamId)) r.problems.push('Not your team: the league enters other teams’ dates');
   const good = plan.rows.filter(r => !r.problems.length);
   if (fd.get('intent') === 'commit') {
     if (!good.length) return failed(fd, 'No row can be imported: fix the problems and preview again.');
@@ -180,23 +191,26 @@ export async function importHomeDates(slug: string, seasonId: number, _prev: For
 
 /** Remove the ticked home dates. */
 export async function removeHomeDates(slug: string, seasonId: number, fd: FormData): Promise<void> {
-  const { o, season } = await scope(slug, seasonId);
+  const { o, season } = await homeScope(slug, seasonId);
   if (!season) redirect(withFlash(`${o.base}/schedule/home-dates`, { err: 'That season is gone.' }));
   const ids = fieldIds(fd, 'hd');
   const teamId = toId(fd.get('team'));
   if (!ids.length) redirect(withFlash(homeDatesUrl(o.base, season.id, teamId), { err: 'Tick the dates to remove first.' }));
   const gone = await withActor(await actorFor(o, 'schedule/home-dates'), tx =>
-    tx.delete(homeDates).where(and(inArray(homeDates.id, ids), eq(homeDates.leagueId, o.league.id), eq(homeDates.seasonId, season.id))).returning({ id: homeDates.id }));
+    tx.delete(homeDates).where(and(
+      inArray(homeDates.id, ids), eq(homeDates.leagueId, o.league.id), eq(homeDates.seasonId, season.id),
+      ...(o.isAdmin ? [] : [inArray(homeDates.teamId, o.teamIds)]),
+    )).returning({ id: homeDates.id }));
   invalidateLeague(o.league.id);
   redirect(withFlash(homeDatesUrl(o.base, season.id, teamId), { ok: `${plural(gone.length, 'home date')} removed.` }));
 }
 
 /** Remove every home date of a team in the season. */
 export async function clearHomeDates(slug: string, seasonId: number, teamId: number): Promise<void> {
-  const { o, season } = await scope(slug, seasonId);
+  const { o, season } = await homeScope(slug, seasonId);
   if (!season) redirect(withFlash(`${o.base}/schedule/home-dates`, { err: 'That season is gone.' }));
   const team = await seasonTeam(o.league.id, teamId);
-  if (!team) redirect(withFlash(homeDatesUrl(o.base, season.id), { err: 'That team is gone.' }));
+  if (!team || !canTeam(o, team.id)) redirect(withFlash(homeDatesUrl(o.base, season.id), { err: 'That team is gone.' }));
   const gone = await withActor(await actorFor(o, 'schedule/home-dates'), tx =>
     tx.delete(homeDates).where(and(eq(homeDates.teamId, team.id), eq(homeDates.leagueId, o.league.id), eq(homeDates.seasonId, season.id))).returning({ date: homeDates.date }));
   invalidateLeague(o.league.id);
@@ -204,4 +218,29 @@ export async function clearHomeDates(slug: string, seasonId: number, teamId: num
   redirect(withFlash(homeDatesUrl(o.base, season.id, team.id), {
     ok: gone.length ? `Removed ${team.abbr}’s ${plural(gone.length, 'home date')}${first ? ` (from ${formatDay(first, 'medium')})` : ''}.` : `${team.abbr} had no home dates.`,
   }));
+}
+
+/** Change one saved home date: its time, venue, the opponent agreed, notes. */
+export async function saveHomeDate(slug: string, seasonId: number, id: number, _prev: FormState, fd: FormData): Promise<FormState> {
+  const { o, season } = await homeScope(slug, seasonId);
+  if (!season) return failed(fd, 'That season is gone.');
+  const [row] = await db.select().from(homeDates).where(and(eq(homeDates.id, id), eq(homeDates.leagueId, o.league.id), eq(homeDates.seasonId, season.id))).limit(1);
+  if (!row || !canTeam(o, row.teamId)) return failed(fd, 'That home date is gone.');
+  let time: string | null;
+  try {
+    time = parseClock(field(fd, 'time', 20));
+  } catch (err) {
+    if (err instanceof TimeError) return failed(fd, err.message, { time: err.message });
+    throw err;
+  }
+  const opponentId = toId(fd.get('opponentId'));
+  if (opponentId) {
+    const opp = await seasonTeam(o.league.id, opponentId);
+    if (!opp || opp.id === row.teamId) return failed(fd, 'Pick another team of the league.', { opponentId: 'Pick another team' });
+  }
+  await withActor(await actorFor(o, 'schedule/home-dates'), tx => tx.update(homeDates).set({
+    time, venueName: field(fd, 'venueName', 120) || null, opponentId: opponentId ?? null, notes: field(fd, 'notes', 200) || null,
+  }).where(eq(homeDates.id, row.id)));
+  invalidateLeague(o.league.id);
+  redirect(withFlash(homeDatesUrl(o.base, season.id, row.teamId), { ok: `${formatDay(row.date, 'medium')} saved.` }));
 }

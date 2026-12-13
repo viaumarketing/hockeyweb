@@ -13,9 +13,9 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { PillLinks } from '@/components/ui/Tabs';
 import { formatDay, localParts } from '@/lib/dates';
 import { leagueTeams } from '@/lib/hockey/queries';
-import { adminOffice, idOf } from '@/lib/people/context';
+import { idOf, teamsOffice } from '@/lib/people/context';
 import { TRADE_STATUS, TRADE_TONE } from '@/lib/people/movement-text';
-import { leagueTrades, tradeCounts } from '@/lib/people/trades';
+import { leagueTrades, seesTrade, tradeCounts } from '@/lib/people/trades';
 import { waiverCounts } from '@/lib/people/waivers';
 import { one } from '@/lib/site/params';
 import { movementTabs } from '../tabs';
@@ -30,13 +30,14 @@ const SHOWS = {
 };
 
 export default async function TradesPage({ params, searchParams }: PageProps<'/office/[league]/movement/trades'>) {
-  const o = await adminOffice((await params).league);
+  const o = await teamsOffice((await params).league);
   const sp = await searchParams;
   const show = (Object.hasOwn(SHOWS, one(sp.show)) ? one(sp.show) : 'all') as keyof typeof SHOWS;
   const [teams, counts, wc] = await Promise.all([leagueTeams(o.league.id), tradeCounts(o.league.id), waiverCounts(o.league.id)]);
   const team = idOf(one(sp.team));
   const teamId = team && teams.has(team) ? team : null;
-  const list = await leagueTrades(o.league.id, { statuses: SHOWS[show].statuses, teamId, limit: 300 });
+  // a team manager sees the trades of their own teams
+  const list = (await leagueTrades(o.league.id, { statuses: SHOWS[show].statuses, teamId, limit: 300 })).filter(t => seesTrade(o, t));
   const base = `${o.base}/movement/trades`;
   const link = (s: string) => `${base}${qs({ show: s === 'all' ? null : s, team: teamId })}`;
   const waiting = (counts.pending ?? 0) + (counts.league ?? 0);
@@ -46,7 +47,7 @@ export default async function TradesPage({ params, searchParams }: PageProps<'/o
       <PageHeader
         title="Trades"
         crumbs={[{ href: `${o.base}/movement`, label: 'Trades, waivers & lists' }, { label: 'Trades' }]}
-        actions={<ButtonLink href={`${base}/new`} icon={<Plus className="size-4" />}>New trade</ButtonLink>}
+        actions={<ButtonLink href={`${base}/new`} icon={<Plus className="size-4" />}>{o.isAdmin ? 'New trade' : 'Propose a trade'}</ButtonLink>}
       />
       <SectionTabs tabs={movementTabs(o.base, { trades: waiting, waivers: wc.on + wc.decide })} active="trades" />
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
@@ -61,8 +62,8 @@ export default async function TradesPage({ params, searchParams }: PageProps<'/o
       <Card>
         {list.length === 0 ? (
           <Empty className="py-12" icon={<ArrowLeftRight />} title={show === 'all' && !teamId ? 'No trades yet' : 'No trades to show'}
-            action={show === 'all' && !teamId ? <ButtonLink href={`${base}/new`} size="sm" variant="secondary">Record the first trade</ButtonLink> : undefined}>
-            {show === 'all' && !teamId ? 'Trades the league records or sends to the teams show here.' : 'Try another filter.'}
+            action={show === 'all' && !teamId ? <ButtonLink href={`${base}/new`} size="sm" variant="secondary">{o.isAdmin ? 'Record the first trade' : 'Propose a trade'}</ButtonLink> : undefined}>
+            {show === 'all' && !teamId ? (o.isAdmin ? 'Trades the league records or sends to the teams show here.' : 'Trades your team proposes or is sent show here.') : 'Try another filter.'}
           </Empty>
         ) : (
           <ul className="divide-y divide-slate-100">

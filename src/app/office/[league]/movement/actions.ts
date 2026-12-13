@@ -1,23 +1,29 @@
 'use server';
-// Player movement in the league office: trades, waivers and player lists. League admins only.
+// Player movement in the league office: trades, waivers and player lists. The league's admins do
+// everything; team managers propose and answer trades, claim players off waivers and keep their own
+// team's part of the lists the league lets teams edit.
 import { and, eq, sql } from 'drizzle-orm';
 import { refresh } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { db } from '@/db';
-import { leagues, listEntries, playerLists, players, tradeItems, trades, tradeTeams, waiverClaims, waivers } from '@/db/schema';
+import { leagues, listEntries, playerLists, tradeItems, trades, tradeTeams, waiverClaims, waivers } from '@/db/schema';
 import { invalidateLeague } from '@/lib/cache';
 import { isIsoDay, todayIn } from '@/lib/dates';
 import { withFlash, type FormState } from '@/lib/forms';
 import { leagueTeams } from '@/lib/hockey/queries';
-import { adminOffice, audited, idOf } from '@/lib/people/context';
+import { adminOffice, adminsOnly, audited, idOf, teamsOffice } from '@/lib/people/context';
 import { multiline, refuse } from '@/lib/people/forms';
-import { freeListSlug, getEntry, getList, holder, listSize, openWaiverOf } from '@/lib/people/lists';
-import { LIST_KINDS, OPEN_WAIVER, POSITIONS, tradeProblem, type TradeItemShape } from '@/lib/people/movement-text';
 import {
-  currentSeasonId, describeItem, executeTrade, getTrade, readExecuted, revertTrade, servingTeams, TradeError, undoProblem, type ItemInput,
+  addListEntry, callUpEntry, importEntries, linkEntry, moveEntry, releaseListEntry, saveEntryNotes as saveNotes,
+} from '@/lib/people/list-edit';
+import { freeListSlug, getEntry, getList, listSize } from '@/lib/people/lists';
+import { LIST_KINDS, OPEN_WAIVER, tradeProblem, type TradeItemShape } from '@/lib/people/movement-text';
+import {
+  answerTradeFor, currentSeasonId, describeItem, executeTrade, getTrade, proposeTrade, readExecuted, revertTrade, seesTrade, servingTeams,
+  TradeError, undoProblem, withdrawTradeAs, type ItemInput,
 } from '@/lib/people/trades';
-import { canadianHolidays, checkWaiver, closesAt, whenText, type WaiverSettings } from '@/lib/people/waiver-rule';
-import { clearWaiver, getWaiver, leagueRule, settleWaivers } from '@/lib/people/waivers';
+import { canadianHolidays, whenText, type WaiverSettings } from '@/lib/people/waiver-rule';
+import { claimOffWaivers, clearWaiver, getWaiver, settleWaivers, withdrawWaiverClaim } from '@/lib/people/waivers';
 import { slugify } from '@/lib/text';
 
 const text = (fd: FormData, k: string, max: number) => String(fd.get(k) ?? '').trim().slice(0, max);
@@ -64,12 +70,19 @@ function readTrade(fd: FormData, leagueTeamIds: Set<number>): { teamIds: number[
 const shape = (i: ItemInput): TradeItemShape => ({ kind: i.kind, fromTeamId: i.fromTeamId, toTeamId: i.toTeamId, ref: i.playerId ?? i.pickId ?? i.entryId ?? i.description ?? '' });
 
 export async function createTrade(slug: string, _prev: FormState, fd: FormData): Promise<FormState> {
-  const o = await adminOffice(slug);
+  const o = await teamsOffice(slug);
   const n = await names(o.league.id);
   const { teamIds, items } = readTrade(fd, new Set(n.tm.keys()));
   const problem = tradeProblem(teamIds, items.map(shape), id => n.full(id));
   if (problem) return refuse(fd, problem);
-  const approve = fd.get('mode') === 'approve';
+  // only the league approves; a team manager's trade goes to the other teams first
+  const approve = o.isAdmin && fd.get('mode') === 'approve';
+  if (!approve) {
+    const by = o.isAdmin ? null : idOf(fd.get('byTeam'));
+    const r = await proposeTrade(o, { teamIds, items, notes: multiline(text(fd, 'notes', 2000)) }, by, n.abbr);
+    if ('error' in r) return refuse(fd, r.error);
+    redirect(withFlash(`${o.base}/movement/trades/${r.id}`, { ok: r.ok }));
+  }
   const date = text(fd, 'effectiveDate', 10) || todayIn(o.league.timezone);
   if (approve && !isIsoDay(date)) return refuse(fd, 'Pick the day the trade takes effect.', 'effectiveDate');
   const seasonId = await currentSeasonId(o.league.id);
@@ -103,31 +116,21 @@ export async function createTrade(slug: string, _prev: FormState, fd: FormData):
   redirect(withFlash(`${o.base}/movement/trades/${id}`, { ok: approve ? 'Trade approved: the players, picks and rights have moved.' : 'Trade saved: it waits for each team’s answer.' }));
 }
 
-async function ownTrade(slug: string, id: number) {
-  const o = await adminOffice(slug);
+async function ownTrade(slug: string, id: number, { admin = true } = {}) {
+  const o = await teamsOffice(slug);
+  if (admin) adminsOnly(o);
   const t = await getTrade(o.league.id, id);
   const back = `${o.base}/movement/trades/${id}`;
-  if (!t) redirect(withFlash(`${o.base}/movement/trades`, { err: 'That trade is gone.' }));
+  if (!t || !seesTrade(o, t)) redirect(withFlash(`${o.base}/movement/trades`, { err: 'That trade is gone.' }));
   return { o, t, back };
 }
 
-/** The office records a team's answer (the team told the league). */
+/** A team's answer: from its manager, or recorded by the office (the team told the league). */
 export async function answerTrade(slug: string, id: number, teamId: number, accept: boolean): Promise<void> {
-  const { o, t, back } = await ownTrade(slug, id);
-  if (t.status !== 'pending') redirect(withFlash(back, { err: 'This trade no longer waits for the teams.' }));
-  const side = t.teams.find(x => x.teamId === teamId);
-  if (!side || side.status !== 'pending') redirect(withFlash(back, { err: 'That team has answered already.' }));
+  const { o, back } = await ownTrade(slug, id, { admin: false });
   const n = await names(o.league.id);
-  await audited(o, `movement/trades/${t.id}`, async tx => {
-    await tx.update(tradeTeams).set({ status: accept ? 'accepted' : 'rejected', decidedBy: o.viewer.id, decidedAt: new Date() })
-      .where(and(eq(tradeTeams.tradeId, t.id), eq(tradeTeams.teamId, teamId)));
-    if (!accept) {
-      await tx.update(trades).set({ status: 'rejected', decidedAt: new Date(), leagueNote: `Turned down by the ${n.full(teamId)}` }).where(eq(trades.id, t.id));
-    } else if (t.teams.every(x => x.teamId === teamId || x.status === 'accepted')) {
-      await tx.update(trades).set({ status: 'league' }).where(eq(trades.id, t.id));
-    }
-  });
-  redirect(withFlash(back, { ok: accept ? `Recorded: the ${n.full(teamId)} accept.` : `Recorded: the ${n.full(teamId)} turned it down, so the trade is off.` }));
+  const r = await answerTradeFor(o, id, teamId, accept, n.full);
+  redirect(withFlash(back, 'error' in r ? { err: r.error } : { ok: r.ok }));
 }
 
 export async function approveTrade(slug: string, id: number, fd: FormData): Promise<void> {
@@ -166,10 +169,9 @@ export async function rejectTrade(slug: string, id: number, fd: FormData): Promi
 }
 
 export async function withdrawTrade(slug: string, id: number): Promise<void> {
-  const { o, t, back } = await ownTrade(slug, id);
-  if (t.status !== 'pending' && t.status !== 'league') redirect(withFlash(back, { err: 'This trade has been decided already.' }));
-  await audited(o, `movement/trades/${t.id}`, tx => tx.update(trades).set({ status: 'cancelled', decidedBy: o.viewer.id, decidedAt: new Date() }).where(eq(trades.id, t.id)));
-  redirect(withFlash(back, { ok: 'Trade withdrawn.' }));
+  const { o, back } = await ownTrade(slug, id, { admin: false });
+  const r = await withdrawTradeAs(o, id);
+  redirect(withFlash(back, 'error' in r ? { err: r.error } : { ok: r.ok }));
 }
 
 export async function undoTrade(slug: string, id: number): Promise<void> {
@@ -231,8 +233,9 @@ export async function saveWaiverRule(slug: string, _prev: FormState, fd: FormDat
   return { ok: true, message: fd.get('addHolidays') ? 'Saved, with Canada’s holidays for this year and next.' : 'Saved. New waivers follow this rule; players on waivers now keep their closing time.' };
 }
 
-async function ownWaiver(slug: string, id: number) {
-  const o = await adminOffice(slug);
+async function ownWaiver(slug: string, id: number, { admin = true } = {}) {
+  const o = await teamsOffice(slug);
+  if (admin) adminsOnly(o);
   await settle(o.league.id);
   const w = await getWaiver(o.league.id, id);
   const back = `${o.base}/movement/waivers/${id}`;
@@ -240,35 +243,21 @@ async function ownWaiver(slug: string, id: number) {
   return { o, w, back };
 }
 
-/** The office records a team's claim (the team told the league). */
+/** A team's claim: from its manager, or recorded by the office (the team told the league). */
 export async function claimWaiver(slug: string, id: number, fd: FormData): Promise<void> {
-  const { o, w, back } = await ownWaiver(slug, id);
+  const { o, w, back } = await ownWaiver(slug, id, { admin: false });
   const teamId = idOf(fd.get('teamId'));
   const n = await names(o.league.id);
   if (!teamId || !n.tm.has(teamId)) redirect(withFlash(back, { err: 'Pick the team making the claim.' }));
-  if (w.status !== 'on' || w.clearsAt.getTime() <= Date.now()) redirect(withFlash(back, { err: `Claims for ${w.name} are closed.` }));
-  if (w.teamId === teamId) redirect(withFlash(back, { err: `The ${n.full(teamId)} released ${w.name}, so they can’t claim the player.` }));
-  const list = w.listId ? await getList(o.league.id, w.listId) : null;
-  if (list?.maxSize && (await listSize(db, list.id, teamId)) >= list.maxSize) {
-    redirect(withFlash(back, { err: `The ${n.full(teamId)} ${list.name} is full (${list.maxSize} players): they need to release someone first.` }));
-  }
-  const old = w.claims.find(c => c.teamId === teamId);
-  if (old?.status === 'pending') redirect(withFlash(back, { err: `The ${n.full(teamId)} have claimed ${w.name} already.` }));
-  if (old?.status === 'rejected') redirect(withFlash(back, { err: `The league turned down the ${n.full(teamId)}’ claim.` }));
-  const row = { status: 'pending', note: multiline(text(fd, 'note', 500)), createdAt: new Date(), createdBy: o.viewer.id, decidedAt: null, decidedBy: null, leagueNote: null };
-  await audited(o, `movement/waivers/${w.id}`, tx => (old
-    ? tx.update(waiverClaims).set(row).where(eq(waiverClaims.id, old.id))
-    : tx.insert(waiverClaims).values({ waiverId: w.id, teamId, ...row })));
-  redirect(withFlash(back, { ok: `Claim recorded for the ${n.full(teamId)}.` }));
+  const r = await claimOffWaivers(o, w.id, teamId, multiline(text(fd, 'note', 500)), n.full);
+  redirect(withFlash(back, 'error' in r ? { err: r.error } : { ok: r.ok }));
 }
 
 export async function withdrawClaim(slug: string, id: number, claimId: number): Promise<void> {
-  const { o, w, back } = await ownWaiver(slug, id);
-  const c = w.claims.find(x => x.id === claimId);
-  if (!c || c.status !== 'pending') redirect(withFlash(back, { err: 'That claim has been decided already.' }));
-  await audited(o, `movement/waivers/${w.id}`, tx => tx.update(waiverClaims).set({ status: 'withdrawn', decidedAt: new Date(), decidedBy: o.viewer.id }).where(eq(waiverClaims.id, c.id)));
-  await settle(o.league.id);
-  redirect(withFlash(back, { ok: 'Claim withdrawn.' }));
+  const { o, w, back } = await ownWaiver(slug, id, { admin: false });
+  const r = await withdrawWaiverClaim(o, w.id, claimId);
+  if ('ok' in r) await settle(o.league.id);
+  redirect(withFlash(back, 'error' in r ? { err: r.error } : { ok: r.ok }));
 }
 
 export async function decideClaim(slug: string, id: number, claimId: number, approve: boolean, fd: FormData): Promise<void> {
@@ -381,52 +370,55 @@ export async function deleteList(slug: string, id: number): Promise<void> {
   redirect(withFlash(`${o.base}/movement/lists`, { ok: `${l.name} is deleted.` }));
 }
 
+/** Where a list form goes back to: the team's part of the list. */
+const listUrl = (o: { base: string; isAdmin: boolean }, listId: number, teamId: number | null) => `${o.base}/movement/lists/${listId}${teamId && o.isAdmin ? `?team=${teamId}` : ''}`;
+
+/** The team a list form is for: any team for the league, a team manager's own (their first, if several). */
+function listTeam(o: { isAdmin: boolean; teamIds: number[] }, fd: FormData, teams: Map<number, unknown>): number | null {
+  const asked = idOf(fd.get('teamId'));
+  if (o.isAdmin) return asked && teams.has(asked) ? asked : null;
+  return asked && o.teamIds.includes(asked) ? asked : o.teamIds[0] ?? null;
+}
+
 export async function addEntry(slug: string, listId: number, _prev: FormState, fd: FormData): Promise<FormState> {
-  const o = await adminOffice(slug);
+  const o = await teamsOffice(slug);
   const list = await getList(o.league.id, listId);
   if (!list) return refuse(fd, 'That list is gone.');
   const n = await names(o.league.id);
-  const teamId = idOf(fd.get('teamId'));
-  if (!teamId || !n.tm.has(teamId)) return refuse(fd, 'Pick the team.', 'teamId');
-  const pid = idOf(fd.get('playerId'));
-  const row = {
-    leagueId: o.league.id, listId: list.id, teamId, playerId: null as number | null, firstName: null as string | null, lastName: null as string | null,
-    position: null as string | null, birthdate: null as string | null, hometown: null as string | null,
-    currentTeam: text(fd, 'currentTeam', 80) || null, notes: multiline(text(fd, 'notes', 500)), addedBy: o.viewer.id,
-  };
-  if (pid) {
-    const [p] = await db.select({ id: players.id }).from(players).where(and(eq(players.id, pid), eq(players.leagueId, o.league.id))).limit(1);
-    if (!p) return refuse(fd, 'That player isn’t in this league.', 'playerId');
-    row.playerId = p.id;
-  } else {
-    row.firstName = text(fd, 'firstName', 60);
-    row.lastName = text(fd, 'lastName', 60);
-    if (!row.firstName) return refuse(fd, 'Type the first name, or pick a player of the league.', 'firstName');
-    if (!row.lastName) return refuse(fd, 'Type the last name.', 'lastName');
-    const pos = text(fd, 'position', 3).toUpperCase();
-    row.position = POSITIONS.includes(pos) ? pos : null;
-    const b = text(fd, 'birthdate', 10);
-    if (b && !isIsoDay(b)) return refuse(fd, 'Pick a birth date, or leave it empty.', 'birthdate');
-    row.birthdate = b || null;
-    row.hometown = text(fd, 'hometown', 80) || null;
-  }
-  const mine = await db.select({ playerId: listEntries.playerId, first: listEntries.firstName, last: listEntries.lastName, birthdate: listEntries.birthdate })
-    .from(listEntries).where(and(eq(listEntries.listId, list.id), eq(listEntries.teamId, teamId)));
-  const low = (v: unknown) => String(v ?? '').toLowerCase();
-  if (row.playerId ? mine.some(e => e.playerId === row.playerId)
-    : mine.some(e => !e.playerId && low(e.first) === low(row.firstName) && low(e.last) === low(row.lastName) && (!e.birthdate || !row.birthdate || e.birthdate === row.birthdate))) {
-    return refuse(fd, 'That player is on this team’s list already.');
-  }
-  if (list.maxSize && (await listSize(db, list.id, teamId)) >= list.maxSize) return refuse(fd, `The ${n.full(teamId)} part of this list is full (${list.maxSize} players).`);
-  const other = await holder(db, list, teamId, { playerId: row.playerId, first: row.firstName, last: row.lastName, birthdate: row.birthdate });
-  if (other) {
-    if (await openWaiverOf(db, other.id)) return refuse(fd, 'That player is on waivers: record a claim on the Waivers page instead.');
-    return refuse(fd, `Already on the ${n.full(other.teamId)} ${list.name}.`);
-  }
-  await audited(o, `movement/lists/${list.id}`, tx => tx.insert(listEntries).values(row));
+  const teamId = listTeam(o, fd, n.tm);
+  if (!teamId) return refuse(fd, 'Pick the team.', 'teamId');
+  const r = await addListEntry(o, list, teamId, {
+    playerId: idOf(fd.get('playerId')), firstName: text(fd, 'firstName', 60), lastName: text(fd, 'lastName', 60), position: text(fd, 'position', 3),
+    birthdate: text(fd, 'birthdate', 10), hometown: text(fd, 'hometown', 80), currentTeam: text(fd, 'currentTeam', 80), notes: multiline(text(fd, 'notes', 500)),
+  }, { force: fd.get('force') === 'on' });
+  if ('error' in r) return refuse(fd, r.error, r.field);
   invalidateLeague(o.league.id);
   refresh();
-  return { ok: true, message: `Added to the ${n.full(teamId)} ${list.name}.` };
+  return { ok: true, message: r.ok };
+}
+
+/** Players from a spreadsheet onto a team's part of the list. */
+export async function importListEntries(slug: string, listId: number, _prev: FormState, fd: FormData): Promise<FormState> {
+  const o = await teamsOffice(slug);
+  const list = await getList(o.league.id, listId);
+  if (!list) return refuse(fd, 'That list is gone.');
+  const n = await names(o.league.id);
+  const teamId = listTeam(o, fd, n.tm);
+  if (!teamId) return refuse(fd, 'Pick the team for the imported players.', 'teamId');
+  const file = fd.get('file');
+  const csv = file instanceof File && file.size ? (file.size > 1_000_000 ? '' : await file.text()) : String(fd.get('csv') ?? '');
+  if (!csv.trim()) return refuse(fd, 'Choose a spreadsheet saved as CSV (1 MB at most), or paste its rows.', 'file');
+  const r = await importEntries(o, list, teamId, csv);
+  if ('error' in r) return refuse(fd, r.error);
+  if (r.added) invalidateLeague(o.league.id);
+  refresh();
+  const skipped = r.problems.length ? ` Skipped ${r.problems.length}: ${r.problems.slice(0, 4).join('; ')}${r.problems.length > 4 ? '…' : ''}` : '';
+  return r.added ? { ok: true, message: `Added ${r.added} player${r.added === 1 ? '' : 's'}.${skipped}` } : refuse(fd, `Nobody was added.${skipped}`);
+}
+
+async function entryBack(o: { base: string; isAdmin: boolean; league: { id: number } }, entryId: number) {
+  const e = await getEntry(o.league.id, entryId);
+  return e ? listUrl(o, e.listId, e.teamId) : `${o.base}/movement/lists`;
 }
 
 /**
@@ -434,39 +426,46 @@ export async function addEntry(slug: string, listId: number, _prev: FormState, f
  * waivers; anyone else is released at once. The league may release a player at once anyway (skip).
  */
 export async function releaseEntry(slug: string, entryId: number, fd: FormData): Promise<void> {
-  const o = await adminOffice(slug);
-  const e = await getEntry(o.league.id, entryId);
-  if (!e) redirect(withFlash(`${o.base}/movement/lists`, { err: 'That player is off the list already.' }));
-  const back = `${o.base}/movement/lists/${e.listId}?team=${e.teamId}`;
-  if (e.waiver) redirect(withFlash(back, { err: `${e.name} is on waivers: claims close ${whenText(e.waiver.clearsAt, o.league.timezone)}.` }));
-  const list = await getList(o.league.id, e.listId);
-  const rule = await leagueRule(o.league);
-  const today = todayIn(o.league.timezone);
-  const check = list?.kind === 'protected' ? checkWaiver({ birthdate: e.birthdate, hometown: e.hometown }, rule, today) : { applies: false, text: '' };
-  if (check.applies && fd.get('skip') !== 'on') {
-    const now = new Date();
-    const season = await currentSeasonId(o.league.id);
-    const id = await audited(o, `movement/lists/${e.listId}`, async tx => {
-      const [w] = await tx.insert(waivers).values({
-        leagueId: o.league.id, entryId: e.id, listId: e.listId, teamId: e.teamId, seasonId: season, playerId: e.external ? null : e.playerId,
-        firstName: e.first, lastName: e.last, position: e.position, birthdate: e.birthdate, hometown: e.hometown, reason: check.text,
-        placedAt: now, placedBy: o.viewer.id, clearsAt: closesAt(now, rule, o.league.timezone).at, status: 'on',
-      }).returning({ id: waivers.id });
-      return w.id;
-    });
-    invalidateLeague(o.league.id);
-    redirect(withFlash(`${o.base}/movement/waivers/${id}`, { ok: `${e.name} is on waivers (${check.text.toLowerCase()}).` }));
-  }
-  await audited(o, `movement/lists/${e.listId}`, tx => tx.delete(listEntries).where(and(eq(listEntries.id, e.id), eq(listEntries.leagueId, o.league.id))));
+  const o = await teamsOffice(slug);
+  const back = await entryBack(o, entryId);
+  const r = await releaseListEntry(o, entryId, { skip: fd.get('skip') === 'on' });
+  if ('error' in r) redirect(withFlash(back, { err: r.error }));
   invalidateLeague(o.league.id);
-  redirect(withFlash(back, { ok: `${e.name} is released.` }));
+  redirect(withFlash(r.waiverId ? `${o.base}/movement/waivers/${r.waiverId}` : back, { ok: r.ok }));
 }
 
 export async function saveEntryNotes(slug: string, entryId: number, fd: FormData): Promise<void> {
-  const o = await adminOffice(slug);
-  const e = await getEntry(o.league.id, entryId);
-  if (!e) redirect(withFlash(`${o.base}/movement/lists`, { err: 'That player is off the list.' }));
-  await audited(o, `movement/lists/${e.listId}`, tx => tx.update(listEntries)
-    .set({ notes: multiline(text(fd, 'notes', 500)), currentTeam: text(fd, 'currentTeam', 80) || null }).where(eq(listEntries.id, e.id)));
-  redirect(withFlash(`${o.base}/movement/lists/${e.listId}?team=${e.teamId}`, { ok: `Saved ${e.name}’s notes.` }));
+  const o = await teamsOffice(slug);
+  const back = await entryBack(o, entryId);
+  const r = await saveNotes(o, entryId, { notes: multiline(text(fd, 'notes', 500)), currentTeam: text(fd, 'currentTeam', 80) });
+  redirect(withFlash(back, 'error' in r ? { err: r.error } : { ok: r.ok }));
+}
+
+/** An outside player on a list gets a player profile in the league. */
+export async function linkListEntry(slug: string, entryId: number): Promise<void> {
+  const o = await teamsOffice(slug);
+  const back = await entryBack(o, entryId);
+  const r = await linkEntry(o, entryId);
+  if ('ok' in r) invalidateLeague(o.league.id);
+  redirect(withFlash(back, 'error' in r ? { err: r.error } : { ok: r.ok }));
+}
+
+/** Call a listed player up as an affiliate (AP) on the team's roster this season. */
+export async function callUpListEntry(slug: string, entryId: number, fd: FormData): Promise<void> {
+  const o = await teamsOffice(slug);
+  const back = await entryBack(o, entryId);
+  const r = await callUpEntry(o, entryId, text(fd, 'number', 3) || null);
+  if ('ok' in r) invalidateLeague(o.league.id);
+  redirect(withFlash(back, 'error' in r ? { err: r.error } : { ok: r.ok }));
+}
+
+/** The league moves an entry to another team's part of the list. */
+export async function moveListEntry(slug: string, entryId: number, fd: FormData): Promise<void> {
+  const o = await teamsOffice(slug);
+  adminsOnly(o);
+  const back = await entryBack(o, entryId);
+  const to = idOf(fd.get('toTeamId'));
+  const r = to ? await moveEntry(o, entryId, to) : { error: 'Pick the team.' };
+  if ('ok' in r) invalidateLeague(o.league.id);
+  redirect(withFlash(back, 'error' in r ? { err: r.error } : { ok: r.ok }));
 }
