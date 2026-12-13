@@ -1,7 +1,178 @@
-// The video for one game, shown in the game centre: the live stream or the replay, or what it
-// takes to watch (sign in, a package, a game pass). Owned by the video module.
-import type { Site } from '@/lib/leagues';
+// The video for one game, shown in the game centre (inline) and on its watch page (theatre): the
+// live stream or the replay, or what it takes to watch (sign in, a package, a game pass). Owned
+// by the video module. Signed playback links are only made for someone who may watch.
+import Link from 'next/link';
+import { and, eq } from 'drizzle-orm';
+import { CalendarClock, Clapperboard, ExternalLink, Film, Maximize2, Radio, Video } from 'lucide-react';
+import { db } from '@/db';
+import { games } from '@/db/schema';
+import { getViewer } from '@/lib/auth/viewer';
+import { cx } from '@/lib/cx';
+import { formatDay, formatTime, todayIn } from '@/lib/dates';
+import { leagueTeams } from '@/lib/hockey/queries';
+import { runtime } from '@/lib/hockey/format';
+import { resolveSettings } from '@/lib/hockey/settings';
+import { href, type Site } from '@/lib/leagues';
+import { cleanUrl } from '@/lib/text';
+import { watchAccess } from '@/lib/video/access';
+import { liveSource, replaySource } from '@/lib/video/playback';
+import { withTeams } from '@/lib/video/queries';
+import { videoStates } from '@/lib/video/state';
+import { AccessPrompt } from './AccessPrompt';
+import { promptFor } from './prompt';
+import { VideoCover } from './VideoCover';
+import { VideoPlayer, type PlayerPart } from './VideoPlayer';
+import { VideoRefresh } from './VideoRefresh';
 
-export async function GameVideo(_props: { site: Site; gameId: number }) {
-  return null;
+export async function GameVideo({ site, gameId, variant = 'inline', className }: {
+  site: Site;
+  gameId: number;
+  variant?: 'inline' | 'theatre';
+  className?: string;
+}) {
+  const { league } = site;
+  const [g] = await db.select().from(games).where(and(eq(games.id, gameId), eq(games.leagueId, league.id))).limit(1);
+  if (!g) return null;
+  const theatre = variant === 'theatre';
+  const st = (await videoStates(league, [g])).get(g.id);
+  const [game] = await withTeams(league.id, [g]);
+  const title = `${game.away.city} ${game.away.name} at ${game.home.city} ${game.home.name}`.trim();
+
+  if (!st) {
+    // streamed somewhere else (the team's own stream)
+    const home = (await leagueTeams(league.id)).get(g.homeTeamId);
+    const ext = cleanUrl(g.streamUrl) ?? cleanUrl(home?.streamUrl);
+    if (!ext || ['final', 'cancelled', 'postponed'].includes(g.status)) return null;
+    return (
+      <section id="watch" aria-label="Game video" className={cx('scroll-mt-24', className)}>
+        <a href={ext} target="_blank" rel="noopener noreferrer" className="flex items-center gap-3 rounded-card bg-slate-900 px-4 py-3 text-white shadow-card hover:bg-slate-800">
+          <Video className="size-5 shrink-0 text-white/70" aria-hidden />
+          <span className="min-w-0 flex-1">
+            <span className="block font-semibold">Watch this game</span>
+            <span className="block truncate text-sm text-white/65">Streamed by the team on {new URL(ext).hostname.replace(/^www\./, '')}</span>
+          </span>
+          <ExternalLink className="size-4 shrink-0 text-white/60" aria-hidden />
+        </a>
+      </section>
+    );
+  }
+
+  const viewer = site.mode === 'domain' ? null : await getViewer();
+  const kind = st.state === 'replay' || st.state === 'saving' ? 'replay' : 'live';
+  const access = await watchAccess(viewer, league, g, kind);
+  const rule = resolveSettings(league.settings).video.access;
+  const pageOnPlatform = theatre ? `/${league.slug}/watch/${g.id}` : `/${league.slug}/games/${g.id}#watch`;
+  const theatreHref = href(site, `/watch/${g.id}`);
+  const drop = g.time ? formatTime(g.time) : '';
+  const freeGame = g.freeVideo && rule === 'package';
+
+  // strips (inline): coming up, or the replay being saved
+  if (!theatre && (st.state === 'upcoming' || st.state === 'saving')) {
+    const prompt = !access.ok ? await promptFor({ site, access, kind, game: g, returnPath: pageOnPlatform, compact: true }) : null;
+    const note = st.state === 'saving'
+      ? 'It will play here shortly after the final horn.'
+      : `${formatDay(g.date, 'long')}${drop ? ` · puck drop ${drop}` : ''}${access.ok ? '' : rule === 'account' || freeGame ? ' · free with an account' : ' · with a pass'}`;
+    return (
+      <section id="watch" aria-label="Game video" className={cx('scroll-mt-24', className)}>
+        <div className="flex flex-wrap items-center gap-3 rounded-card bg-slate-950 px-4 py-3 text-white shadow-card">
+          <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-full bg-white/10" aria-hidden>
+            {st.state === 'saving' ? <Clapperboard className="size-5" /> : <CalendarClock className="size-5" />}
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block font-semibold">{st.state === 'saving' ? 'The replay is being saved' : 'Streamed live on this page'}</span>
+            <span className="block text-sm text-white/65">{note}</span>
+          </span>
+          {prompt && st.state === 'upcoming' && (
+            <a
+              href={prompt.platformHref ?? (prompt.access === 'package' && !prompt.freeGame ? prompt.packagesHref : prompt.loginHref)}
+              className="inline-flex h-9 items-center rounded-lg bg-accent px-4 text-sm font-semibold text-accent-contrast hover:brightness-110"
+            >
+              {prompt.platformHref ? 'Watch on the platform' : prompt.access === 'package' && !prompt.freeGame ? 'Get a pass' : 'Sign in'}
+            </a>
+          )}
+          <VideoRefresh gameIds={[g.id]} />
+        </div>
+      </section>
+    );
+  }
+
+  // the player, or a cover saying what it takes
+  let parts: PlayerPart[] = [];
+  if (access.ok && (st.state === 'live' || st.state === 'pregame') && st.camera) {
+    const s = await liveSource(st.camera, league.secondaryColor);
+    if (s) parts = [{ key: `live:${st.camera.id}`, label: 'Live', durationSec: null, ...s }];
+  } else if (access.ok && st.state === 'replay') {
+    for (const [i, v] of st.ready.entries()) {
+      const s = await replaySource(v, league.secondaryColor);
+      if (s) parts.push({ key: `video:${v.id}`, label: `Part ${i + 1}`, durationSec: v.durationSec, ...s });
+    }
+  }
+  const sample = parts.length > 0 && (st.state === 'replay' ? st.ready[0]?.provider === 'demo' : st.camera?.provider === 'demo');
+  const prompt = !access.ok ? await promptFor({ site, access, kind, game: g, returnPath: pageOnPlatform, compact: !theatre }) : null;
+
+  const label = st.state === 'replay'
+    ? 'Replay'
+    : st.state === 'pregame'
+      ? `Pre-game${drop ? ` · puck drop ${drop}` : ''}`
+      : st.state === 'waiting'
+        ? 'Live · waiting for the camera'
+        : st.state === 'upcoming'
+          ? `${g.date === todayIn(league.timezone) ? 'Today' : formatDay(g.date, 'short')}${drop ? ` · ${drop}` : ''}`
+          : st.state === 'saving' ? 'Replay coming' : 'Live';
+  const total = st.ready.reduce((n, v) => n + (v.durationSec || 0), 0);
+
+  return (
+    <section id="watch" aria-label="Game video" className={cx('scroll-mt-24', className)}>
+      <div className={cx('overflow-hidden bg-slate-950 text-white', theatre ? 'sm:rounded-xl' : 'rounded-card shadow-card')}>
+        {parts.length ? (
+          <VideoPlayer parts={parts} title={title} theatre={theatre} track={{ gameId: g.id, kind: parts[0].live ? 'live' : 'replay' }} />
+        ) : (
+          // at least the player's size, and taller when what it says needs the room (a phone)
+          <VideoCover home={game.home} away={game.away} compact={!theatre} className="relative aspect-video min-h-fit w-full py-6">
+            {prompt ? (
+              <AccessPrompt {...prompt} />
+            ) : st.state === 'waiting' ? (
+              <div className="max-w-md px-5">
+                <p className={cx('font-display font-bold uppercase', theatre ? 'text-3xl' : 'text-xl')}>Waiting for the video</p>
+                <p className="mt-1.5 text-sm text-white/75">
+                  The camera at {st.camera?.name ?? 'the rink'} isn&apos;t sending video right now. It will play here as soon as it starts: no need to reload.
+                </p>
+              </div>
+            ) : st.state === 'upcoming' ? (
+              <div className="max-w-md px-5">
+                <p className={cx('font-display font-bold uppercase', theatre ? 'text-3xl' : 'text-xl')}>Streamed live here</p>
+                <p className="mt-1.5 text-sm text-white/75">{formatDay(g.date, 'long')}{drop ? ` · puck drop ${drop}` : ''}</p>
+              </div>
+            ) : st.state === 'saving' ? (
+              <div className="max-w-md px-5">
+                <p className={cx('font-display font-bold uppercase', theatre ? 'text-3xl' : 'text-xl')}>The replay is being saved</p>
+                <p className="mt-1.5 text-sm text-white/75">It will play here shortly after the final horn: no need to reload.</p>
+              </div>
+            ) : (
+              <div className="max-w-md px-5">
+                <p className={cx('font-display font-bold uppercase', theatre ? 'text-3xl' : 'text-xl')}>The video can&apos;t be played right now</p>
+                <p className="mt-1.5 text-sm text-white/75">Try again in a few minutes.</p>
+              </div>
+            )}
+          </VideoCover>
+        )}
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 text-sm">
+          <span className="inline-flex items-center gap-1.5 font-semibold">
+            {st.state === 'replay' ? <Film className="size-4 text-white/70" aria-hidden /> : <Radio className={cx('size-4', st.onAir ? 'text-live' : 'text-white/70')} aria-hidden />}
+            {label}
+          </span>
+          {st.state === 'replay' && total > 0 && <span className="text-white/60">{runtime(total)}{st.ready.length > 1 ? ` · ${st.ready.length} parts` : ''}</span>}
+          {freeGame && <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-xs font-semibold text-emerald-300 ring-1 ring-inset ring-emerald-400/30">Free game</span>}
+          {sample && <span className="rounded-full bg-white/10 px-2 py-0.5 text-xs font-semibold text-white/70" title="A demo camera: a real camera shows the game">Sample video</span>}
+          {st.camera && <span className="inline-flex min-w-0 items-center gap-1.5 text-white/60"><Video className="size-3.5 shrink-0" aria-hidden /><span className="truncate">{st.camera.name}</span></span>}
+          {!theatre && (
+            <Link href={theatreHref} className="ml-auto inline-flex items-center gap-1.5 rounded-lg px-2 py-1 font-semibold text-white/80 hover:bg-white/10 hover:text-white">
+              <Maximize2 className="size-4" aria-hidden /> Theatre
+            </Link>
+          )}
+        </div>
+      </div>
+      <VideoRefresh gameIds={[g.id]} />
+    </section>
+  );
 }
