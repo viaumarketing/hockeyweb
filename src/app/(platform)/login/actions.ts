@@ -5,7 +5,7 @@ import { db } from '@/db';
 import { users } from '@/db/schema';
 import { verifyPassword } from '@/lib/auth/password';
 import { safeNext } from '@/lib/auth/next-path';
-import { allow } from '@/lib/auth/rate-limit';
+import { allow, resetLimit } from '@/lib/auth/rate-limit';
 import { createSession, markLogin, setSessionCookie } from '@/lib/auth/session';
 import { clientIp, userAgent } from '@/lib/auth/viewer';
 import type { FormState } from '@/lib/forms';
@@ -25,6 +25,8 @@ export async function loginAction(_prev: FormState, fd: FormData): Promise<FormS
   const ok = await verifyPassword(password, user?.passwordHash);
   if (!user || !ok) return { error: 'That email address and password don\'t match an account.', values };
   if (user.disabledAt) return { error: 'This account has been turned off. Contact the platform\'s support.', values };
+  // only failed attempts count toward the address's limit: someone signing in on several devices is never locked out
+  await resetLimit(`login:email:${email}`);
   const ua = await userAgent();
   if (user.totpEnabledAt) {
     const token = await createSession(user.id, { ip, userAgent: ua, twoStepPending: true });
