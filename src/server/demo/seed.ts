@@ -2,16 +2,19 @@
 // games), news, cameras and replays, packages for sale, and accounts for each role. Loaded on
 // first start with DEMO_DATA=true, or by `npm run db:seed`. Dates follow today's date, so the
 // season is always in progress. Every name here is made up.
-import { eq } from 'drizzle-orm';
+//
+// seedShowcase loads one of these leagues on its own for a live site (DEMO_LEAGUE, or
+// `npm run db:demo-league`): no accounts, nothing for sale, free video.
+import { eq, sql } from 'drizzle-orm';
 import { db, type Tx } from '@/db';
 import {
-  cameras, divisions, gameEvents, gameLineups, games, gameShots, leagueMembers, leagues, news, packageLeagues, packagePrices,
+  cameras, divisions, gameEvents, gameLineups, games, gameShots, leagueBilling, leagueMembers, leagues, news, packageLeagues, packagePrices,
   packages, payments, players, promoCodes, purchases, rosterEntries, seasons, seasonTeams, sponsors, teamFollows, teams, users,
   venues, videos,
 } from '@/db/schema';
 import type { LeagueSettings } from '@/db/schema/types';
 import { hashPassword } from '@/lib/auth/password';
-import { addDays, todayIn, zonedToUtc } from '@/lib/dates';
+import { addDays, localParts, todayIn, zonedToUtc } from '@/lib/dates';
 import { createDefaultPenalties, DEFAULT_TYPES } from '@/lib/hockey/penalties';
 import { playerSearchName } from '@/lib/text';
 import { writeRecap } from '@/lib/scoring/recap';
@@ -186,155 +189,11 @@ export async function seedDemo(): Promise<void> {
     const followTeams: { teamId: number; leagueId: number }[] = [];
 
     for (const [li, def] of LEAGUES.entries()) {
-      const today = todayIn(def.timezone);
-      const [league] = await tx.insert(leagues).values({
-        slug: def.slug, name: def.name, shortName: def.shortName, abbreviation: def.abbreviation, level: def.level, region: def.region,
-        country: 'Canada', timezone: def.timezone, primaryColor: def.primary, secondaryColor: def.secondary, tagline: def.tagline,
-        about: `The ${def.name} is a demo league on this platform. Its teams, players and games are made up, and its season always lines up with today's date.\n\n## Our league\n\n- ${def.divisions.reduce((n, d) => n + d.teams.length, 0)} teams\n- ${def.level} hockey\n- Live scores, stats and video for every game`,
-        contactEmail: `office@${def.slug}.example.com`, social: { instagram: `https://instagram.com/${def.slug}`, youtube: `https://youtube.com/@${def.slug}` },
-        settings: def.settings, sortOrder: li,
-      }).returning();
-      leagueIds.push(league.id);
-      await createDefaultPenalties(tx, league.id);
-
-      // season: started so that a game day falls on today
-      const daysBack = Math.floor(86 / def.spacing) * def.spacing;
-      const start = addDays(today, -daysBack);
-      const y = Number(start.slice(0, 4));
-      const [season] = await tx.insert(seasons).values({
-        leagueId: league.id, name: `${y}–${String(y + 1).slice(2)}`, startDate: start, isCurrent: true,
-        playoffFormat: def.divisions.length > 1 ? { qualify: 'division', perGroup: 2, bracket: 'league', rounds: [] } : { qualify: 'league', total: 4, bracket: 'league', rounds: [] },
-      }).returning();
-
-      // teams, venues, divisions
-      const teamRows: (typeof teams.$inferSelect)[] = [];
-      for (const [di, d] of def.divisions.entries()) {
-        const [div] = await tx.insert(divisions).values({ leagueId: league.id, name: d.name, sortOrder: di }).returning();
-        for (const [city, name, abbr, primary, secondary] of d.teams) {
-          const [venue] = await tx.insert(venues).values({ leagueId: league.id, name: `${city} Memorial Arena`, city }).returning();
-          const [team] = await tx.insert(teams).values({
-            leagueId: league.id, slug: `${city}-${name}`.toLowerCase().replace(/[^a-z0-9]+/g, '-'), city, name, abbr, primaryColor: primary, secondaryColor: secondary,
-            homeVenueId: venue.id, sortOrder: teamRows.length, founded: String(1960 + int(0, 55)),
-            about: `The ${city} ${name} play their home games at ${city} Memorial Arena.`,
-          }).returning();
-          await tx.insert(seasonTeams).values({ seasonId: season.id, teamId: team.id, leagueId: league.id, divisionId: div.id });
-          teamRows.push(team);
-        }
-      }
-      if (li === 0) firstTeamOfFirstLeague = teamRows[0].id;
-      followTeams.push({ teamId: teamRows[1].id, leagueId: league.id });
-
-      // players and rosters: 13 forwards, 7 defence, 2 goalies a team
-      const roster: PlayerRow[] = [];
-      const firsts = def.women ? WOMEN : MEN;
-      for (const team of teamRows) {
-        const used = new Set<number>();
-        const num = (lo: number, hi: number) => {
-          let n = int(lo, hi);
-          while (used.has(n)) n = int(1, 98);
-          used.add(n);
-          return String(n);
-        };
-        const spots: [string, number, number][] = [
-          ...Array.from({ length: 13 }, (_, i) => [pick(['C', 'LW', 'RW', 'C', 'LW', 'RW', 'F']), 7, 29 + i] as [string, number, number]),
-          ...Array.from({ length: 7 }, () => ['D', 2, 55] as [string, number, number]),
-          ['G', 1, 1], ['G', 30, 35],
-        ];
-        for (const [position, lo, hi] of spots) {
-          const first = pick(firsts);
-          const last = pick(LAST);
-          const birthYear = def.level.startsWith('U15') ? 2011 + int(0, 1) : def.level.startsWith('Junior') ? 2005 + int(0, 3) : 1990 + int(0, 14);
-          const [p] = await tx.insert(players).values({
-            leagueId: league.id, firstName: first, lastName: last, searchName: playerSearchName(first, last), position,
-            shoots: position === 'G' ? null : pick(['L', 'R', 'L']), birthdate: `${birthYear}-${String(int(1, 12)).padStart(2, '0')}-${String(int(1, 28)).padStart(2, '0')}`,
-            hometown: `${pick(TOWNS)}, ${pick(['ON', 'MB', 'BC', 'AB', 'SK', 'QC'])}`, height: `${int(5, 6)}'${int(0, 11)}"`, weight: int(def.women ? 135 : 160, def.women ? 175 : 210),
-          }).returning({ id: players.id });
-          const number = num(lo, hi);
-          roster.push({ id: p.id, teamId: team.id, position, number, first, last });
-        }
-      }
-      const captains = new Map<number, number>();
-      await tx.insert(rosterEntries).values(roster.map(r => {
-        let letter: string | null = null;
-        if (r.position !== 'G' && !captains.has(r.teamId)) {
-          letter = 'C';
-          captains.set(r.teamId, r.id);
-        }
-        return { leagueId: league.id, seasonId: season.id, teamId: r.teamId, playerId: r.id, number: r.number, status: 'active', letter };
-      }));
-      const byTeam = new Map<number, PlayerRow[]>();
-      for (const r of roster) byTeam.set(r.teamId, [...(byTeam.get(r.teamId) || []), r]);
-
-      // the schedule
-      const base = roundRobin(teamRows.map(t => t.id));
-      const rounds: [number, number][][] = [];
-      for (let c = 0; c < def.cycles; c++) for (const r of base) rounds.push(c % 2 ? r.map(([h, a]) => [a, h] as [number, number]) : r);
-      const plen = (def.settings.periods?.minutes ?? 20) * 60;
-      const classes = await tx.query.penaltyClasses.findMany({ where: (pc, { eq: e }) => e(pc.leagueId, league.id) });
-      const classByName = new Map(classes.map(c => [c.name, c]));
-      let liveMade = false;
-      const recentFinals: number[] = [];
-      let gameNo = 0;
-      for (const [ri, pairs] of rounds.entries()) {
-        const date = addDays(start, ri * def.spacing);
-        const weekend = [0, 6].includes(new Date(`${date}T12:00:00Z`).getUTCDay());
-        for (const [pi, [h, a]] of pairs.entries()) {
-          gameNo++;
-          const homeTeam = teamRows.find(t => t.id === h)!;
-          let time = weekend ? pick(['14:00', '16:30', '19:00']) : pick(['19:00', '19:30', '19:30', '20:00']);
-          const isToday = date === today;
-          let status = date < today ? 'final' : 'scheduled';
-          if (isToday && !liveMade && li < 2) {
-            status = 'live';
-            liveMade = true;
-            time = '13:00';
-          } else if (isToday) {
-            time = pi % 2 ? '19:30' : '17:00';
-          }
-          const [g] = await tx.insert(games).values({
-            leagueId: league.id, seasonId: season.id, gameType: 'regular', gameNumber: String(gameNo), date, time,
-            startsAt: zonedToUtc(date, time, def.timezone), homeTeamId: h, awayTeamId: a, venueId: homeTeam.homeVenueId, status,
-          }).returning();
-          if (status === 'scheduled') continue;
-          await simulateGame(tx, g, byTeam, plen, classByName, status === 'live');
-          if (status === 'final') recentFinals.push(g.id);
-        }
-      }
-
-      // cameras and replays: the latest finals have video, the live game is being recorded
-      const [cam] = await tx.insert(cameras).values({ leagueId: league.id, venueId: teamRows[0].homeVenueId, name: `${teamRows[0].city} Memorial Arena – Centre ice`, provider: 'demo', inputId: `demo-${def.slug}`, state: liveMade ? 'on' : 'off', stateAt: new Date() }).returning();
-      for (const gid of recentFinals.slice(-8)) {
-        await tx.insert(videos).values({ leagueId: league.id, provider: 'demo', videoId: `sample-${gid}`, cameraId: cam.id, gameId: gid, matched: 'auto', status: 'ready', durationSec: 7200 + int(0, 1800), readyAt: new Date() });
-      }
-      if (liveMade) {
-        const live = await tx.query.games.findFirst({ where: (gm, { and: an, eq: e }) => an(e(gm.leagueId, league.id), e(gm.status, 'live')) });
-        if (live) {
-          await tx.update(games).set({ cameraId: cam.id }).where(eq(games.id, live.id));
-          await tx.insert(videos).values({ leagueId: league.id, provider: 'demo', videoId: `live-${live.id}`, cameraId: cam.id, gameId: live.id, matched: 'auto', status: 'recording', startedAt: new Date(Date.now() - 50 * 60_000) });
-        }
-      }
-
-      // news
-      const lastFinal = recentFinals.at(-1);
-      const stories = [
-        { slug: 'season-preview', title: `${season.name} season preview: who will win the ${def.shortName}?`, summary: 'Every team, its new faces and what to expect this season.', featured: true, days: daysBack - 3 },
-        { slug: 'players-of-the-week', title: 'Players of the week', summary: 'Three standouts from the last week of games.', featured: false, days: 6 },
-        { slug: 'video-is-here', title: 'Watch every game live and on demand', summary: 'Every game is now streamed live with full replays. Packages start at $9.99 a month.', featured: false, days: 2 },
-      ];
-      for (const s of stories) {
-        await tx.insert(news).values({
-          leagueId: league.id, slug: s.slug, title: s.title, summary: s.summary, featured: s.featured, status: 'published', author: 'League office',
-          publishedAt: new Date(Date.now() - s.days * 86_400_000), createdBy: editorId,
-          body: `${s.summary}\n\n## The details\n\nThis is a demo story for the ${def.name}. League staff write stories in the office with a simple editor, and they appear here and on the home page.\n\n> "It's going to be a great season." — League commissioner\n\n**Follow your team** to get alerts for goals and final scores.`,
-        });
-      }
-      // its recap is written from the game sheet once the demo is saved (below)
-      if (lastFinal) recapGames.push(lastFinal);
-      await tx.insert(sponsors).values([
-        { leagueId: league.id, name: 'Northshore Credit Union', url: 'https://example.com', sortOrder: 0 },
-        { leagueId: league.id, name: 'Blue Line Sports', url: 'https://example.com', sortOrder: 1 },
-        { leagueId: league.id, name: 'Iceworks Rinks', url: 'https://example.com', sortOrder: 2 },
-      ]);
+      const built = await buildLeague(tx, def, { sortOrder: li, liveAt: li < 2 ? '13:00' : null, editorId, social: true, freeVideo: false, splitRounds: false });
+      leagueIds.push(built.leagueId);
+      if (li === 0) firstTeamOfFirstLeague = built.teamIds[0];
+      followTeams.push({ teamId: built.teamIds[1], leagueId: built.leagueId });
+      if (built.lastFinal) recapGames.push(built.lastFinal);
     }
 
     // staff roles: the commissioner, an editor and a scorekeeper in the first league; a coach of its first team
@@ -405,6 +264,235 @@ export async function seedDemo(): Promise<void> {
     }
   }
   console.log(`[demo] demo leagues loaded in ${Date.now() - t0} ms (sign in as owner@example.com, commissioner@example.com, scorekeeper@example.com, coach@example.com or fan@example.com with the password "${DEMO_PASSWORD}")`);
+}
+
+/** The demo leagues a public demo can be (DEMO_LEAGUE, npm run db:demo-league). */
+export const DEMO_LEAGUE_SLUGS = LEAGUES.map(l => l.slug);
+
+/** how long a public demo's season is: about twelve weeks played, four months to come */
+const SHOWCASE_DAYS = 210;
+/** pg advisory lock key: one public demo loading at a time (instances starting together) */
+const SHOWCASE_LOCK = 730_194_712;
+
+/**
+ * A public demo league, for a live site: one of the demo leagues with its season under way (results,
+ * a live game, the schedule into the spring), video, news, sponsors and officials, but no accounts and
+ * nothing for sale. Its video is free to watch, it is on a free (comp) plan, and the platform owner
+ * runs it from the console like any league. Games come two days in three, and the demo simulator
+ * plays each one live at its time. Loads nothing when a league already has the slug, so it can run at
+ * every start.
+ */
+export async function seedShowcase(slug: string): Promise<{ loaded: boolean; leagueId: number }> {
+  const base = LEAGUES.find(l => l.slug === slug);
+  if (!base) throw new Error(`There is no demo league "${slug}". Choose one of: ${DEMO_LEAGUE_SLUGS.join(', ')}.`);
+  const teamCount = base.divisions.reduce((n, d) => n + d.teams.length, 0);
+  const spacing = 3;
+  const def: LeagueDef = { ...base, spacing, cycles: Math.ceil(SHOWCASE_DAYS / spacing / (teamCount % 2 ? teamCount : teamCount - 1)) };
+  rand = rng(20261213);
+  const t0 = Date.now();
+  const built = await db.transaction(async tx => {
+    await tx.execute(sql`select pg_advisory_xact_lock(${SHOWCASE_LOCK})`);
+    const [had] = await tx.select({ id: leagues.id }).from(leagues).where(eq(leagues.slug, slug)).limit(1);
+    if (had) return { loaded: false, leagueId: had.id, lastFinal: undefined };
+    const [{ n }] = await tx.select({ n: sql<number>`count(*)::int` }).from(leagues);
+    const b = await buildLeague(tx, def, {
+      sortOrder: n, liveAt: liveStart(def.timezone), editorId: null, social: false, freeVideo: true, splitRounds: true,
+    });
+    const ctx = { tx, leagueIds: [b.leagueId], random: () => rand() };
+    // settings.demo, so the simulator plays its games, and recaps published as games end
+    await scoringDemo.seed(ctx);
+    // its officials, with crews for the last two weeks and the next few days
+    await officeDemo.seed(ctx);
+    // a free plan: every feature, nothing to pay
+    await tx.insert(leagueBilling).values({
+      leagueId: b.leagueId, planId: null, status: 'active', source: 'comp', amount: 0, currency: 'cad', note: 'Demo league: free, to show the platform.',
+    });
+    return { loaded: true, ...b };
+  });
+  if (!built.loaded) return { loaded: false, leagueId: built.leagueId };
+  if (built.lastFinal) {
+    await writeRecap(built.lastFinal, { create: true })
+      .catch(err => console.warn(`[demo-league] no recap for game ${built.lastFinal}: ${(err as Error).message}`));
+  }
+  console.log(`[demo-league] ${def.name} loaded at /${slug} in ${Date.now() - t0} ms`);
+  return { loaded: true, leagueId: built.leagueId };
+}
+
+/** Puck drop of the live game in a demo loaded now: about fifty minutes ago, when that is today and after 11:00. */
+export function liveStart(tz: string, now = Date.now()): string | null {
+  const then = localParts(now - 50 * 60_000, tz);
+  if (then.date !== todayIn(tz, now)) return null;
+  const [h, m] = then.time.split(':').map(Number);
+  if (h < 11) return null;
+  return `${String(h).padStart(2, '0')}:${String(m - (m % 5)).padStart(2, '0')}`;
+}
+
+interface BuildOptions {
+  sortOrder: number;
+  /** today's first game is live, from this local time ('13:00'); null: no live game */
+  liveAt: string | null;
+  /** who wrote the news (null: the league office, no account) */
+  editorId: number | null;
+  /** the made-up social links of the local demo (left out of a public demo: real accounts may have them) */
+  social: boolean;
+  /** video is free to watch, with nothing for sale: the settings and the news say so */
+  freeVideo: boolean;
+  /** each round's games over two days instead of one, so most days have games */
+  splitRounds: boolean;
+}
+
+/**
+ * One demo league: its season (started so that a game day falls on today), teams, venues, players,
+ * games (results, today's live game, the rest of the schedule), a camera and replays, news and sponsors.
+ */
+async function buildLeague(tx: Tx, def: LeagueDef, o: BuildOptions): Promise<{ leagueId: number; teamIds: number[]; lastFinal: number | undefined }> {
+  const today = todayIn(def.timezone);
+  const [league] = await tx.insert(leagues).values({
+    slug: def.slug, name: def.name, shortName: def.shortName, abbreviation: def.abbreviation, level: def.level, region: def.region,
+    country: 'Canada', timezone: def.timezone, primaryColor: def.primary, secondaryColor: def.secondary, tagline: def.tagline,
+    about: `The ${def.name} is a demo league on this platform. Its teams, players and games are made up, and its games are played live, by a simulator, at their scheduled times.\n\n## Our league\n\n- ${def.divisions.reduce((n, d) => n + d.teams.length, 0)} teams\n- ${def.level} hockey\n- Live scores, stats and video for every game`,
+    contactEmail: `office@${def.slug}.example.com`,
+    social: o.social ? { instagram: `https://instagram.com/${def.slug}`, youtube: `https://youtube.com/@${def.slug}` } : {},
+    settings: o.freeVideo ? { ...def.settings, video: { access: 'free' } } : def.settings, sortOrder: o.sortOrder,
+  }).returning();
+  await createDefaultPenalties(tx, league.id);
+
+  // season: started so that a game day falls on today
+  const daysBack = Math.floor(86 / def.spacing) * def.spacing;
+  const start = addDays(today, -daysBack);
+  const y = Number(start.slice(0, 4));
+  const [season] = await tx.insert(seasons).values({
+    leagueId: league.id, name: `${y}–${String(y + 1).slice(2)}`, startDate: start, isCurrent: true,
+    playoffFormat: def.divisions.length > 1 ? { qualify: 'division', perGroup: 2, bracket: 'league', rounds: [] } : { qualify: 'league', total: 4, bracket: 'league', rounds: [] },
+  }).returning();
+
+  // teams, venues, divisions
+  const teamRows: (typeof teams.$inferSelect)[] = [];
+  for (const [di, d] of def.divisions.entries()) {
+    const [div] = await tx.insert(divisions).values({ leagueId: league.id, name: d.name, sortOrder: di }).returning();
+    for (const [city, name, abbr, primary, secondary] of d.teams) {
+      const [venue] = await tx.insert(venues).values({ leagueId: league.id, name: `${city} Memorial Arena`, city }).returning();
+      const [team] = await tx.insert(teams).values({
+        leagueId: league.id, slug: `${city}-${name}`.toLowerCase().replace(/[^a-z0-9]+/g, '-'), city, name, abbr, primaryColor: primary, secondaryColor: secondary,
+        homeVenueId: venue.id, sortOrder: teamRows.length, founded: String(1960 + int(0, 55)),
+        about: `The ${city} ${name} play their home games at ${city} Memorial Arena.`,
+      }).returning();
+      await tx.insert(seasonTeams).values({ seasonId: season.id, teamId: team.id, leagueId: league.id, divisionId: div.id });
+      teamRows.push(team);
+    }
+  }
+
+  // players and rosters: 13 forwards, 7 defence, 2 goalies a team
+  const roster: PlayerRow[] = [];
+  const firsts = def.women ? WOMEN : MEN;
+  for (const team of teamRows) {
+    const used = new Set<number>();
+    const num = (lo: number, hi: number) => {
+      let n = int(lo, hi);
+      while (used.has(n)) n = int(1, 98);
+      used.add(n);
+      return String(n);
+    };
+    const spots: [string, number, number][] = [
+      ...Array.from({ length: 13 }, (_, i) => [pick(['C', 'LW', 'RW', 'C', 'LW', 'RW', 'F']), 7, 29 + i] as [string, number, number]),
+      ...Array.from({ length: 7 }, () => ['D', 2, 55] as [string, number, number]),
+      ['G', 1, 1], ['G', 30, 35],
+    ];
+    for (const [position, lo, hi] of spots) {
+      const first = pick(firsts);
+      const last = pick(LAST);
+      const birthYear = def.level.startsWith('U15') ? 2011 + int(0, 1) : def.level.startsWith('Junior') ? 2005 + int(0, 3) : 1990 + int(0, 14);
+      const [p] = await tx.insert(players).values({
+        leagueId: league.id, firstName: first, lastName: last, searchName: playerSearchName(first, last), position,
+        shoots: position === 'G' ? null : pick(['L', 'R', 'L']), birthdate: `${birthYear}-${String(int(1, 12)).padStart(2, '0')}-${String(int(1, 28)).padStart(2, '0')}`,
+        hometown: `${pick(TOWNS)}, ${pick(['ON', 'MB', 'BC', 'AB', 'SK', 'QC'])}`, height: `${int(5, 6)}'${int(0, 11)}"`, weight: int(def.women ? 135 : 160, def.women ? 175 : 210),
+      }).returning({ id: players.id });
+      const number = num(lo, hi);
+      roster.push({ id: p.id, teamId: team.id, position, number, first, last });
+    }
+  }
+  const captains = new Map<number, number>();
+  await tx.insert(rosterEntries).values(roster.map(r => {
+    let letter: string | null = null;
+    if (r.position !== 'G' && !captains.has(r.teamId)) {
+      letter = 'C';
+      captains.set(r.teamId, r.id);
+    }
+    return { leagueId: league.id, seasonId: season.id, teamId: r.teamId, playerId: r.id, number: r.number, status: 'active', letter };
+  }));
+  const byTeam = new Map<number, PlayerRow[]>();
+  for (const r of roster) byTeam.set(r.teamId, [...(byTeam.get(r.teamId) || []), r]);
+
+  // the schedule
+  const base = roundRobin(teamRows.map(t => t.id));
+  const rounds: [number, number][][] = [];
+  for (let c = 0; c < def.cycles; c++) for (const r of base) rounds.push(c % 2 ? r.map(([h, a]) => [a, h] as [number, number]) : r);
+  const plen = (def.settings.periods?.minutes ?? 20) * 60;
+  const classes = await tx.query.penaltyClasses.findMany({ where: (pc, { eq: e }) => e(pc.leagueId, league.id) });
+  const classByName = new Map(classes.map(c => [c.name, c]));
+  let liveMade = false;
+  const recentFinals: number[] = [];
+  let gameNo = 0;
+  for (const [ri, pairs] of rounds.entries()) {
+    for (const [pi, [h, a]] of pairs.entries()) {
+      // a round on one day, or over two (its second half the next day)
+      const date = addDays(start, ri * def.spacing + (o.splitRounds && pi >= pairs.length / 2 ? 1 : 0));
+      const weekend = [0, 6].includes(new Date(`${date}T12:00:00Z`).getUTCDay());
+      gameNo++;
+      const homeTeam = teamRows.find(t => t.id === h)!;
+      let time = weekend ? pick(['14:00', '16:30', '19:00']) : pick(['19:00', '19:30', '19:30', '20:00']);
+      const isToday = date === today;
+      let status = date < today ? 'final' : 'scheduled';
+      if (isToday && !liveMade && o.liveAt) {
+        status = 'live';
+        liveMade = true;
+        time = o.liveAt;
+      } else if (isToday) {
+        time = pi % 2 ? '19:30' : '17:00';
+      }
+      const [g] = await tx.insert(games).values({
+        leagueId: league.id, seasonId: season.id, gameType: 'regular', gameNumber: String(gameNo), date, time,
+        startsAt: zonedToUtc(date, time, def.timezone), homeTeamId: h, awayTeamId: a, venueId: homeTeam.homeVenueId, status,
+      }).returning();
+      if (status === 'scheduled') continue;
+      await simulateGame(tx, g, byTeam, plen, classByName, status === 'live');
+      if (status === 'final') recentFinals.push(g.id);
+    }
+  }
+
+  // cameras and replays: the latest finals have video, the live game is being recorded (the camera is in its rink)
+  const live = liveMade ? await tx.query.games.findFirst({ where: (gm, { and: an, eq: e }) => an(e(gm.leagueId, league.id), e(gm.status, 'live')) }) : undefined;
+  const camTeam = teamRows.find(t => t.id === live?.homeTeamId) ?? teamRows[0];
+  const [cam] = await tx.insert(cameras).values({ leagueId: league.id, venueId: camTeam.homeVenueId, name: `${camTeam.city} Memorial Arena – Centre ice`, provider: 'demo', inputId: `demo-${def.slug}`, state: live ? 'on' : 'off', stateAt: new Date() }).returning();
+  for (const gid of recentFinals.slice(-8)) {
+    await tx.insert(videos).values({ leagueId: league.id, provider: 'demo', videoId: `sample-${gid}`, cameraId: cam.id, gameId: gid, matched: 'auto', status: 'ready', durationSec: 7200 + int(0, 1800), readyAt: new Date() });
+  }
+  if (live) {
+    await tx.update(games).set({ cameraId: cam.id }).where(eq(games.id, live.id));
+    await tx.insert(videos).values({ leagueId: league.id, provider: 'demo', videoId: `live-${live.id}`, cameraId: cam.id, gameId: live.id, matched: 'auto', status: 'recording', startedAt: new Date(Date.now() - 50 * 60_000) });
+  }
+
+  // news
+  const lastFinal = recentFinals.at(-1);
+  const stories = [
+    { slug: 'season-preview', title: `${season.name} season preview: who will win the ${def.shortName}?`, summary: 'Every team, its new faces and what to expect this season.', featured: true, days: daysBack - 3 },
+    { slug: 'players-of-the-week', title: 'Players of the week', summary: 'Three standouts from the last week of games.', featured: false, days: 6 },
+    { slug: 'video-is-here', title: 'Watch every game live and on demand', summary: o.freeVideo ? 'Every game is now streamed live with full replays, free for everyone.' : 'Every game is now streamed live with full replays. Packages start at $9.99 a month.', featured: false, days: 2 },
+  ];
+  for (const s of stories) {
+    await tx.insert(news).values({
+      leagueId: league.id, slug: s.slug, title: s.title, summary: s.summary, featured: s.featured, status: 'published', author: 'League office',
+      publishedAt: new Date(Date.now() - s.days * 86_400_000), createdBy: o.editorId,
+      body: `${s.summary}\n\n## The details\n\nThis is a demo story for the ${def.name}. League staff write stories in the office with a simple editor, and they appear here and on the home page.\n\n> "It's going to be a great season." — League commissioner\n\n**Follow your team** to get alerts for goals and final scores.`,
+    });
+  }
+  await tx.insert(sponsors).values([
+    { leagueId: league.id, name: 'Northshore Credit Union', url: 'https://example.com', sortOrder: 0 },
+    { leagueId: league.id, name: 'Blue Line Sports', url: 'https://example.com', sortOrder: 1 },
+    { leagueId: league.id, name: 'Iceworks Rinks', url: 'https://example.com', sortOrder: 2 },
+  ]);
+  // (its recap is written from the game sheet once the demo is saved)
+  return { leagueId: league.id, teamIds: teamRows.map(t => t.id), lastFinal };
 }
 
 async function simulateGame(

@@ -57,7 +57,13 @@ The image listens on `PORT` (3000 unless set). Railway provides `RAILWAY_PUBLIC_
 
 Without Stripe keys outside production (or with `DEMO_DATA=true`), checkout runs in demo mode and no
 money moves. Never set `DEMO_DATA` on a real platform: it loads three fictional leagues into an
-empty database.
+empty database, with demo accounts that anyone could sign in to.
+
+To show the platform with a demo league instead, set `DEMO_LEAGUE=gljhl` (or `pswl`, `coastal-u15`;
+commas between). The next start loads that league if no league uses its slug yet: a season under way,
+the schedule into the spring, free video, a free plan, and games the demo simulator plays live at their
+times. It adds no accounts and nothing for sale, and it is never loaded twice, so the variable can
+stay. The log says `[demo-league] … loaded at /gljhl`.
 
 ## 3. First start
 

@@ -21,3 +21,6 @@ export interface DemoContext {
   /** seeded random numbers in [0, 1) */
   random: () => number;
 }
+
+/** What a module's demo data needs when it has no demo accounts (a public demo league). */
+export type DemoLeagueContext = Pick<DemoContext, 'tx' | 'leagueIds' | 'random'>;

@@ -6,13 +6,13 @@ import { and, asc, eq, gte, lte, ne } from 'drizzle-orm';
 import { gameOfficials, games, leagues, officials } from '@/db/schema';
 import { addDays, todayIn } from '@/lib/dates';
 import { suggestCrews } from '@/lib/office/crews';
-import type { DemoContext } from '../context';
+import type { DemoLeagueContext } from '../context';
 
 const FIRST = ['Alex', 'Jordan', 'Sam', 'Chris', 'Taylor', 'Morgan', 'Casey', 'Jamie', 'Riley', 'Devon', 'Pat', 'Robin', 'Drew', 'Avery'];
 const LAST = ['Tremblay', 'MacLeod', 'Novak', 'Bergeron', 'Lindqvist', 'Okafor', 'Murphy', 'Gagnon', 'Petrov', 'Sato', 'Brennan', 'Haddad', 'Kowalski', 'Doucet'];
 const LEVELS = ['Level 2', 'Level 3', 'Level 3', 'Level 4'];
 
-export async function seed(ctx: DemoContext): Promise<void> {
+export async function seed(ctx: DemoLeagueContext): Promise<void> {
   const pick = <T>(list: T[]) => list[Math.floor(ctx.random() * list.length)];
   for (const [i, leagueId] of ctx.leagueIds.entries()) {
     const used = new Set<string>();

@@ -116,6 +116,10 @@ export const env = {
   get demoData() {
     return truthy(first('DEMO_DATA'), false);
   },
+  /** DEMO_LEAGUE: public demo leagues to load at start, by slug (gljhl, pswl, coastal-u15; commas between) */
+  get demoLeagues(): string[] {
+    return (first('DEMO_LEAGUE') || '').toLowerCase().split(/[\s,]+/).filter(Boolean);
+  },
   get runWorker() {
     return truthy(first('RUN_WORKER'), true);
   },

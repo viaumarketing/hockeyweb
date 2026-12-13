@@ -180,7 +180,8 @@ checked by their content, not their name.
 1. Apply migrations under an advisory lock (`MIGRATE_ON_START`).
 2. Make sure a platform owner exists: from `ADMIN_EMAIL` and `ADMIN_PASSWORD`, or a one-time
    `/setup` link printed in the log.
-3. Load the demo leagues into an empty database when `DEMO_DATA=true`.
+3. Load the demo leagues into an empty database when `DEMO_DATA=true`, and the public demo leagues
+   that `DEMO_LEAGUE` names when they are missing.
 4. Start the live-update listener and the job runner.
 
 `/api/health` answers 200 once the database responds; Railway waits for it before switching traffic.

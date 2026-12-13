@@ -102,6 +102,15 @@ Every demo account uses the password `sportnex-demo`:
 Checkout runs in demo mode without a Stripe key, and emails wait in the console's outbox without a
 Resend key.
 
+### A demo league on a live site
+
+`DEMO_LEAGUE=gljhl` loads one demo league for the public to look at, safely: no accounts, nothing for
+sale, video free to watch, and a free plan. Its season is under way (results, standings, stats, news,
+replays), its schedule runs into the spring, and the demo simulator plays each game live at its time.
+It loads once, on the first start that finds no league at `/gljhl`; you run it from the console like
+any league. `pswl` and `coastal-u15` work too (commas between). On your computer:
+`npm run db:demo-league` (or `npm run db:demo-league -- pswl`).
+
 ```bash
 npm test             # unit tests; integration tests too when TEST_DATABASE_URL's server is up
 npm run typecheck

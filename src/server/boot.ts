@@ -35,6 +35,13 @@ async function run() {
       await seedDemo();
     }
   }
+  // DEMO_LEAGUE: a public demo league (no accounts, nothing for sale), loaded once
+  if (env.demoLeagues.length) {
+    const { seedShowcase } = await import('@/server/demo/seed');
+    for (const slug of env.demoLeagues) {
+      await seedShowcase(slug).catch(err => console.error(`[demo-league] ${slug}: ${(err as Error).message}`));
+    }
+  }
   void bus.start().catch(() => {});
   await import('@/server/jobs');
   await startJobs({ worker: env.runWorker });

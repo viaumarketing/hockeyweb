@@ -6,9 +6,9 @@
 // that haven't chosen how recaps go out publish them at once, so a finished demo game has its story.
 import { inArray, sql } from 'drizzle-orm';
 import { leagues } from '@/db/schema';
-import type { DemoContext } from '../context';
+import type { DemoLeagueContext } from '../context';
 
-export async function seed(ctx: DemoContext): Promise<void> {
+export async function seed(ctx: DemoLeagueContext): Promise<void> {
   if (!ctx.leagueIds.length) return;
   await ctx.tx.update(leagues)
     .set({

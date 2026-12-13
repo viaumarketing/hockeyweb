@@ -16,6 +16,7 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx --import ./scripts/lib/server-only.mjs scripts/migrate.ts",
     "db:seed": "tsx --import ./scripts/lib/server-only.mjs scripts/seed.ts",
+    "db:demo-league": "tsx --import ./scripts/lib/server-only.mjs scripts/demo-league.ts",
     "db:reset": "tsx --import ./scripts/lib/server-only.mjs scripts/reset.ts",
     "worker": "tsx --import ./scripts/lib/server-only.mjs scripts/worker.ts",
     "import:v1": "tsx --import ./scripts/lib/server-only.mjs scripts/import-v1.ts",
