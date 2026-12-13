@@ -2,10 +2,11 @@
 // league's site. Links open in a new tab, away from the page the embed sits on.
 import type { ReactNode } from 'react';
 import { LeagueMark } from '@/components/league/LeagueMark';
+import { platformName } from '@/lib/commerce/settings';
 import { env } from '@/lib/env';
 import type { League } from '@/lib/leagues';
 
-export function EmbedFrame({ league, site, title, more, children, nav }: {
+export async function EmbedFrame({ league, site, title, more, children, nav }: {
   league: League;
   /** the league's public address */
   site: string;
@@ -28,7 +29,7 @@ export function EmbedFrame({ league, site, title, more, children, nav }: {
       <div className="flex-1">{children}</div>
       <footer className="flex items-center justify-between gap-3 border-t border-slate-200 px-3 py-2 text-xs text-slate-500">
         <a href={more.href} target="_blank" rel="noopener" className="font-semibold text-brand hover:underline">{more.label} ↗</a>
-        <a href={env.appUrl} target="_blank" rel="noopener" className="hover:text-slate-700">{env.platformName}</a>
+        <a href={env.appUrl} target="_blank" rel="noopener" className="hover:text-slate-700">{await platformName()}</a>
       </footer>
     </div>
   );

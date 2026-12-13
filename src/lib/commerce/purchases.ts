@@ -10,7 +10,7 @@ import { sendMail } from '@/lib/mail';
 import { formatMoney } from '@/lib/money';
 import { featureLabel } from './catalog';
 import { shortDate } from './pricing';
-import { getGeneralSettings } from './settings';
+import { getGeneralSettings, platformName } from './settings';
 
 export type PurchaseRow = typeof purchases.$inferSelect;
 export type PaymentRow = typeof payments.$inferSelect;
@@ -89,7 +89,7 @@ export async function unlocksText(p: Pick<PurchaseRow, 'kind' | 'packageId' | 'l
   if (!pkg) return 'Everything it covers.';
   const feats = (pkg.features || []).map((f, i) => (i ? featureLabel(f).toLowerCase() : featureLabel(f)));
   const what = feats.length > 1 ? `${feats.slice(0, -1).join(', ')} and ${feats[feats.length - 1]}` : feats[0] || 'Access';
-  if (pkg.ownerLeagueId == null && pkg.scope === 'all') return `${what} in every league on ${env.platformName}, including leagues that join later.`;
+  if (pkg.ownerLeagueId == null && pkg.scope === 'all') return `${what} in every league on ${await platformName()}, including leagues that join later.`;
   const ids = await db.execute<{ name: string }>(sql`
     select l.name from leagues l
     where l.id = ${pkg.ownerLeagueId ?? 0} or l.id in (select league_id from package_leagues where package_id = ${pkg.id})

@@ -3,7 +3,7 @@ import { redirect } from 'next/navigation';
 import { Card, CardBody } from '@/components/ui/Card';
 import { safeNext } from '@/lib/auth/next-path';
 import { getViewer } from '@/lib/auth/viewer';
-import { env } from '@/lib/env';
+import { platformName } from '@/lib/commerce/settings';
 import { LoginForm } from './LoginForm';
 
 export const metadata = { title: 'Sign in' };
@@ -15,7 +15,7 @@ export default async function LoginPage({ searchParams }: PageProps<'/login'>) {
   return (
     <main className="mx-auto max-w-md px-4 py-12 sm:py-20">
       <h1 className="text-center font-display text-4xl font-extrabold uppercase">Sign in</h1>
-      <p className="mt-2 text-center text-slate-600">One account for every league on {env.platformName}.</p>
+      <p className="mt-2 text-center text-slate-600">One account for every league on {await platformName()}.</p>
       <Card className="mt-8">
         <CardBody className="p-6 sm:p-8">
           <LoginForm next={next} />

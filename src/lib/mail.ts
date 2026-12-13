@@ -4,6 +4,7 @@
 import { eq, lt } from 'drizzle-orm';
 import { db } from '@/db';
 import { emailLog, leagues } from '@/db/schema';
+import { platformName } from '@/lib/commerce/settings';
 import { env } from '@/lib/env';
 import { defineJob, enqueue } from '@/lib/jobs';
 import { escapeHtml as esc, isEmail, safeColor } from '@/lib/text';
@@ -17,8 +18,8 @@ export interface Brand {
   contact?: string | null;
 }
 
-export function platformBrand(): Brand {
-  return { name: env.platformName, primary: '#0b1f3a', accent: '#c8102e', contact: null };
+export async function platformBrand(): Promise<Brand> {
+  return { name: await platformName(), primary: '#0b1f3a', accent: '#c8102e', contact: null };
 }
 
 export async function leagueBrand(leagueId: number | null | undefined): Promise<Brand> {

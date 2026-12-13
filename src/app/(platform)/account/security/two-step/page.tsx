@@ -9,8 +9,8 @@ import { SubmitButton } from '@/components/ui/SubmitButton';
 import { setupInfo, twoStepStatus } from '@/lib/accounts/twostep';
 import { userById } from '@/lib/accounts/users';
 import { requireViewer } from '@/lib/auth/viewer';
+import { platformName } from '@/lib/commerce/settings';
 import { formatDay } from '@/lib/dates';
-import { env } from '@/lib/env';
 import { cancelSetupAction } from './actions';
 import { CopyKey } from './CopyKey';
 import { BackupCodesForm, ConfirmForm, StartForm, TurnOffForm, TwoStepFlow } from './forms';
@@ -36,7 +36,8 @@ export default async function TwoStepSettingsPage() {
   const user = await userById(viewer.id);
   if (!user) redirect('/login');
   const st = twoStepStatus(user);
-  const setup = user.totpPending ? setupInfo(user.email, user.totpPending) : null;
+  const issuer = await platformName();
+  const setup = user.totpPending ? setupInfo(user.email, user.totpPending, issuer) : null;
   const needsPassword = !!user.passwordHash;
 
   return (
@@ -48,7 +49,7 @@ export default async function TwoStepSettingsPage() {
         {st.on ? <Badge tone="green">Two-step sign-in is on</Badge> : <Badge>Two-step sign-in is off</Badge>}
       </div>
 
-      <TwoStepFlow issuer={env.platformName} account={user.email}>
+      <TwoStepFlow issuer={issuer} account={user.email}>
         {setup ? (
           <Card>
             <CardHeader title={st.on ? 'Set up your new phone' : 'Set up two-step sign-in'}
@@ -101,7 +102,7 @@ export default async function TwoStepSettingsPage() {
               <CardHeader title="Backup codes" subtitle={st.backupsLeft === 0 ? 'None left: make new ones now.' : `${st.backupsLeft} left. Each signs you in once without your phone.`} />
               <CardBody>
                 <p className="mb-4 text-sm text-slate-600">Lost your codes, or used most of them? New codes replace all the old ones.</p>
-                <BackupCodesForm needsPassword={needsPassword} issuer={env.platformName} account={user.email} />
+                <BackupCodesForm needsPassword={needsPassword} issuer={issuer} account={user.email} />
               </CardBody>
             </Card>
             <Card>

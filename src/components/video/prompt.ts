@@ -2,6 +2,7 @@
 // game pass, with links that work from any of the league's addresses.
 import 'server-only';
 import { gamePassOffer, gamePassUrl, packagesCovering, packagesUrl, packageUrl, type Access } from '@/lib/commerce/access';
+import { platformName as getPlatformName } from '@/lib/commerce/settings';
 import { env } from '@/lib/env';
 import { resolveSettings } from '@/lib/hockey/settings';
 import type { Site } from '@/lib/leagues';
@@ -36,7 +37,7 @@ export async function promptFor(opts: {
     offers: offers.map(o => ({ name: o.name, price: offerPrice(o.from), href: `${app}${packageUrl(o.slug)}`, highlight: o.highlight, tagline: o.tagline })),
     gamePass: pass && opts.game ? { price: formatMoney(pass.amount, pass.currency), href: `${app}${gamePassUrl(opts.game.id)}` } : null,
     platformHref: onDomain ? `${env.appUrl}${opts.returnPath}` : null,
-    platformName: env.platformName,
+    platformName: await getPlatformName(),
     compact: opts.compact,
   };
 }

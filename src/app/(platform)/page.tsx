@@ -9,7 +9,7 @@ import { Badge, LiveDot } from '@/components/ui/Badge';
 import { ButtonLink } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { formatDay, todayIn } from '@/lib/dates';
-import { env } from '@/lib/env';
+import { platformName } from '@/lib/commerce/settings';
 import { listLeagues } from '@/lib/leagues';
 import { pickDay } from '@/lib/site/days';
 import { leagueFacts } from '@/lib/site/platform';
@@ -117,7 +117,7 @@ export default async function PlatformHome() {
         <div className="mt-10 flex flex-col items-start justify-between gap-4 rounded-card bg-brand-soft p-6 sm:flex-row sm:items-center">
           <div>
             <p className="font-display text-xl font-bold uppercase text-slate-900">Run a league?</p>
-            <p className="text-slate-600">{env.platformName} gives it a website, a live scoring console, video and a store. Scores, standings and schedules also come as a public API and embeds for your own site.</p>
+            <p className="text-slate-600">{await platformName()} gives it a website, a live scoring console, video and a store. Scores, standings and schedules also come as a public API and embeds for your own site.</p>
           </div>
           <ButtonLink href="/api/v2" variant="secondary">Developers <ArrowRight className="size-4" /></ButtonLink>
         </div>

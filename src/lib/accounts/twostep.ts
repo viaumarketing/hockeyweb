@@ -49,8 +49,7 @@ export interface SetupInfo {
   url: string;
 }
 
-export function setupInfo(email: string, secret: string): SetupInfo {
-  const issuer = env.platformName;
+export function setupInfo(email: string, secret: string, issuer: string = env.platformName): SetupInfo {
   const url = otpauthUrl(secret, email, issuer);
   let qr: string | null = null;
   try {

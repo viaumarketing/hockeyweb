@@ -7,7 +7,7 @@ import { SubmitButton } from '@/components/ui/SubmitButton';
 import { peekUserToken } from '@/lib/auth/user-tokens';
 import { getViewer } from '@/lib/auth/viewer';
 import { formatStamp } from '@/lib/dates';
-import { env } from '@/lib/env';
+import { platformName } from '@/lib/commerce/settings';
 import { describeInvite, roleText } from '@/lib/people/invites';
 import { acceptInvite, joinFromInvite, signOutForInvite } from './actions';
 import { JoinForm } from './JoinForm';
@@ -79,7 +79,7 @@ export default async function InvitePage({ params }: PageProps<'/invite/[token]'
   if (view.hasAccount) {
     return (
       <Shell title="Join the office" lead={lead}>
-        <p className="text-sm text-slate-600">There is an account for <span className="font-medium text-slate-900">{view.email}</span> on {env.platformName}. Sign in to accept the invitation.</p>
+        <p className="text-sm text-slate-600">There is an account for <span className="font-medium text-slate-900">{view.email}</span> on {await platformName()}. Sign in to accept the invitation.</p>
         <ButtonLink href={`/login?next=${encodeURIComponent(`/invite/${token}`)}`} size="lg" className="mt-6 w-full">Sign in to accept</ButtonLink>
         <p className="mt-4 text-center text-sm text-slate-600"><Link href="/forgot" className="link">Forgot your password?</Link></p>
         {until}
@@ -89,7 +89,7 @@ export default async function InvitePage({ params }: PageProps<'/invite/[token]'
 
   return (
     <Shell title="Join the office" lead={lead}>
-      <p className="mb-5 text-sm text-slate-600">Create your account to accept. It’s one account for every league on {env.platformName}, for the office and for watching games.</p>
+      <p className="mb-5 text-sm text-slate-600">Create your account to accept. It’s one account for every league on {await platformName()}, for the office and for watching games.</p>
       <JoinForm action={joinFromInvite.bind(null, token)} email={view.email} />
       {until}
     </Shell>

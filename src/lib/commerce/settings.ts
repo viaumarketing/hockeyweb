@@ -11,7 +11,7 @@ import { env } from '@/lib/env';
 import { CURRENCIES } from '@/lib/money';
 
 export interface GeneralSettings {
-  /** the platform's name on the store, checkout and receipts (empty: PLATFORM_NAME) */
+  /** the platform's name on its pages, emails, the store and receipts (empty: PLATFORM_NAME) */
   name: string | null;
   /** where buyers write for help (receipts, the store's FAQ) */
   supportEmail: string | null;
@@ -95,9 +95,14 @@ export function getStoreSettings(): Promise<StoreSettings> {
   return cached('settings:store', [scopes.platform()], async () => resolveStore(await read('store')));
 }
 
-/** The platform's name as buyers see it in the store. */
+/** The platform's name wherever it is shown: pages, emails, the store, Stripe (Platform console →
+ *  Settings; empty: PLATFORM_NAME). A failed lookup falls back to PLATFORM_NAME. */
 export async function platformName(): Promise<string> {
-  return (await getGeneralSettings()).name || env.platformName;
+  try {
+    return (await getGeneralSettings()).name || env.platformName;
+  } catch {
+    return env.platformName;
+  }
 }
 
 export async function saveGeneralSettings(v: GeneralSettings, actor?: Actor): Promise<void> {

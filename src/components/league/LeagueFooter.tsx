@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { and, asc, eq, isNull } from 'drizzle-orm';
 import { db } from '@/db';
 import { sponsors } from '@/db/schema';
+import { platformName } from '@/lib/commerce/settings';
 import { env } from '@/lib/env';
 import { href, type Site } from '@/lib/leagues';
 import { mediaUrl } from '@/lib/storage-url';
@@ -42,7 +43,7 @@ export async function LeagueFooter({ site }: { site: Site }) {
           {social.map(([k, v]) => <a key={k} href={v} target="_blank" rel="noopener noreferrer" className="capitalize hover:text-slate-800">{k}</a>)}
         </nav>
         <p className="sm:text-right">
-          Powered by <a href={env.appUrl} className="font-semibold text-slate-700 hover:underline">{env.platformName}</a>
+          Powered by <a href={env.appUrl} className="font-semibold text-slate-700 hover:underline">{await platformName()}</a>
         </p>
       </div>
     </footer>

@@ -13,7 +13,7 @@ import { enqueue } from '@/lib/jobs';
 import { demoPayments, stripe, stripeMode } from '@/lib/stripe';
 import { addInterval, oneTimeAccessEnd, RENEWAL_GRACE_MS } from './pricing';
 import { countPromoUse, purchaseById, recordPayment, sendPurchaseEmail, type PurchaseRow } from './purchases';
-import { getGeneralSettings, getSecret, setSecret } from './settings';
+import { getGeneralSettings, getSecret, platformName, setSecret } from './settings';
 
 export class PaymentError extends Error {}
 
@@ -500,7 +500,7 @@ async function portalConfiguration(fresh = false): Promise<string> {
   const saved = await getSecret<{ id: string; mode: string }>('stripe.portal');
   if (!fresh && saved?.id && saved.mode === mode) return saved.id;
   const cfg = await client().billingPortal.configurations.create({
-    business_profile: { headline: `${env.platformName} packages`.slice(0, 60) },
+    business_profile: { headline: `${await platformName()} packages`.slice(0, 60) },
     features: {
       invoice_history: { enabled: true },
       payment_method_update: { enabled: true },
@@ -601,7 +601,7 @@ export async function connectStripe(): Promise<{ webhookError: string | null; po
     }
     try {
       const w = await s.webhookEndpoints.create({
-        url, enabled_events: [...STRIPE_EVENTS], description: `${env.platformName}: packages and passes`.slice(0, 300), metadata: { app: 'hockeyweb' },
+        url, enabled_events: [...STRIPE_EVENTS], description: `${await platformName()}: packages and passes`.slice(0, 300), metadata: { app: 'hockeyweb' },
       });
       if (!w.secret) throw new PaymentError('Stripe did not send back a signing secret');
       await setSecret('stripe.webhook', { id: w.id, secret: w.secret, url, mode, at: Date.now() });

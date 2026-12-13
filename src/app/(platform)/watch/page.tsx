@@ -12,7 +12,7 @@ import { VideoRefresh } from '@/components/video/VideoRefresh';
 import { getViewer } from '@/lib/auth/viewer';
 import { entitlementsFor, packagesUrl, type Entitlement } from '@/lib/commerce/access';
 import { addDays, formatDay, formatStamp, formatTime, todayIn } from '@/lib/dates';
-import { env } from '@/lib/env';
+import { platformName } from '@/lib/commerce/settings';
 import { resolveSettings } from '@/lib/hockey/settings';
 import { getCurrentSeason, listLeagues, type League } from '@/lib/leagues';
 import { leagueFeatures } from '@/lib/leagues/features';
@@ -66,7 +66,7 @@ export default async function PlatformWatchPage() {
         <div aria-hidden className="absolute inset-0 -z-10 opacity-40 [background:radial-gradient(60rem_30rem_at_85%_-15%,#e11d48_0%,transparent_60%),radial-gradient(40rem_25rem_at_0%_120%,#2563eb_0%,transparent_60%)]" />
         <div className="mx-auto grid max-w-7xl gap-8 px-4 py-12 sm:px-6 sm:py-16 lg:grid-cols-[minmax(0,1fr)_24rem] lg:items-end">
           <div>
-            <p className="text-[0.6875rem] font-bold uppercase tracking-[0.16em] text-white/55">{env.platformName} · Video</p>
+            <p className="text-[0.6875rem] font-bold uppercase tracking-[0.16em] text-white/55">{await platformName()} · Video</p>
             <h1 className="mt-2 font-display text-5xl font-extrabold uppercase leading-[0.95] tracking-tight sm:text-7xl">
               Every league.<br /><span className="text-[#fb7185]">On your screen.</span>
             </h1>

@@ -23,7 +23,7 @@ export default async function SettingsAdmin() {
           <CardHeader title="The platform" />
           <ActionForm action={saveGeneralAction} className="space-y-5 p-5" aria-label="Platform settings">
             <div className="grid gap-4 sm:grid-cols-2">
-              <FormField name="name" label="Name" hint={`Shown on the store, checkout and receipts. Empty: “${env.platformName}” (PLATFORM_NAME).`}>
+              <FormField name="name" label="Name" hint={`Shown across the platform: its pages, emails, the store, receipts and Stripe. Empty: “${env.platformName}” (PLATFORM_NAME).`}>
                 <Input id="name" name="name" maxLength={60} defaultValue={g.name ?? ''} placeholder={env.platformName} />
               </FormField>
               <FormField name="supportEmail" label="Support email" hint="Where buyers write for help: on receipts and the store's questions.">

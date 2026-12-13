@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { getViewer } from '@/lib/auth/viewer';
 import { officeLeaguesFor } from '@/lib/auth/office';
-import { env } from '@/lib/env';
+import { platformName } from '@/lib/commerce/settings';
 import { AccountMenu } from './AccountMenu';
 import { PlatformMark } from './PlatformMark';
 
@@ -20,7 +20,7 @@ export async function PlatformHeader() {
       <div className="mx-auto flex h-16 max-w-7xl items-center gap-6 px-4 sm:px-6">
         <Link href="/" className="flex items-center gap-2.5">
           <PlatformMark />
-          <span className="font-display text-xl font-extrabold uppercase tracking-wide">{env.platformName}</span>
+          <span className="font-display text-xl font-extrabold uppercase tracking-wide">{await platformName()}</span>
         </Link>
         <nav className="hidden items-center gap-1 md:flex">
           {NAV.map(n => (

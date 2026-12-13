@@ -9,6 +9,7 @@ import { withActor, type Actor } from '@/db/actor';
 import { emailLog, games, leagueMembers, leagues, packages, payments, purchases, seasons, sessions, stripeEvents, teams, users } from '@/db/schema';
 import { displayName, type Viewer } from '@/lib/auth/permissions';
 import { invalidate, invalidateLeague, scopes } from '@/lib/cache';
+import { platformName } from './settings';
 import { env } from '@/lib/env';
 import { createDefaultPenalties } from '@/lib/hockey/penalties';
 import { enqueue, jobsRunning } from '@/lib/jobs';
@@ -136,7 +137,7 @@ async function notifyLeagueAdmin(leagueId: number, name: string, slug: string, e
     subject: `You're an admin of the ${name}`,
     heading: `Welcome to the ${name} office`,
     lines: [
-      `${displayName(by)} made you an admin of the ${name} on ${env.platformName}.`,
+      `${displayName(by)} made you an admin of the ${name} on ${await platformName()}.`,
       'From the league office you run the schedule, teams, rosters, scoring, news, video and the league’s store.',
       isNew
         ? `Your account uses this email address (${email}). Set a password with "Forgot your password?" on the sign-in page, then open the office.`

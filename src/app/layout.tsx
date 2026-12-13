@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from 'next';
 import { Suspense } from 'react';
 import { Flash } from '@/components/ui/Flash';
+import { platformName } from '@/lib/commerce/settings';
 import { env } from '@/lib/env';
 import { barlow, inter } from './fonts';
 import './globals.css';
@@ -8,12 +9,13 @@ import './globals.css';
 // Every page reads live data (scores, sign-in): nothing is pre-rendered at build time.
 export const dynamic = 'force-dynamic';
 
-export function generateMetadata(): Metadata {
+export async function generateMetadata(): Promise<Metadata> {
+  const name = await platformName();
   return {
     metadataBase: new URL(env.appUrl),
-    title: { default: env.platformName, template: `%s · ${env.platformName}` },
+    title: { default: name, template: `%s · ${name}` },
     description: 'Live scores, stats, standings and video for hockey leagues.',
-    applicationName: env.platformName,
+    applicationName: name,
   };
 }
 

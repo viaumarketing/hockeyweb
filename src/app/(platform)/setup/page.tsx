@@ -5,7 +5,7 @@ import { ButtonLink } from '@/components/ui/Button';
 import { within } from '@/lib/accounts/limits';
 import { hasOwner, setupCodeValid } from '@/lib/accounts/setup';
 import { clientIp } from '@/lib/auth/viewer';
-import { env } from '@/lib/env';
+import { platformName } from '@/lib/commerce/settings';
 import { SetupForm } from './SetupForm';
 
 export const metadata = { title: 'Set up the platform', robots: { index: false } };
@@ -17,7 +17,7 @@ export default async function SetupPage({ searchParams }: PageProps<'/setup'>) {
     return (
       <AuthShell title="Set up">
         <AuthNotice icon={<KeyRound />} title="Already set up" action={<ButtonLink href="/login" size="lg" className="w-full">Sign in</ButtonLink>}>
-          <p>{env.platformName} has an owner, so this link no longer works. Owners add other admins from the platform console.</p>
+          <p>{await platformName()} has an owner, so this link no longer works. Owners add other admins from the platform console.</p>
         </AuthNotice>
       </AuthShell>
     );
@@ -34,7 +34,7 @@ export default async function SetupPage({ searchParams }: PageProps<'/setup'>) {
     );
   }
   return (
-    <AuthShell title={`Welcome to ${env.platformName}`} subtitle="Create the owner account. The owner runs the platform: leagues, packages, payments and admins.">
+    <AuthShell title={`Welcome to ${await platformName()}`} subtitle="Create the owner account. The owner runs the platform: leagues, packages, payments and admins.">
       <SetupForm code={code} />
     </AuthShell>
   );

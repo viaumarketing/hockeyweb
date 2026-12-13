@@ -5,7 +5,7 @@ import { PlatformMark } from '@/components/layout/PlatformMark';
 import { SideNav } from '@/components/layout/SideNav';
 import { officeLeaguesFor } from '@/lib/auth/office';
 import { requirePlatformAdmin } from '@/lib/auth/viewer';
-import { env } from '@/lib/env';
+import { platformName } from '@/lib/commerce/settings';
 
 export const metadata = { title: { default: 'Platform console', template: '%s · Platform console' }, robots: { index: false } };
 
@@ -16,7 +16,7 @@ export default async function AdminLayout({ children }: LayoutProps<'/admin'>) {
     <Link href="/admin" className="flex items-center gap-2.5">
       <PlatformMark size={28} />
       <span className="min-w-0">
-        <span className="block truncate text-sm font-bold text-slate-900">{env.platformName}</span>
+        <span className="block truncate text-sm font-bold text-slate-900">{await platformName()}</span>
         <span className="block text-xs text-slate-500">Platform console</span>
       </span>
     </Link>

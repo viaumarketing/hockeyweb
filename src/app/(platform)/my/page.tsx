@@ -19,7 +19,7 @@ import { userById } from '@/lib/accounts/users';
 import { displayName } from '@/lib/auth/permissions';
 import { requireViewer } from '@/lib/auth/viewer';
 import { formatDay, formatTime } from '@/lib/dates';
-import { env } from '@/lib/env';
+import { platformName } from '@/lib/commerce/settings';
 import { resendVerifyAction } from '../account/actions';
 import { NewsGrid, QuietNote, Section, TeamCards, WatchCard } from './parts';
 import { PhoneMore } from './PhoneMore';
@@ -158,13 +158,13 @@ export default async function MyHockeyPage({ searchParams }: PageProps<'/my'>) {
   );
 }
 
-function WelcomeNote({ verified }: { verified: boolean }) {
+async function WelcomeNote({ verified }: { verified: boolean }) {
   return (
     <div className="mb-8 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-brand-line bg-brand-soft px-5 py-4">
       <div className="flex items-start gap-3">
         <Sparkles className="mt-0.5 size-5 shrink-0 text-brand" aria-hidden />
         <div className="text-sm text-slate-700">
-          <p className="font-semibold text-slate-900">Welcome to {env.platformName}!</p>
+          <p className="font-semibold text-slate-900">Welcome to {await platformName()}!</p>
           <p>This is your page: your teams’ games, scores and news, from every league, in one place.{verified ? '' : ' Confirm your email address to get alerts.'}</p>
         </div>
       </div>
@@ -188,7 +188,7 @@ async function Onboarding({ hello, welcome, verified, league, userId }: { hello:
         <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6">
           <p className="text-xs font-bold uppercase tracking-[0.2em] text-white/60">My Hockey</p>
           <h1 className="mt-1 font-display text-4xl font-extrabold uppercase tracking-tight sm:text-5xl">{hello}</h1>
-          <p className="mt-2 max-w-2xl text-white/80">Follow your teams and this page fills up with their live games, schedules, standings and news, from every league on {env.platformName}.</p>
+          <p className="mt-2 max-w-2xl text-white/80">Follow your teams and this page fills up with their live games, schedules, standings and news, from every league on {await platformName()}.</p>
           <ol className="mt-6 grid gap-3 text-sm sm:grid-cols-3">
             {['Follow your teams', 'Turn on game-day and final-score emails', 'Watch live with a package'].map((s, i) => (
               <li key={s} className="flex items-center gap-3 rounded-xl bg-white/10 px-4 py-3 ring-1 ring-inset ring-white/15">
@@ -228,7 +228,7 @@ async function Onboarding({ hello, welcome, verified, league, userId }: { hello:
           </CardBody>
         </Card>
         {live.length > 0 && (
-          <Section id="live-now" title={<span className="flex items-center gap-2">Live now on {env.platformName} <LiveDot /></span>}>
+          <Section id="live-now" title={<span className="flex items-center gap-2">Live now on {await platformName()} <LiveDot /></span>}>
             <LiveGames games={live} topics={['live']} />
           </Section>
         )}
