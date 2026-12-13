@@ -5,7 +5,7 @@ import { allow } from '@/lib/auth/rate-limit';
 import { clientIp, getViewer } from '@/lib/auth/viewer';
 import { watchAccess } from '@/lib/video/access';
 import { pingTarget } from '@/lib/video/ping';
-import { recordPing, VIEW_ID_RE } from '@/lib/video/views';
+import { recordPing, VIEW_ID_RE, viewExists } from '@/lib/video/views';
 
 export const dynamic = 'force-dynamic';
 
@@ -42,6 +42,12 @@ export async function POST(req: Request) {
   if (!target) return reply({ error: 'That game has no video to watch' }, 404);
   const access = await watchAccess(viewer, target.league, target.game, kind);
   if (!access.ok) return reply({ error: access.reason === 'signin' ? 'Sign in to watch' : 'A pass is needed to watch' }, 403);
+  // each page load, part or reload starts a view; many more than that is a script making new
+  // views to collect their opening credit
+  if (!(await viewExists(viewId))) {
+    const fresh = viewer ? await allow(`vping:new:u${viewer.id}`, 20, 600) : await allow(`vping:new:ip${ip}`, 120, 600);
+    if (!fresh) return reply({ error: 'Too many new views' }, 429);
+  }
 
   const total = await recordPing({
     viewId, userId: viewer?.id ?? null, leagueId: target.league.id, gameId, kind, purchaseId: access.purchaseId, claimed: seconds,

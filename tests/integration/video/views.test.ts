@@ -9,7 +9,7 @@ const up = await dbAvailable();
 
 describe.skipIf(!up)('recording watch time', async () => {
   const { db } = await import('@/db');
-  const { recordPing, VIEW_MAX_SEC } = await import('@/lib/video/views');
+  const { FIRST_PING_MAX_SEC, recordPing, VIEW_MAX_SEC, viewExists } = await import('@/lib/video/views');
   const { pingTarget } = await import('@/lib/video/ping');
   beforeAll(truncateAll);
 
@@ -23,15 +23,18 @@ describe.skipIf(!up)('recording watch time', async () => {
     const pass = await givePass(u.id);
     const id = viewId();
     const base = { viewId: id, userId: u.id, leagueId: fx.league.id, gameId: g.id, kind: 'replay' as const, purchaseId: pass.id };
-    expect(await recordPing({ ...base, claimed: 3600 })).toBe(60);
+    // a new view's first report: at most the player's first interval
+    expect(await recordPing({ ...base, claimed: 3600 })).toBe(FIRST_PING_MAX_SEC);
+    expect(await viewExists(id)).toBe(true);
+    expect(await viewExists(viewId())).toBe(false);
     // straight away again: only the slack
-    expect(await recordPing({ ...base, claimed: 60 })).toBe(65);
+    expect(await recordPing({ ...base, claimed: 60 })).toBe(FIRST_PING_MAX_SEC + 5);
     await age(id, 30);
-    expect(await recordPing({ ...base, claimed: 30 })).toBe(95);
+    expect(await recordPing({ ...base, claimed: 30 })).toBe(FIRST_PING_MAX_SEC + 35);
     await age(id, 300);
-    expect(await recordPing({ ...base, claimed: 300 })).toBe(155);
+    expect(await recordPing({ ...base, claimed: 300 })).toBe(FIRST_PING_MAX_SEC + 95);
     const [row] = (await db.execute<{ purchase_id: number; seconds: number }>(sql`select purchase_id, seconds from video_views where id = ${id}`)).rows;
-    expect(row).toEqual({ purchase_id: pass.id, seconds: 155 });
+    expect(row).toEqual({ purchase_id: pass.id, seconds: FIRST_PING_MAX_SEC + 95 });
   });
 
   it('a view stops growing at six hours', async () => {

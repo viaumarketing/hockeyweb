@@ -127,34 +127,38 @@ export async function GameVideo({ site, gameId, variant = 'inline', className }:
         {parts.length ? (
           <VideoPlayer parts={parts} title={title} theatre={theatre} track={{ gameId: g.id, kind: parts[0].live ? 'live' : 'replay' }} />
         ) : (
-          // at least the player's size, and taller when what it says needs the room (a phone)
-          <VideoCover home={game.home} away={game.away} compact={!theatre} className="relative aspect-video min-h-fit w-full py-6">
-            {prompt ? (
-              <AccessPrompt {...prompt} />
-            ) : st.state === 'waiting' ? (
-              <div className="max-w-md px-5">
-                <p className={cx('font-display font-bold uppercase', theatre ? 'text-3xl' : 'text-xl')}>Waiting for the video</p>
-                <p className="mt-1.5 text-sm text-white/75">
-                  The camera at {st.camera?.name ?? 'the rink'} isn&apos;t sending video right now. It will play here as soon as it starts: no need to reload.
-                </p>
-              </div>
-            ) : st.state === 'upcoming' ? (
-              <div className="max-w-md px-5">
-                <p className={cx('font-display font-bold uppercase', theatre ? 'text-3xl' : 'text-xl')}>Streamed live here</p>
-                <p className="mt-1.5 text-sm text-white/75">{formatDay(g.date, 'long')}{drop ? ` · puck drop ${drop}` : ''}</p>
-              </div>
-            ) : st.state === 'saving' ? (
-              <div className="max-w-md px-5">
-                <p className={cx('font-display font-bold uppercase', theatre ? 'text-3xl' : 'text-xl')}>The replay is being saved</p>
-                <p className="mt-1.5 text-sm text-white/75">It will play here shortly after the final horn: no need to reload.</p>
-              </div>
-            ) : (
-              <div className="max-w-md px-5">
-                <p className={cx('font-display font-bold uppercase', theatre ? 'text-3xl' : 'text-xl')}>The video can&apos;t be played right now</p>
-                <p className="mt-1.5 text-sm text-white/75">Try again in a few minutes.</p>
-              </div>
-            )}
-          </VideoCover>
+          // the player's size, or taller when what it says needs the room (a phone): the spacer and
+          // the cover share one grid cell, as tall as the taller of the two
+          <div className="grid grid-cols-1">
+            <div aria-hidden className="col-start-1 row-start-1 aspect-video" />
+            <VideoCover home={game.home} away={game.away} compact={!theatre} className="relative col-start-1 row-start-1 py-6">
+              {prompt ? (
+                <AccessPrompt {...prompt} />
+              ) : st.state === 'waiting' ? (
+                <div className="max-w-md px-5">
+                  <p className={cx('font-display font-bold uppercase', theatre ? 'text-3xl' : 'text-xl')}>Waiting for the video</p>
+                  <p className="mt-1.5 text-sm text-white/75">
+                    The camera at {st.camera?.name ?? 'the rink'} isn&apos;t sending video right now. It will play here as soon as it starts: no need to reload.
+                  </p>
+                </div>
+              ) : st.state === 'upcoming' ? (
+                <div className="max-w-md px-5">
+                  <p className={cx('font-display font-bold uppercase', theatre ? 'text-3xl' : 'text-xl')}>Streamed live here</p>
+                  <p className="mt-1.5 text-sm text-white/75">{formatDay(g.date, 'long')}{drop ? ` · puck drop ${drop}` : ''}</p>
+                </div>
+              ) : st.state === 'saving' ? (
+                <div className="max-w-md px-5">
+                  <p className={cx('font-display font-bold uppercase', theatre ? 'text-3xl' : 'text-xl')}>The replay is being saved</p>
+                  <p className="mt-1.5 text-sm text-white/75">It will play here shortly after the final horn: no need to reload.</p>
+                </div>
+              ) : (
+                <div className="max-w-md px-5">
+                  <p className={cx('font-display font-bold uppercase', theatre ? 'text-3xl' : 'text-xl')}>The video can&apos;t be played right now</p>
+                  <p className="mt-1.5 text-sm text-white/75">Try again in a few minutes.</p>
+                </div>
+              )}
+            </VideoCover>
+          </div>
         )}
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 text-sm">
           <span className="inline-flex items-center gap-1.5 font-semibold">

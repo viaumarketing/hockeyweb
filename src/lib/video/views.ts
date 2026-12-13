@@ -12,6 +12,8 @@ export const PING_MAX_SEC = 60;
 export const VIEW_MAX_SEC = 6 * 3600;
 /** Leeway for reports that arrive a little early. */
 export const PING_SLACK_SEC = 5;
+/** Most seconds a view's first report can add: the player reports 30 seconds after it starts. */
+export const FIRST_PING_MAX_SEC = 30 + PING_SLACK_SEC;
 /** A view id, made by the player (random, url-safe). */
 export const VIEW_ID_RE = /^[A-Za-z0-9_-]{16,64}$/;
 
@@ -40,13 +42,14 @@ export interface PingInput {
  * view id belongs to another person, game or kind.
  */
 export async function recordPing(p: PingInput): Promise<number | null> {
-  const first = creditFor(p.claimed, null);
+  const cap = creditFor(p.claimed, null);
+  const opening = Math.min(cap, FIRST_PING_MAX_SEC);
   const res = await db.execute<{ seconds: number }>(sql`
     insert into video_views (id, user_id, league_id, game_id, purchase_id, kind, seconds, started_at, last_ping_at)
-    values (${p.viewId}, ${p.userId}, ${p.leagueId}, ${p.gameId}, ${p.purchaseId}, ${p.kind}, ${first}, now(), now())
+    values (${p.viewId}, ${p.userId}, ${p.leagueId}, ${p.gameId}, ${p.purchaseId}, ${p.kind}, ${opening}, now(), now())
     on conflict (id) do update set
       seconds = least(${VIEW_MAX_SEC}, video_views.seconds + least(
-        ${first},
+        ${cap},
         greatest(0, floor(extract(epoch from (now() - video_views.last_ping_at)) + ${PING_SLACK_SEC}))::int
       )),
       last_ping_at = now(),
@@ -57,4 +60,10 @@ export async function recordPing(p: PingInput): Promise<number | null> {
     returning seconds`);
   const row = res.rows[0];
   return row ? Number(row.seconds) : null;
+}
+
+/** Whether a view has reported before (a report for an unknown id starts a new view). */
+export async function viewExists(viewId: string): Promise<boolean> {
+  const res = await db.execute(sql`select 1 from video_views where id = ${viewId} limit 1`);
+  return res.rows.length > 0;
 }
