@@ -4,12 +4,15 @@
 //   tjhl.hockeyweb.app/standings      → /tjhl/standings       (subdomain, with BASE_DOMAIN set)
 //   www.tjhl.ca/standings             → /~tjhl.ca/standings   (custom domain; the league layout
 //                                                              finds the league by its domain)
+//   hockeyweb.app/tjhl/sites/stallions/roster → /stallions--tjhl/roster  (a team's own site: also at
+//   stallions--tjhl.hockeyweb.app/roster        and the team's domain; src/lib/leagues/team-hosts.ts)
 //
 // It never touches the database. Sign-in, accounts, checkout and the offices always live on the
 // platform's own address, so a custom domain sends those there.
 import { NextResponse, type NextRequest } from 'next/server';
 
 const PLATFORM_ONLY = /^\/(login|logout|signup|forgot|reset|verify|account|my|packages|checkout|office|admin|score|two-step|setup|magic|invite|unsubscribe|terms|privacy|pricing|join)(\/|$)/;
+const TEAM_PATH = /^\/([a-z0-9][a-z0-9-]{0,39})\/sites\/([a-z0-9][a-z0-9-]{0,59})(\/.*)?$/;
 const SHARED = /^\/(_next|api|media|embed|brand|fonts|favicon\.ico|icon|apple-icon|robots\.txt|sitemap\.xml|manifest\.webmanifest|sw\.js)(\/|$|\.)/;
 
 function hostOf(req: NextRequest): string {
@@ -48,16 +51,24 @@ export function proxy(req: NextRequest) {
   headers.set('x-hw-path', pathname + search);
 
   if (isPlatformHost(host, base)) {
+    const team = PLATFORM_ONLY.test(pathname) || SHARED.test(pathname) ? null : TEAM_PATH.exec(pathname);
+    if (team) {
+      headers.set('x-hw-site', 'team-path');
+      headers.set('x-hw-site-host', host);
+      const url = req.nextUrl.clone();
+      url.pathname = `/${team[2]}--${team[1]}${team[3] && team[3] !== '/' ? team[3] : ''}`;
+      return NextResponse.rewrite(url, { request: { headers } });
+    }
     return NextResponse.next({ request: { headers } });
   }
 
   let key: string;
-  let kind: 'sub' | 'domain';
+  let kind: 'sub' | 'domain' | 'team-sub';
   if (base && host.endsWith(`.${base}`)) {
     const sub = host.slice(0, -(base.length + 1));
     if (!sub || sub === 'www' || sub.includes('.')) return NextResponse.next({ request: { headers } });
     key = sub;
-    kind = 'sub';
+    kind = sub.includes('--') ? 'team-sub' : 'sub';
   } else {
     key = `~${host.replace(/^www\./, '')}`;
     kind = 'domain';

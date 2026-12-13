@@ -10,6 +10,7 @@ import { Page } from '@/components/site/Section';
 import { Empty } from '@/components/ui/Empty';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { PillLinks } from '@/components/ui/Tabs';
+import { TeamSiteNews } from '@/components/site/teamsite/TeamSitePages';
 import { cx } from '@/lib/cx';
 import { leagueTeams } from '@/lib/hockey/queries';
 import { href } from '@/lib/leagues';
@@ -32,6 +33,7 @@ export async function generateMetadata({ params, searchParams }: PageProps<'/[le
 export default async function NewsPage({ params, searchParams }: PageProps<'/[league]/news'>) {
   const site = await siteOr404((await params).league);
   const sp = await searchParams;
+  if (site.teamId) return <TeamSiteNews site={site} sp={sp} />;
   const { league } = site;
   const kindParam = one(sp.kind);
   const kind = kindParam === 'recap' || kindParam === 'story' ? kindParam : null;

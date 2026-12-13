@@ -1,5 +1,5 @@
 // A league's home page: live games, today's and the next games, the latest results, news,
-// standings and leaders. On a team's own domain it is that team's page.
+// standings and leaders. On a team's own site it is the team's home page.
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
@@ -15,7 +15,7 @@ import { NewsFeature, NewsRow, NewsTile } from '@/components/site/NewsCard';
 import { ScoreCard } from '@/components/site/ScoreCard';
 import { Page, SectionTitle } from '@/components/site/Section';
 import { StandingsTable } from '@/components/site/StandingsTable';
-import { TeamPage } from '@/components/site/team/TeamPage';
+import { TeamSiteHome } from '@/components/site/teamsite/TeamSiteHome';
 import { ButtonLink } from '@/components/ui/Button';
 import { Card, CardHeader } from '@/components/ui/Card';
 import { Empty } from '@/components/ui/Empty';
@@ -40,10 +40,10 @@ export async function generateMetadata({ params }: PageProps<'/[league]'>): Prom
   };
 }
 
-export default async function LeagueHome({ params, searchParams }: PageProps<'/[league]'>) {
+export default async function LeagueHome({ params }: PageProps<'/[league]'>) {
   const site = await resolveSite((await params).league);
   if (!site) notFound();
-  if (site.teamId) return <TeamPage site={site} teamKey={String(site.teamId)} searchParams={await searchParams} home />;
+  if (site.teamId) return <TeamSiteHome site={site} />;
 
   const { league } = site;
   const season = await getCurrentSeason(league.id);

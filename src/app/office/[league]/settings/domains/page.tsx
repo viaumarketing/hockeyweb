@@ -54,7 +54,7 @@ export default async function DomainsPage({ params }: PageProps<'/office/[league
         <Card>
           <CardHeader
             title="The league's own domains"
-            subtitle={<>The site always works at <span className="font-medium text-slate-700">{env.appUrl.replace(/^https?:\/\//, '')}/{league.slug}</span>{env.baseDomain ? <> and <span className="font-medium text-slate-700">{league.slug}.{env.baseDomain}</span></> : null}. A domain of the league&apos;s own can show it too, or show one team&apos;s page.</>}
+            subtitle={<>The site always works at <span className="font-medium text-slate-700">{env.appUrl.replace(/^https?:\/\//, '')}/{league.slug}</span>{env.baseDomain ? <> and <span className="font-medium text-slate-700">{league.slug}.{env.baseDomain}</span></> : null}. A domain of the league&apos;s own can show it too, or show one team&apos;s website.</>}
           />
           {rows.length === 0 ? (
             <CardBody>
@@ -73,7 +73,7 @@ export default async function DomainsPage({ params }: PageProps<'/office/[league
                         <a href={`https://${d.domain}`} target="_blank" rel="noopener noreferrer" className="link">{d.domain}</a>
                         {d.isPrimary && <Badge tone="brand" className="ml-2"><Star className="size-3" aria-hidden /> Main address</Badge>}
                       </td>
-                      <td>{d.teamId ? `${teamName.get(d.teamId) ?? 'A team'}'s page` : 'The league site'}</td>
+                      <td>{d.teamId ? `${teamName.get(d.teamId) ?? 'A team'}'s website` : 'The league site'}</td>
                       <td>
                         <Suspense fallback={<span className="text-xs text-slate-400">Checking…</span>}>
                           <DnsCell domain={d.domain} />
@@ -113,7 +113,7 @@ export default async function DomainsPage({ params }: PageProps<'/office/[league
                 <TextField name="domain" label="Domain" placeholder="www.yourleague.ca" autoComplete="off" spellCheck={false} hint="With or without www: both work." />
                 <SelectField name="team" label="It shows" value="">
                   <option value="">The league&apos;s site</option>
-                  {teamRows.map(t => <option key={t.id} value={t.id}>{t.city} {t.name}&apos;s page</option>)}
+                  {teamRows.map(t => <option key={t.id} value={t.id}>{t.city} {t.name}&apos;s website</option>)}
                 </SelectField>
                 <CheckField name="primary" label="Make it the league's main address" hint="Emails and shared links use the main address." />
                 <FormFooter className="mt-2"><SubmitButton pendingText="Adding…">Add domain</SubmitButton></FormFooter>

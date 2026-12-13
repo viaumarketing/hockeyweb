@@ -10,7 +10,7 @@ import { GameSuspensionsCard } from '@/components/site/Discipline';
 import { OfficialMark, PulledGoalies } from '@/components/site/game/GameExtras';
 import { GameHeader } from '@/components/site/game/GameHeader';
 import { MilestoneList } from '@/components/site/Milestones';
-import { PlayersToWatch, SeasonSeries, TaleOfTheTape } from '@/components/site/game/Preview';
+import { GameTickets, PlayersToWatch, SeasonSeries, TaleOfTheTape } from '@/components/site/game/Preview';
 import { Page } from '@/components/site/Section';
 import { buttonClass } from '@/components/ui/Button';
 import { Card, CardHeader } from '@/components/ui/Card';
@@ -150,6 +150,7 @@ export default async function GamePage({ params }: PageProps<'/[league]/games/[i
             ) : null}
           </div>
           <aside className="min-w-0 space-y-6">
+            {g.status === 'scheduled' && <GameTickets leagueId={league.id} teamId={g.homeTeamId} />}
             {recap && (
               <Link href={href(site, `/news/${recap.slug}`)} className="group card block p-5 transition-shadow hover:shadow-lift">
                 <p className="eyebrow flex items-center gap-1.5 !text-accent"><Newspaper className="size-3.5" aria-hidden /> Game recap</p>

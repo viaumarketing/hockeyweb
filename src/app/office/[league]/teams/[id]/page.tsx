@@ -43,6 +43,7 @@ export default async function TeamPage({ params }: PageProps<'/office/[league]/t
         items={[
           { href: b, label: 'Team', active: true },
           { href: `${b}/roster`, label: 'Roster' },
+          { href: `${b}/sponsors`, label: 'Sponsors' },
           { href: `${o.base}/games?team=${team.id}`, label: 'Games' },
         ]}
       />

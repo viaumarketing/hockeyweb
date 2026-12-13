@@ -1,11 +1,13 @@
-// Embed: a league's standings, by division (default) or one table (?view=league), with one team
-// picked out (?team=).
+// Embed: a league's standings, by division (default) or one table (?view=league), one division
+// (?division=, its id or the start of its name), with one team picked out (?team=); ?compact=1 keeps
+// GP and points only, for a narrow column.
 import type { Metadata } from 'next';
 import { TeamLogo } from '@/components/hockey/TeamLogo';
 import { EmbedFrame } from '@/components/site/embed/EmbedFrame';
 import { cx } from '@/lib/cx';
 import { clinchFor, standingsFor } from '@/lib/hockey/queries';
 import { getCurrentSeason, getLeagueBySlug, leagueAbsoluteUrl } from '@/lib/leagues';
+import { divisionMatches, showHeader } from '@/lib/site/embed';
 import { one } from '@/lib/site/params';
 import { findTeam } from '@/lib/site/teams';
 
@@ -16,16 +18,21 @@ export default async function EmbedStandings({ params, searchParams }: PageProps
   const sp = await searchParams;
   const [season, site, team] = await Promise.all([getCurrentSeason(league.id), leagueAbsoluteUrl(league), findTeam(league.id, one(sp.team))]);
   const more = { href: `${site}/standings`, label: 'Full standings' };
+  const header = showHeader('standings', sp.header);
+  const compact = one(sp.compact) === '1';
   if (!season) {
-    return <EmbedFrame league={league} site={site} title="Standings" more={more}><p className="px-3 py-8 text-center text-slate-500">The season hasn&apos;t started yet.</p></EmbedFrame>;
+    return <EmbedFrame league={league} site={site} header={header} title="Standings" more={more}><p className="px-3 py-8 text-center text-slate-500">The season hasn&apos;t started yet.</p></EmbedFrame>;
   }
   const [sd, clinch] = await Promise.all([standingsFor(league, season.id), clinchFor(league, season.id)]);
-  const groups = one(sp.view) === 'league' || sd.byDivision.length < 2 ? [{ name: '', rows: sd.rows }] : sd.byDivision;
+  const division = one(sp.division);
+  const picked = division ? sd.byDivision.filter(d => divisionMatches({ id: Number(d.key) || null, name: d.name }, division)) : [];
+  const groups = picked.length ? picked
+    : one(sp.view) === 'league' || sd.byDivision.length < 2 ? [{ name: '', rows: sd.rows }] : sd.byDivision;
   const showSol = league.rules.points.otl !== league.rules.points.sol;
   const th = 'px-1.5 py-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-500';
   const td = 'px-1.5 py-1.5 text-right tabular-nums';
   return (
-    <EmbedFrame league={league} site={site} title={`Standings · ${season.name}`} more={more}>
+    <EmbedFrame league={league} site={site} header={header} title={`Standings · ${season.name}`} more={more}>
       {groups.map(g => (
         <table key={g.name || 'league'} className="w-full border-collapse">
           {g.name && <caption className="bg-slate-50 px-3 py-1.5 text-left text-xs font-bold uppercase tracking-wider text-slate-600">{g.name}</caption>}
@@ -33,11 +40,15 @@ export default async function EmbedStandings({ params, searchParams }: PageProps
             <tr className="border-b border-slate-200">
               <th scope="col" className={cx(th, 'pl-3 text-left')}>Team</th>
               <th scope="col" className={cx(th, 'text-right')} title="Games played">GP</th>
-              <th scope="col" className={cx(th, 'text-right')} title="Wins">W</th>
-              <th scope="col" className={cx(th, 'text-right')} title="Losses">L</th>
-              <th scope="col" className={cx(th, 'text-right')} title={showSol ? 'Overtime losses' : 'Overtime and shootout losses'}>OTL</th>
-              {showSol && <th scope="col" className={cx(th, 'text-right')} title="Shootout losses">SOL</th>}
-              {sd.hasTies && <th scope="col" className={cx(th, 'text-right')} title="Ties">T</th>}
+              {!compact && (
+                <>
+                  <th scope="col" className={cx(th, 'text-right')} title="Wins">W</th>
+                  <th scope="col" className={cx(th, 'text-right')} title="Losses">L</th>
+                  <th scope="col" className={cx(th, 'text-right')} title={showSol ? 'Overtime losses' : 'Overtime and shootout losses'}>OTL</th>
+                  {showSol && <th scope="col" className={cx(th, 'text-right')} title="Shootout losses">SOL</th>}
+                  {sd.hasTies && <th scope="col" className={cx(th, 'text-right')} title="Ties">T</th>}
+                </>
+              )}
               <th scope="col" className={cx(th, 'pr-3 text-right')} title="Points">PTS</th>
             </tr>
           </thead>
@@ -50,16 +61,20 @@ export default async function EmbedStandings({ params, searchParams }: PageProps
                     <a href={`${site}/teams/${r.team.slug}`} target="_blank" rel="noopener" className="flex min-w-0 items-center gap-2 hover:underline">
                       <span className="w-4 shrink-0 text-right text-xs text-slate-400">{i + 1}</span>
                       <TeamLogo team={r.team} size={18} />
-                      <span className="min-w-0 truncate font-medium">{r.team.city} {r.team.name}</span>
+                      <span className="min-w-0 truncate font-medium">{compact ? r.team.name : `${r.team.city} ${r.team.name}`}</span>
                       {mark && <span className="text-xs font-bold text-slate-500" title={mark.title}>{mark.mark}</span>}
                     </a>
                   </td>
                   <td className={td}>{r.gp}</td>
-                  <td className={td}>{r.w}</td>
-                  <td className={td}>{r.l}</td>
-                  <td className={td}>{showSol ? r.otl : r.otl + r.sol}</td>
-                  {showSol && <td className={td}>{r.sol}</td>}
-                  {sd.hasTies && <td className={td}>{r.t}</td>}
+                  {!compact && (
+                    <>
+                      <td className={td}>{r.w}</td>
+                      <td className={td}>{r.l}</td>
+                      <td className={td}>{showSol ? r.otl : r.otl + r.sol}</td>
+                      {showSol && <td className={td}>{r.sol}</td>}
+                      {sd.hasTies && <td className={td}>{r.t}</td>}
+                    </>
+                  )}
                   <td className={cx(td, 'pr-3 font-bold')}>{r.pts}</td>
                 </tr>
               );

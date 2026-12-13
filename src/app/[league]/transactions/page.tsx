@@ -35,7 +35,7 @@ export default async function TransactionsPage({ params, searchParams }: PagePro
   const site = await siteOr404((await params).league);
   const sp = await searchParams;
   const { league } = site;
-  const [seasons, season, teams, team] = await Promise.all([listSeasons(league.id), pickSeason(league.id, sp.season), leagueTeams(league.id), findTeam(league.id, one(sp.team))]);
+  const [seasons, season, teams, team] = await Promise.all([listSeasons(league.id), pickSeason(league.id, sp.season), leagueTeams(league.id), findTeam(league.id, site.teamId ? String(site.teamId) : one(sp.team))]);
   const all = season ? await seasonTransactions(league, season) : [];
   const forTeam = team ? all.filter(t => involves(t, team.id)) : all;
   const months = [...new Set(forTeam.map(t => t.date.slice(0, 7)))];
@@ -111,10 +111,12 @@ export default async function TransactionsPage({ params, searchParams }: PagePro
         actions={season ? (
           <FilterForm action={href(site, '/transactions')}>
             <SeasonSelect seasons={seasons} value={season.id} />
-            <AutoSelect key={`t${team?.id ?? ''}`} label="Team" name="team" defaultValue={team?.slug ?? ''}>
-              <option value="">All teams</option>
-              {[...teams.values()].filter(t => t.active || t.id === team?.id).sort((a, b) => a.city.localeCompare(b.city)).map(t => <option key={t.id} value={t.slug}>{t.city} {t.name}</option>)}
-            </AutoSelect>
+            {!site.teamId && (
+              <AutoSelect key={`t${team?.id ?? ''}`} label="Team" name="team" defaultValue={team?.slug ?? ''}>
+                <option value="">All teams</option>
+                {[...teams.values()].filter(t => t.active || t.id === team?.id).sort((a, b) => a.city.localeCompare(b.city)).map(t => <option key={t.id} value={t.slug}>{t.city} {t.name}</option>)}
+              </AutoSelect>
+            )}
             {months.length > 1 && (
               <AutoSelect key={`m${month ?? ''}`} label="Month" name="month" defaultValue={month ?? ''}>
                 <option value="">Every month</option>
@@ -138,7 +140,7 @@ export default async function TransactionsPage({ params, searchParams }: PagePro
       {list.length === 0 ? (
         <Empty icon={<ArrowLeftRight />} title={season ? 'No transactions' : 'No season yet'}>
           {!season ? 'Transactions appear here once the league has a season.'
-            : team || month ? <>Nothing for this {month ? 'month' : 'team'}. <Link className="link" href={href(site, `/transactions${qs({ season: seasonParam })}`)}>See every transaction</Link></>
+            : (team && !site.teamId) || month ? <>Nothing for this {month ? 'month' : 'team'}. <Link className="link" href={href(site, `/transactions${qs({ season: seasonParam })}`)}>See every transaction</Link></>
             : 'Trades, signings and releases appear here as the league records them.'}
         </Empty>
       ) : (

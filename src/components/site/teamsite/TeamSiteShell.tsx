@@ -1,0 +1,189 @@
+// A team's own website: the team's colours and logo, its own menu, the league it belongs to in a
+// bar above, and its partners and contacts below. Rendered by the [league] layout when the address
+// is a team's (its domain, <team>--<league>.<BASE_DOMAIN> or /<league>/sites/<team>).
+import type { Metadata } from 'next';
+import Link from 'next/link';
+import { notFound } from 'next/navigation';
+import type { CSSProperties, ReactNode } from 'react';
+import { Ticket } from 'lucide-react';
+import { TeamLogo } from '@/components/hockey/TeamLogo';
+import { AccountMenu } from '@/components/layout/AccountMenu';
+import { PlatformMark } from '@/components/layout/PlatformMark';
+import { LeagueMark } from '@/components/league/LeagueMark';
+import { LeagueNav } from '@/components/league/LeagueNav';
+import { SOCIAL_LABEL } from '@/components/site/SeasonSelect';
+import { SponsorBand, telHref } from '@/components/site/team/TeamCards';
+import { officeLeaguesFor } from '@/lib/auth/office';
+import { getViewer } from '@/lib/auth/viewer';
+import { platformName } from '@/lib/commerce/settings';
+import { env } from '@/lib/env';
+import { href, type Site } from '@/lib/leagues';
+import { mapUrl } from '@/lib/site/links';
+import { leagueBase, siteTeam, teamSponsors, teamVenue } from '@/lib/site/teamsite';
+import { mediaUrl } from '@/lib/storage-url';
+import { cleanUrl, contrastText, safeColor } from '@/lib/text';
+
+export async function teamSiteMetadata(site: Site): Promise<Metadata> {
+  const team = await siteTeam(site);
+  if (!team) return {};
+  const full = `${team.city} ${team.name}`;
+  const logo = mediaUrl(team.logoKey);
+  return {
+    title: { default: full, template: `%s · ${team.name}` },
+    description: `The official website of the ${full} of the ${site.league.name}: schedule, results, roster, stats, news and tickets.`,
+    ...(logo ? { icons: { icon: logo } } : {}),
+    openGraph: { siteName: full, images: logo ? [logo] : undefined },
+  };
+}
+
+export async function TeamSiteShell({ site, hasMoves, children }: { site: Site; hasMoves: boolean; children: ReactNode }) {
+  const { league } = site;
+  const team = await siteTeam(site);
+  if (!team) notFound();
+  // custom domains don't share the platform's sign-in cookie
+  const viewer = site.mode === 'domain' ? null : await getViewer();
+  const [office, sponsors, venue, lb, platform] = await Promise.all([
+    officeLeaguesFor(viewer),
+    teamSponsors(league.id, team.id),
+    teamVenue(league.id, team.homeVenueId),
+    leagueBase(site),
+    platformName(),
+  ]);
+  const primary = safeColor(team.primaryColor, '#0b2346');
+  const accent = safeColor(team.secondaryColor, '#f2c14e');
+  const style = {
+    '--brand': primary,
+    '--brand-contrast': contrastText(primary),
+    '--accent': accent,
+    '--accent-contrast': contrastText(accent),
+  } as CSSProperties;
+  const full = `${team.city} ${team.name}`;
+  const tickets = cleanUrl(team.ticketsUrl);
+  const social = Object.entries(team.social || {}).map(([k, v]) => [k, cleanUrl(v as string)] as const).filter((x): x is readonly [string, string] => !!x[1]);
+  const nav = [
+    { href: href(site, '/'), label: 'Home', exact: true },
+    { href: href(site, '/schedule'), label: 'Schedule' },
+    { href: href(site, '/roster'), label: 'Roster' },
+    { href: href(site, '/stats'), label: 'Stats' },
+    { href: href(site, '/standings'), label: 'Standings' },
+    { href: href(site, '/news'), label: 'News' },
+    ...(hasMoves ? [{ href: href(site, '/transactions'), label: 'Transactions' }] : []),
+    { href: href(site, '/about'), label: 'Team info' },
+  ];
+  const leagueLinks = [
+    ['Scores', '/scores'], ['Standings', '/standings'], ['Stats', '/stats'], ['Teams', '/teams'], ['News', '/news'],
+  ] as const;
+  const foot = 'hover:underline';
+
+  return (
+    <div style={style} className="flex min-h-dvh flex-col">
+      <div className="bg-slate-950 text-xs text-white/75">
+        <div className="mx-auto flex h-9 max-w-7xl items-center gap-4 px-4 sm:px-6">
+          <a href={lb} className="flex min-w-0 items-center gap-2 hover:text-white">
+            <LeagueMark league={league} size={20} />
+            <span className="truncate">Proud member of the <strong className="font-semibold text-white">{league.name}</strong></span>
+          </a>
+          <nav aria-label={league.name} className="ml-auto hidden shrink-0 items-center gap-4 sm:flex">
+            {leagueLinks.slice(0, 3).map(([label, p]) => <a key={p} href={href(lb, p)} className="hover:text-white">League {label.toLowerCase()}</a>)}
+          </nav>
+        </div>
+      </div>
+
+      <header className="bg-brand text-brand-contrast">
+        <div className="mx-auto flex h-20 max-w-7xl items-center gap-3 px-4 sm:px-6">
+          <Link href={href(site, '/')} className="flex min-w-0 items-center gap-3">
+            <span className="flex size-14 shrink-0 items-center justify-center rounded-xl bg-white shadow-md">
+              <TeamLogo team={team} size={44} />
+            </span>
+            <span className="min-w-0">
+              <span className="block truncate text-xs font-semibold uppercase tracking-[0.14em] opacity-80">{team.city}</span>
+              <span className="block truncate font-display text-2xl font-extrabold uppercase leading-none tracking-tight sm:text-3xl">{team.name}</span>
+            </span>
+          </Link>
+          <div className="ml-auto flex items-center gap-2">
+            {tickets ? (
+              <a href={tickets} target="_blank" rel="noopener noreferrer" className="hidden h-9 items-center gap-1.5 rounded-lg bg-accent px-3 text-sm font-semibold text-accent-contrast shadow-sm hover:brightness-110 sm:inline-flex">
+                <Ticket className="size-4" aria-hidden /> Tickets
+              </a>
+            ) : team.ticketsInfo ? (
+              <Link href={href(site, '/about#tickets')} className="hidden h-9 items-center gap-1.5 rounded-lg bg-accent px-3 text-sm font-semibold text-accent-contrast shadow-sm hover:brightness-110 sm:inline-flex">
+                <Ticket className="size-4" aria-hidden /> Tickets
+              </Link>
+            ) : null}
+            {office.some(o => o.id === league.id) && (
+              <Link href={`/office/${league.slug}/teams/${team.id}`} className="hidden rounded-lg px-3 py-1.5 text-sm font-semibold opacity-90 hover:bg-white/10 sm:block">Office</Link>
+            )}
+            <AccountMenu viewer={viewer} officeLeagues={office} absolute={site.mode !== 'path'} />
+          </div>
+        </div>
+        <LeagueNav items={nav} />
+      </header>
+
+      <main className="flex-1">{children}</main>
+
+      <footer className="mt-16">
+        <SponsorBand sponsors={sponsors} />
+        <div className="bg-brand text-sm text-brand-contrast">
+          <div className="mx-auto grid max-w-7xl gap-8 px-4 py-10 sm:grid-cols-2 sm:px-6 lg:grid-cols-4">
+            <div>
+              <Link href={href(site, '/')} className="flex items-center gap-3">
+                <span className="flex size-12 shrink-0 items-center justify-center rounded-xl bg-white"><TeamLogo team={team} size={36} /></span>
+                <span className="font-display text-xl font-extrabold uppercase leading-tight">{full}</span>
+              </Link>
+              <p className="mt-3 opacity-80">The official website of the {full}.</p>
+              {social.length > 0 && (
+                <p className="mt-3 flex flex-wrap gap-x-4 gap-y-1 font-semibold">
+                  {social.map(([k, v]) => <a key={k} href={v} target="_blank" rel="noopener noreferrer" className={foot}>{SOCIAL_LABEL[k] || k}</a>)}
+                </p>
+              )}
+            </div>
+            <nav aria-label="Team">
+              <h2 className="font-display text-base font-bold uppercase tracking-wide">Team</h2>
+              <ul className="mt-2 space-y-1.5 opacity-85">
+                {nav.slice(1).map(n => <li key={n.href}><Link href={n.href} className={foot}>{n.label}</Link></li>)}
+                {(tickets || team.ticketsInfo) && <li><Link href={href(site, '/about#tickets')} className={foot}>Tickets</Link></li>}
+              </ul>
+            </nav>
+            <div>
+              {venue && (
+                <>
+                  <h2 className="font-display text-base font-bold uppercase tracking-wide">Home arena</h2>
+                  <p className="mt-2 font-semibold">{venue.name}</p>
+                  {(venue.address || venue.city) && <p className="opacity-80">{[venue.address, venue.city].filter(Boolean).join(', ')}</p>}
+                  <a href={mapUrl(venue.name, venue.address, venue.city)} target="_blank" rel="noopener noreferrer" className={`mt-1 inline-block opacity-85 ${foot}`}>Map and directions</a>
+                </>
+              )}
+              {(team.email || team.phone) && (
+                <>
+                  <h2 className={`font-display text-base font-bold uppercase tracking-wide ${venue ? 'mt-5' : ''}`}>Contact</h2>
+                  {team.email && <a href={`mailto:${team.email}`} className={`mt-2 block break-all opacity-85 ${foot}`}>{team.email}</a>}
+                  {team.phone && <a href={telHref(team.phone)} className={`mt-1 block opacity-85 ${foot}`}>{team.phone}</a>}
+                </>
+              )}
+            </div>
+            <nav aria-label="League">
+              <h2 className="flex items-center gap-2 font-display text-base font-bold uppercase tracking-wide">
+                <LeagueMark league={league} size={22} /> {league.shortName || league.name}
+              </h2>
+              <ul className="mt-2 space-y-1.5 opacity-85">
+                {leagueLinks.map(([label, p]) => <li key={p}><a href={href(lb, p)} className={foot}>{label}</a></li>)}
+                <li><a href={lb} className={foot}>League website</a></li>
+              </ul>
+            </nav>
+          </div>
+          <div className="border-t border-current/15">
+            <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 px-4 py-4 text-xs opacity-80 sm:px-6">
+              <p>© {new Date().getFullYear()} {full}. A member club of the {league.name}.</p>
+              <p>
+                Powered by{' '}
+                <a href={env.appUrl} className="inline-flex items-center gap-1 align-middle font-semibold hover:underline">
+                  <PlatformMark size={16} lazy />{platform}
+                </a>
+              </p>
+            </div>
+          </div>
+        </div>
+      </footer>
+    </div>
+  );
+}

@@ -8,6 +8,7 @@ import { news, rosterEntries } from '@/db/schema';
 import { cached, scopes } from '@/lib/cache';
 import { scheduleFor, seasonTeamList } from '@/lib/hockey/queries';
 import { getCurrentSeason, listSeasons, type League } from '@/lib/leagues';
+import { newsList } from './news';
 
 const PAGES: [string, number][] = [
   ['/', 1], ['/scores', 0.9], ['/schedule', 0.8], ['/standings', 0.8], ['/stats', 0.7], ['/teams', 0.7],
@@ -41,6 +42,21 @@ export function leagueSitemap(league: League, origin: string, prefix: string): P
       ...games.filter(g => g.status !== 'cancelled').map(g => ({ url: at(`/games/${g.id}`), changeFrequency: g.status === 'final' ? 'monthly' as const : 'daily' as const, priority: 0.5 })),
       ...stories.map(n => ({ url: at(`/news/${n.slug}`), lastModified: n.publishedAt ?? undefined, priority: 0.5 })),
       ...seasons.filter(s => !s.isCurrent).flatMap(s => SEASON_PAGES.map(p => ({ url: at(`${p}?season=${s.id}`), changeFrequency: 'yearly' as const, priority: 0.3 }))),
+    ];
+  }, 60 * 60_000);
+}
+
+const TEAM_PAGES: [string, number][] = [
+  ['/', 1], ['/schedule', 0.8], ['/roster', 0.8], ['/stats', 0.7], ['/standings', 0.7], ['/news', 0.7], ['/about', 0.5],
+];
+
+/** A team's own website (its domain or subdomain): its pages and its news. */
+export function teamSitemap(league: League, teamId: number, origin: string): Promise<MetadataRoute.Sitemap> {
+  return cached(`site:sitemap:team:${teamId}:${origin}`, [scopes.league(league.id)], async () => {
+    const stories = await newsList(league.id, { teamId, limit: 100 });
+    return [
+      ...TEAM_PAGES.map(([p, priority]) => ({ url: `${origin}${p === '/' ? '' : p}`, changeFrequency: 'daily' as const, priority })),
+      ...stories.map(n => ({ url: `${origin}/news/${n.slug}`, lastModified: n.publishedAt ?? undefined, priority: 0.5 })),
     ];
   }, 60 * 60_000);
 }
