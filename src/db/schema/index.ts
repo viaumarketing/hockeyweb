@@ -6,5 +6,6 @@ export * from './video';
 export * from './movement';
 export * from './discipline';
 export * from './content';
+export * from './scoring';
 export * from './relations';
 export type * from './types';

@@ -1,0 +1,155 @@
+// Every change the scoring console can make to a game, as a typed command. The console queues
+// commands on the device (each with a request id) and sends them in order; the server checks each
+// one against the game sheet and applies it in one transaction (server.ts), with the same reducer
+// the console used to show it at once (reducer.ts).
+import { z } from 'zod';
+
+const id = z.number().int().positive().max(2_147_483_647);
+/** an event or attempt id: negative while it only exists on the device */
+const rowId = z.number().int().min(-2_147_483_647).max(2_147_483_647).refine(n => n !== 0, 'Unknown id');
+const optPlayer = id.nullable().optional();
+const period = z.number().int().min(1).max(12);
+const elapsed = z.number().int().min(0).max(3600);
+const ms = z.number().int().min(0).max(3_600_000);
+const strength = z.enum(['EV', 'PP', 'SH', 'EN', 'PS']);
+const note = z.string().trim().max(300).nullable().optional();
+const onIce = z.array(id).max(6);
+const number = z.string().trim().max(4).nullable();
+
+export const CLOCK_ACTIONS = ['start', 'stop', 'set', 'resume', 'end-period', 'next-period', 'prev-period'] as const;
+export type ClockAction = (typeof CLOCK_ACTIONS)[number];
+
+const eventPatch = z.object({
+  period: period.optional(),
+  elapsed: elapsed.optional(),
+  teamId: id.optional(),
+  playerId: optPlayer,
+  assist1Id: optPlayer,
+  assist2Id: optPlayer,
+  strength: strength.nullable().optional(),
+  infraction: z.string().trim().max(80).optional(),
+  penaltyClassId: id.nullable().optional(),
+  pim: z.number().int().min(0).max(25).nullable().optional(),
+  servedById: optPlayer,
+  note,
+});
+export type EventPatch = z.infer<typeof eventPatch>;
+
+export const CommandSchema = z.discriminatedUnion('type', [
+  /** puck drop: the game goes live, lineups and starting goalies are filled in */
+  z.object({ type: z.literal('game.start'), clockMode: z.enum(['run', 'arena']).optional() }),
+  /** remainingMs: where the device's clock was when the button was pressed */
+  z.object({ type: z.literal('clock'), action: z.enum(CLOCK_ACTIONS), remainingMs: ms.optional() }),
+  z.object({
+    type: z.literal('goal.add'), teamId: id, period, elapsed,
+    playerId: optPlayer, assist1Id: optPlayer, assist2Id: optPlayer, strength: strength.optional(),
+    onIceFor: onIce.optional(), onIceAgainst: onIce.optional(),
+    /** count the goal as a shot too (the usual case) */
+    addShot: z.boolean().optional(),
+    /** and as the scorer's shot, when this device keeps shooters' shots */
+    shooterShot: z.boolean().optional(),
+    note,
+  }),
+  z.object({
+    type: z.literal('penalty.add'), teamId: id, period, elapsed, playerId: optPlayer,
+    infraction: z.string().trim().max(80), penaltyClassId: id.nullable().optional(),
+    pim: z.number().int().min(0).max(25).nullable().optional(), servedById: optPlayer, note,
+  }),
+  /** a goalie in, or the net left empty (playerId null) */
+  z.object({ type: z.literal('goalie.set'), teamId: id, period, elapsed, playerId: optPlayer }),
+  z.object({ type: z.literal('timeout'), teamId: id, period, elapsed }),
+  z.object({
+    type: z.literal('event.update'), eventId: rowId, patch: eventPatch,
+    onIceFor: onIce.optional(), onIceAgainst: onIce.optional(),
+  }),
+  z.object({ type: z.literal('event.delete'), eventId: rowId }),
+  z.object({ type: z.literal('shots.adjust'), teamId: id, period, delta: z.number().int().min(-5).max(5), playerId: optPlayer }),
+  z.object({ type: z.literal('shots.set'), teamId: id, period, shots: z.number().int().min(0).max(200) }),
+  /** who dresses for a team, with the numbers they wear */
+  z.object({
+    type: z.literal('lineup.set'), teamId: id,
+    players: z.array(z.object({ playerId: id, number })).max(40),
+  }),
+  /** one more player dressed */
+  z.object({ type: z.literal('lineup.add'), teamId: id, playerId: id, number: number.optional() }),
+  z.object({ type: z.literal('lineup.starter'), teamId: id, playerId: optPlayer }),
+  z.object({
+    type: z.literal('player.stats'), playerId: id,
+    shots: z.number().int().min(0).max(60).nullable().optional(),
+    toiSeconds: z.number().int().min(0).max(14_400).nullable().optional(),
+  }),
+  z.object({ type: z.literal('shootout.add'), teamId: id, shooterId: optPlayer, goalieId: optPlayer, scored: z.boolean() }),
+  z.object({ type: z.literal('shootout.delete'), attemptId: rowId }),
+  z.object({
+    type: z.literal('meta'),
+    star1Id: optPlayer, star2Id: optPlayer, star3Id: optPlayer,
+    attendance: z.number().int().min(0).max(250_000).nullable().optional(),
+    notes: z.string().trim().max(5000).nullable().optional(),
+    clockMode: z.enum(['run', 'arena']).optional(),
+  }),
+  z.object({ type: z.literal('game.final'), finalType: z.enum(['REG', 'OT', 'SO']), soWinnerTeamId: id.nullable().optional() }),
+  z.object({ type: z.literal('game.reopen') }),
+  /** the game sheet signed: a coach of each team, then the referee (which makes the result official) */
+  z.object({
+    type: z.literal('signoff'), side: z.enum(['away', 'home', 'referee']),
+    name: z.string().trim().min(1, 'Type the name of the person signing').max(80),
+    title: z.string().trim().max(80).nullable().optional(),
+    signature: z.string().max(20_000).regex(/^[MLQCZ0-9.,\s-]*$/, 'That signature could not be read').nullable().optional(),
+  }),
+  z.object({ type: z.literal('signoff.remove'), side: z.enum(['away', 'home', 'referee']) }),
+  /**
+   * A player added to a team for this game (an affiliate call-up, or someone new to the league):
+   * they go on the team's roster for the season and are dressed. Saved on the server only.
+   */
+  z.object({
+    type: z.literal('roster.add'), teamId: id,
+    playerId: id.nullable().optional(),
+    firstName: z.string().trim().max(60).optional(),
+    lastName: z.string().trim().max(60).optional(),
+    position: z.enum(['C', 'LW', 'RW', 'F', 'D', 'G']).optional(),
+    number: number.optional(),
+    status: z.enum(['active', 'ap']).optional(),
+    /** a new player named like someone already in the league is someone else */
+    newPerson: z.boolean().optional(),
+  }),
+]);
+
+export type Command = z.infer<typeof CommandSchema>;
+export type CommandType = Command['type'];
+export type CommandOf<T extends CommandType> = Extract<Command, { type: T }>;
+
+/** Commands a final game still takes: they don't change the result. */
+export const FINAL_OK: CommandType[] = ['game.reopen', 'meta', 'signoff', 'signoff.remove'];
+
+/** Commands that only make sense before puck drop or during the game (not for a final one). */
+export const PREGAME_OK: CommandType[] = ['game.start', 'lineup.set', 'lineup.add', 'lineup.starter', 'meta', 'roster.add'];
+
+/** What a request to the console's API carries. */
+export const RequestSchema = z.object({
+  /** made by the device; a repeat of a request already saved is answered without saving it again */
+  requestId: z.string().trim().min(6).max(64).regex(/^[A-Za-z0-9_-]+$/),
+  command: CommandSchema,
+});
+export type ConsoleRequest = z.infer<typeof RequestSchema>;
+
+/** The ids of saved rows a command refers to (to swap a device's temporary ids for real ones). */
+export function referencedIds(c: Command): number[] {
+  if (c.type === 'event.update' || c.type === 'event.delete') return [c.eventId];
+  if (c.type === 'shootout.delete') return [c.attemptId];
+  return [];
+}
+
+/** The same command with temporary ids swapped for the saved ones. */
+export function withIds(c: Command, map: (id: number) => number | undefined): Command | null {
+  if (c.type === 'event.update' || c.type === 'event.delete') {
+    if (c.eventId > 0) return c;
+    const real = map(c.eventId);
+    return real ? { ...c, eventId: real } : null;
+  }
+  if (c.type === 'shootout.delete') {
+    if (c.attemptId > 0) return c;
+    const real = map(c.attemptId);
+    return real ? { ...c, attemptId: real } : null;
+  }
+  return c;
+}
