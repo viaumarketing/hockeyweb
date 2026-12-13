@@ -14,6 +14,7 @@ import { hashPassword } from '@/lib/auth/password';
 import { addDays, todayIn, zonedToUtc } from '@/lib/dates';
 import { createDefaultPenalties, DEFAULT_TYPES } from '@/lib/hockey/penalties';
 import { playerSearchName } from '@/lib/text';
+import { writeRecap } from '@/lib/scoring/recap';
 import type { DemoContext } from './context';
 import * as accountsDemo from './modules/accounts';
 import * as commerceDemo from './modules/commerce';
@@ -162,6 +163,7 @@ export async function seedDemo(): Promise<void> {
   rand = rng(20261213);
   const t0 = Date.now();
   const passwordHash = await hashPassword(DEMO_PASSWORD);
+  const recapGames: number[] = [];
   await db.transaction(async tx => {
     // ---- people ----
     const mk = async (email: string, name: string, platformRole: string | null = null) => {
@@ -325,12 +327,8 @@ export async function seedDemo(): Promise<void> {
           body: `${s.summary}\n\n## The details\n\nThis is a demo story for the ${def.name}. League staff write stories in the office with a simple editor, and they appear here and on the home page.\n\n> "It's going to be a great season." — League commissioner\n\n**Follow your team** to get alerts for goals and final scores.`,
         });
       }
-      if (lastFinal) {
-        await tx.insert(news).values({
-          leagueId: league.id, slug: `recap-${lastFinal}`, gameId: lastFinal, kind: 'recap', title: 'Game recap', status: 'published', author: 'League office',
-          summary: 'The story of the latest game.', body: 'A recap written from the game sheet: goals, stars and the turning point.', publishedAt: new Date(Date.now() - 86_400_000),
-        });
-      }
+      // its recap is written from the game sheet once the demo is saved (below)
+      if (lastFinal) recapGames.push(lastFinal);
       await tx.insert(sponsors).values([
         { leagueId: league.id, name: 'Northshore Credit Union', url: 'https://example.com', sortOrder: 0 },
         { leagueId: league.id, name: 'Blue Line Sports', url: 'https://example.com', sortOrder: 1 },
@@ -397,6 +395,14 @@ export async function seedDemo(): Promise<void> {
     };
     for (const m of [siteDemo, officeDemo, peopleDemo, scoringDemo, commerceDemo, videoDemo, accountsDemo]) await m.seed(ctx);
   });
+  // each league's latest result gets its real recap, by the same writer the console uses
+  for (const gameId of recapGames) {
+    try {
+      await writeRecap(gameId, { create: true });
+    } catch (err) {
+      console.warn(`[demo] no recap for game ${gameId}: ${(err as Error).message}`);
+    }
+  }
   console.log(`[demo] demo leagues loaded in ${Date.now() - t0} ms (sign in as owner@example.com, commissioner@example.com, scorekeeper@example.com, coach@example.com or fan@example.com with the password "${DEMO_PASSWORD}")`);
 }
 
