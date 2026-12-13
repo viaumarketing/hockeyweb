@@ -304,7 +304,7 @@ export async function clinchFor(league: League, seasonId: number): Promise<Clinc
 
 export type ScheduleGame = GameRow & { home: TeamLite; away: TeamLite; ifNecessary: boolean };
 
-async function decorate(leagueId: number, rows: GameRow[]): Promise<ScheduleGame[]> {
+export async function decorate(leagueId: number, rows: GameRow[]): Promise<ScheduleGame[]> {
   const tm = await leagueTeams(leagueId);
   const seriesIds = [...new Set(rows.map(g => g.seriesId).filter((x): x is number => !!x))];
   const bestOf = new Map<number, number>();

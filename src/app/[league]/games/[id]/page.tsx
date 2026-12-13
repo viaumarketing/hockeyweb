@@ -1,0 +1,183 @@
+// The game centre: the scoreboard and the video, then the box score of a game being played or
+// played (scoring, penalties, goalies, lineups, stars), or the preview of one still to come.
+import type { Metadata } from 'next';
+import Link from 'next/link';
+import { notFound } from 'next/navigation';
+import { MapPin, Newspaper, Whistle } from 'lucide-react';
+import { LiveRefresh } from '@/components/live/LiveRefresh';
+import { GoalieTable, Lineup, PenaltySummary, PeriodTable, ScoringSummary, TeamCompare, ThreeStars } from '@/components/site/game/BoxScore';
+import { GameHeader } from '@/components/site/game/GameHeader';
+import { PlayersToWatch, SeasonSeries, TaleOfTheTape } from '@/components/site/game/Preview';
+import { Page } from '@/components/site/Section';
+import { Card, CardHeader } from '@/components/ui/Card';
+import { Notice } from '@/components/ui/Notice';
+import { GameVideo } from '@/components/video/GameVideo';
+import { formatDay, formatTime, todayIn } from '@/lib/dates';
+import { gameDetail, getGame, headToHead, standingsFor, type GameRow, type TeamLite } from '@/lib/hockey/queries';
+import { href } from '@/lib/leagues';
+import { gameCrew, gameVenue, matchup } from '@/lib/site/game';
+import { mapUrl } from '@/lib/site/links';
+import { recapFor } from '@/lib/site/news';
+import { intParam, siteOr404 } from '@/lib/site/params';
+
+const finalText = (g: Pick<GameRow, 'finalType'>) => (g.finalType === 'OT' ? 'Final/OT' : g.finalType === 'SO' ? 'Final/SO' : 'Final');
+
+function gameLabel(g: GameRow): string | null {
+  if (g.gameType === 'playoff') {
+    const n = g.gameNumber ? String(g.gameNumber).replace(/\D/g, '') : '';
+    return n ? `Playoffs · Game ${n}` : 'Playoffs';
+  }
+  return g.gameType === 'exhibition' ? 'Exhibition' : null;
+}
+
+export async function generateMetadata({ params }: PageProps<'/[league]/games/[id]'>): Promise<Metadata> {
+  const { league: seg, id } = await params;
+  const site = await siteOr404(seg);
+  const g = await getGame(intParam(id, 0));
+  if (!g || g.leagueId !== site.league.id) return {};
+  const d = await gameDetail(site.league, g.id);
+  if (!d) return {};
+  const A = `${d.away.city} ${d.away.name}`;
+  const H = `${d.home.city} ${d.home.name}`;
+  const when = formatDay(g.date, 'medium');
+  const played = g.status === 'final' || g.status === 'live';
+  const title = played
+    ? `${d.away.abbr} ${g.awayScore}, ${d.home.abbr} ${g.homeScore} (${g.status === 'live' ? 'Live' : finalText(g)}) · ${when}`
+    : `${d.away.abbr} @ ${d.home.abbr} · ${when}`;
+  const description = g.status === 'final'
+    ? `${finalText(g)}: ${A} ${g.awayScore}, ${H} ${g.homeScore} on ${formatDay(g.date, 'long')}. Box score, scoring summary, penalties and player stats.`
+    : g.status === 'live'
+      ? `Live: ${A} ${g.awayScore}, ${H} ${g.homeScore}. Follow every goal and penalty as it happens.`
+      : `${A} at ${H}, ${formatDay(g.date, 'long')}${g.time && g.status === 'scheduled' ? ` at ${formatTime(g.time)}` : ''}${g.venueName ? `, ${g.venueName}` : ''}. Game preview, season series and players to watch.`;
+  return { title, description, openGraph: { title, description } };
+}
+
+const roleName = (r: string) => {
+  const k = r.toLowerCase();
+  if (k.startsWith('ref')) return 'Referee';
+  if (k.startsWith('lines')) return 'Linesperson';
+  return r.charAt(0).toUpperCase() + r.slice(1);
+};
+
+export default async function GamePage({ params }: PageProps<'/[league]/games/[id]'>) {
+  const { league: seg, id } = await params;
+  const site = await siteOr404(seg);
+  const { league } = site;
+  const gid = intParam(id, 0);
+  if (!gid) notFound();
+  const d = await gameDetail(league, gid);
+  if (!d) notFound();
+  const g = d.game;
+  const played = g.status === 'live' || g.status === 'final';
+  const [sd, venue, crew, recap, preview, series] = await Promise.all([
+    standingsFor(league, g.seasonId),
+    gameVenue(g),
+    played ? gameCrew(g.id) : Promise.resolve([]),
+    g.status === 'final' ? recapFor(league.id, g.id) : Promise.resolve(null),
+    played ? Promise.resolve(null) : matchup(league, g),
+    played ? headToHead(league, g.seasonId, g.homeTeamId, g.awayTeamId) : Promise.resolve(null),
+  ]);
+  const record = (t: TeamLite) => {
+    if (g.gameType !== 'regular') return null;
+    const r = sd.rows.find(x => x.team.id === t.id);
+    return r && r.gp > 0 ? `${r.w}-${r.l}-${r.otl + r.sol}${r.t ? `-${r.t}` : ''}` : null;
+  };
+  const playerHref = (pid: number) => href(site, `/players/${pid}`);
+  const gameHref = (x: number) => href(site, `/games/${x}`);
+  const teamHref = (slug: string) => href(site, `/teams/${slug}`);
+  const today = todayIn(league.timezone);
+  const h2h = preview?.series ?? series;
+  const watchLive = g.status === 'live' || (g.status === 'scheduled' && g.date === today);
+
+  return (
+    <>
+      {watchLive && <LiveRefresh topics={[`game:${g.id}`]} fallbackSec={g.status === 'live' ? 30 : 120} />}
+      <GameHeader
+        g={g}
+        home={d.home}
+        away={d.away}
+        homeRecord={record(d.home)}
+        awayRecord={record(d.away)}
+        teamHref={teamHref}
+        regulation={d.regulation}
+        label={gameLabel(g)}
+        venue={venue}
+      />
+      <Page>
+        {(g.status === 'postponed' || g.status === 'cancelled' || g.notes) && (
+          <Notice tone={g.status === 'cancelled' ? 'danger' : g.status === 'postponed' ? 'warning' : 'info'} className="mb-6" title={g.status === 'postponed' ? 'This game is postponed' : g.status === 'cancelled' ? 'This game is cancelled' : undefined}>
+            {g.notes || (g.status === 'postponed' ? 'A new date will be posted on the schedule.' : null)}
+          </Notice>
+        )}
+        <div className="grid gap-6 lg:grid-cols-3">
+          <div className="min-w-0 space-y-6 lg:col-span-2">
+            <section id="video" aria-label="Video" className="scroll-mt-24 empty:hidden">
+              <GameVideo site={site} gameId={g.id} />
+            </section>
+            {played ? (
+              <>
+                <ScoringSummary d={d} playerHref={playerHref} />
+                <PenaltySummary d={d} playerHref={playerHref} />
+                <GoalieTable d={d} playerHref={playerHref} />
+                <Lineup d={d} team={d.away} playerHref={playerHref} />
+                <Lineup d={d} team={d.home} playerHref={playerHref} />
+              </>
+            ) : preview ? (
+              <>
+                <TaleOfTheTape away={d.away} home={d.home} m={preview} />
+                <PlayersToWatch away={d.away} home={d.home} m={preview} playerHref={playerHref} />
+              </>
+            ) : null}
+          </div>
+          <aside className="min-w-0 space-y-6">
+            {recap && (
+              <Link href={href(site, `/news/${recap.slug}`)} className="group card block p-5 transition-shadow hover:shadow-lift">
+                <p className="eyebrow flex items-center gap-1.5 !text-accent"><Newspaper className="size-3.5" aria-hidden /> Game recap</p>
+                <p className="mt-1.5 font-display text-xl font-bold leading-tight text-slate-900 group-hover:underline">{recap.title}</p>
+                {recap.summary && <p className="mt-1 line-clamp-3 text-sm text-slate-600">{recap.summary}</p>}
+              </Link>
+            )}
+            {played && <PeriodTable d={d} />}
+            {played && <TeamCompare d={d} />}
+            {g.status === 'final' && <ThreeStars d={d} playerHref={playerHref} />}
+            {h2h && <SeasonSeries g={g} series={h2h} gameHref={gameHref} />}
+            {crew.length > 0 && (
+              <Card>
+                <CardHeader title={<span className="flex items-center gap-2"><Whistle className="size-4 text-slate-400" aria-hidden />Officials</span>} />
+                <ul className="divide-y divide-slate-100 px-5">
+                  {crew.map((c, i) => (
+                    <li key={i} className="flex items-center justify-between gap-3 py-2.5 text-sm">
+                      <span className="font-medium text-slate-900">{c.name}{c.number ? <span className="text-slate-400"> #{c.number}</span> : null}</span>
+                      <span className="text-slate-500">{roleName(c.role)}</span>
+                    </li>
+                  ))}
+                </ul>
+              </Card>
+            )}
+            {venue && !played && (
+              <Card>
+                <CardHeader title="Where" />
+                <div className="flex items-start gap-3 p-5">
+                  <MapPin className="mt-0.5 size-5 shrink-0 text-accent" aria-hidden />
+                  <div className="min-w-0 text-sm">
+                    <p className="font-semibold text-slate-900">{venue.name}</p>
+                    {venue.address && <p className="text-slate-600">{venue.address}</p>}
+                    <p className="mt-1 text-slate-600">{formatDay(g.date, 'long')}{g.time ? ` · ${formatTime(g.time)}` : ''}</p>
+                    <a
+                      className="link mt-1 inline-block"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      href={mapUrl(venue.name, venue.address)}
+                    >
+                      Map and directions
+                    </a>
+                  </div>
+                </div>
+              </Card>
+            )}
+          </aside>
+        </div>
+      </Page>
+    </>
+  );
+}
