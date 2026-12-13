@@ -35,6 +35,7 @@ export const GET = route<{ slug: string }>(async (_url, { slug }) => {
       lists: `${api}/lists`,
       live: `${env.appUrl}/api/live?topics=league:${league.id}`,
       liveState: `${env.appUrl}/api/live/state?ids=`,
+      drafts: `${api}/drafts`,
     },
   }, 300);
 });

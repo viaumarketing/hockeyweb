@@ -39,6 +39,7 @@ export function officeNav(
         { href: `${b}/discipline/suspensions`, label: 'Suspensions', icon: <Gavel /> },
         { href: `${b}/schedule/home-dates`, label: 'Home dates', icon: <CalendarDays /> },
       ] : []),
+      { href: `${b}/drafts`, label: 'Draft', icon: <ListOrdered /> },
     ] });
   }
   if (roles.admin || roles.editor || roles.team) {

@@ -52,6 +52,9 @@ const ENDPOINTS: Endpoint[] = [
   { path: '/api/v2/leagues/:slug/suspensions', about: 'Published suspensions: who, the reason, the length, games served and the games missed. Current ones unless all=1.', params: [TEAM, ['all', '1 for every suspension, served ones too']], example: '/suspensions' },
   { path: '/api/v2/leagues/:slug/lists', about: 'The player lists the league publishes (protected, affiliate...).', example: '/lists' },
   { path: '/api/v2/leagues/:slug/lists/:list', about: 'One published list’s players, team by team (birth year only).', params: [TEAM] },
+  { path: '/api/v2/leagues/:slug/drafts', about: 'The league’s drafts, live ones first, with how many picks are made.', example: '/drafts' },
+  { path: '/api/v2/leagues/:slug/drafts/:draft', about: 'One draft (its slug or id): every pick, the team on the clock with the seconds left, and the next picks. Never cached while it runs.' },
+  { path: '/api/v2/leagues/:slug/drafts/:draft/status', about: 'A light answer for tickers: the draft’s status, the pick on the clock and the last pick.' },
 ];
 
 const FEEDS: Endpoint[] = [
