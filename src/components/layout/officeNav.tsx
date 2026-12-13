@@ -1,7 +1,7 @@
 // The league office menu, by role. Icons are passed as elements so the client sidebar can show them.
 import {
   Award, BarChart3, CalendarDays, ClipboardList, CreditCard, Gavel, History, Home, Image, LayoutGrid, ListOrdered,
-  MapPin, Megaphone, Newspaper, Repeat, Settings, Shield, Shirt, Trophy, UserCog, Video, Whistle,
+  MapPin, Megaphone, Newspaper, Puzzle, Repeat, Settings, Shield, Shirt, Trophy, UserCog, Video, Whistle,
 } from 'lucide-react';
 import type { NavGroup } from './SideNav';
 import type { LeagueRole } from '@/db/schema/leagues';
@@ -48,6 +48,7 @@ export function officeNav(slug: string, roles: { admin: boolean; editor: boolean
       { href: `${b}/settings`, label: 'League settings', icon: <Settings /> },
       { href: `${b}/rules`, label: 'Rules & standings', icon: <ListOrdered /> },
       { href: `${b}/staff`, label: 'Staff & roles', icon: <UserCog /> },
+      { href: `${b}/widgets`, label: 'Widgets & API', icon: <Puzzle /> },
       { href: `${b}/history`, label: 'Change history', icon: <History /> },
     ] });
   }

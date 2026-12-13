@@ -2,6 +2,7 @@ import { NextRequest } from 'next/server';
 import { afterEach, describe, expect, it } from 'vitest';
 import { slugProblem } from '@/lib/leagues';
 import { teamKeySplits, teamSiteAddresses, teamSiteKey, teamSitePath, teamSubdomain, teamSubdomainLabel } from '@/lib/leagues/team-hosts';
+import { divisionMatches, embedLimit, embedPath, iframeSnippet, leaderCats, scheduleShow, showHeader } from '@/lib/site/embed';
 import { heightValue, nextSort, sortByColumn } from '@/lib/site/table-sort';
 import { proxy } from '@/proxy';
 
@@ -118,5 +119,40 @@ describe('sorting tables in the browser', () => {
     expect(heightValue('1.85 m')).toBe(185);
     expect(heightValue('tall')).toBeNull();
     expect(heightValue(null)).toBeNull();
+  });
+});
+
+describe('widget options', () => {
+  it('reads counts within bounds', () => {
+    expect(embedLimit(undefined, 8, 30)).toBe(8);
+    expect(embedLimit('12', 8, 30)).toBe(12);
+    expect(embedLimit('99', 8, 30)).toBe(30);
+    expect(embedLimit('0', 8, 30)).toBe(1);
+    expect(embedLimit('ten', 8, 30)).toBe(8);
+  });
+  it('keeps known leader categories, in the order asked, or the default three', () => {
+    expect(leaderCats('gaa,points,bogus,gaa')).toEqual(['gaa', 'points']);
+    expect(leaderCats('')).toEqual(['points', 'goals', 'gaa']);
+    expect(scheduleShow('results')).toBe('results');
+    expect(scheduleShow('everything')).toBe('both');
+  });
+  it('shows the league’s name on the scoreboard and standings unless told otherwise', () => {
+    expect(showHeader('standings', undefined)).toBe(true);
+    expect(showHeader('standings', '0')).toBe(false);
+    expect(showHeader('news', undefined)).toBe(false);
+    expect(showHeader('news', '1')).toBe(true);
+  });
+  it('matches a division by id or the start of its name', () => {
+    expect(divisionMatches({ id: 4, name: 'North Division' }, 'north')).toBe(true);
+    expect(divisionMatches({ id: 4, name: 'North Division' }, '4')).toBe(true);
+    expect(divisionMatches({ id: 4, name: 'North Division' }, 'south')).toBe(false);
+  });
+  it('writes the widget address and the code to paste', () => {
+    expect(embedPath('tjhl', 'schedule', { team: 'stallions', limit: null, compact: false, header: true })).toBe('/embed/tjhl/schedule?team=stallions&header=1');
+    expect(embedPath('tjhl', 'news')).toBe('/embed/tjhl/news');
+    const code = iframeSnippet('https://sportnex.app/embed/tjhl/news?team=a&limit=4', 'Junior "A" news', 400);
+    expect(code).toContain('src="https://sportnex.app/embed/tjhl/news?team=a&amp;limit=4"');
+    expect(code).toContain('title="Junior &quot;A&quot; news"');
+    expect(code).toContain('height="400"');
   });
 });
