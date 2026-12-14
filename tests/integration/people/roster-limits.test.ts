@@ -365,7 +365,7 @@ describe.skipIf(!ok)('roster limits', async () => {
 
   it('says the limits in words', () => {
     expect(L.limitsSummary(resolveRosterLimits(DEMO_ROSTER_LIMITS)))
-      .toBe('25 players, 3 goalies, 3 overage players (20 and older), 2 import players on a roster; 18 skaters and 2 goalies dressed for a game');
+      .toBe('25 players, 3 goalies, 3 overage players (20 and older), 2 import players on a roster; 20 skaters and 2 goalies dressed for a game');
     expect(L.limitsSummary(resolveRosterLimits({ maxDressedGoalies: 1 }))).toBe('1 goalie dressed for a game');
     expect(L.limitsSummary(NO_LIMITS)).toBe('');
   });

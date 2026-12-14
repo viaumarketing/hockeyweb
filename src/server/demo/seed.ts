@@ -19,7 +19,6 @@ import { demoCounts } from '@/lib/hockey/demo-counts';
 import { createDefaultPenalties, DEFAULT_TYPES } from '@/lib/hockey/penalties';
 import { playerSearchName } from '@/lib/text';
 import { writeRecap } from '@/lib/scoring/recap';
-import { demoPayments } from '@/lib/stripe';
 import type { DemoContext } from './context';
 import { seedDemoFans } from './fans';
 import { seedDemoLineups, seedDemoShots } from './game-day';
@@ -354,7 +353,7 @@ export async function seedShowcase(slug: string): Promise<{ loaded: boolean; lea
     const stars = await upgradeDemoStars(built.leagueId).catch(err => { console.warn(`[demo-league] no players of the week: ${(err as Error).message}`); return null; });
     if (stars) console.log(`[demo-league] ${def.name}: players of the week and month picked for ${stars} weeks and months in ${Date.now() - t2} ms`);
     const t3 = Date.now();
-    const added = await seedExtras(built.leagueId, slug, { money: demoPayments(), registration: true, log: '[demo-league]' });
+    const added = await seedExtras(built.leagueId, slug, { money: false, registration: true, log: '[demo-league]' });
     if (added.length) console.log(`[demo-league] ${def.name}: ${added.join(', ')} in ${Date.now() - t3} ms`);
     return { loaded: false, leagueId: built.leagueId };
   }
@@ -363,7 +362,7 @@ export async function seedShowcase(slug: string): Promise<{ loaded: boolean; lea
       .catch(err => console.warn(`[demo-league] no recap for game ${built.lastFinal}: ${(err as Error).message}`));
   }
   await seedDemoStars(built.leagueId).catch(err => console.warn(`[demo-league] no players of the week: ${(err as Error).message}`));
-  const added = await seedExtras(built.leagueId, slug, { money: demoPayments(), registration: true, log: '[demo-league]' });
+  const added = await seedExtras(built.leagueId, slug, { money: false, registration: true, log: '[demo-league]' });
   console.log(`[demo-league] ${def.name} loaded at /${slug} in ${Date.now() - t0} ms${added.length ? ` (${added.join(', ')})` : ''}`);
   return { loaded: true, leagueId: built.leagueId };
 }
@@ -373,9 +372,8 @@ export async function seedShowcase(slug: string): Promise<{ loaded: boolean; lea
  * loaded by an earlier version gets what it lacks at the next start): roster limits and automatic
  * suspension rules (the junior league), officials' fees and pay, shot locations, a lineup sent by a
  * team, a camp with registrations, pages, staff bios and a photo album, fan voting and a Spiideo
- * camera. A step that
- * fails is logged and the others still run. `money: false` keeps pretend payments out of a live
- * site's revenue. Returns what was added, in words.
+ * camera. A step that fails is logged and the others still run. `money: false` keeps pretend
+ * payments out (the public demo league sells nothing). Returns what was added, in words.
  */
 async function seedExtras(leagueId: number, slug: string, o: { money: boolean; registration: boolean; log: string }): Promise<string[]> {
   const added: string[] = [];

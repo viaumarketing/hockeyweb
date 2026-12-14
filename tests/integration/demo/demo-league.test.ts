@@ -1,6 +1,6 @@
 // The public demo league (DEMO_LEAGUE, npm run db:demo-league) against the test database: one league
 // with its season under way and the schedule into the spring, free video, a free plan and the demo
-// simulator on, but no accounts and nothing for sale; loaded once, then left alone.
+// simulator on, but no account anyone can sign in to and nothing for sale; loaded once, then left alone.
 import { eq, sql } from 'drizzle-orm';
 import type { AnyPgTable } from 'drizzle-orm/pg-core';
 import { beforeAll, describe, expect, it } from 'vitest';
@@ -12,6 +12,7 @@ describe.skipIf(!ok)('the public demo league', async () => {
   const { db } = await import('@/db');
   const S = await import('@/db/schema');
   const { seedShowcase, liveStart, demoRoles } = await import('@/server/demo/seed');
+  const { DEMO_VOTERS } = await import('@/server/demo/fans');
   const { featuresFor, standingOf, PLAN_FEATURE_KEYS } = await import('@/lib/billing/rules');
   const { addDays, todayIn } = await import('@/lib/dates');
 
@@ -29,8 +30,12 @@ describe.skipIf(!ok)('the public demo league', async () => {
     expect(league.settings).toMatchObject({ demo: true, video: { access: 'free' }, recaps: { mode: 'publish', writer: 'template' } });
     expect(league.social).toEqual({});
 
-    // no accounts, staff, store or sales
-    for (const t of [S.users, S.leagueMembers, S.packages, S.packagePrices, S.purchases, S.payments, S.promoCodes]) expect(await count(t)).toBe(0);
+    // no staff, store or sales, and no account anyone can sign in to: the fans who voted are
+    // switched-off demo accounts on example.com without a password
+    for (const t of [S.leagueMembers, S.packages, S.packagePrices, S.purchases, S.payments, S.promoCodes]) expect(await count(t)).toBe(0);
+    const accounts = await db.select({ email: S.users.email, passwordHash: S.users.passwordHash, disabledAt: S.users.disabledAt }).from(S.users);
+    expect(accounts.length).toBe(DEMO_VOTERS);
+    expect(accounts.every(a => a.passwordHash === null && a.disabledAt !== null && a.email.endsWith('.demo@example.com'))).toBe(true);
 
     // results up to yesterday, the schedule well into the spring
     const today = todayIn(league.timezone);
