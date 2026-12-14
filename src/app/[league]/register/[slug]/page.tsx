@@ -24,9 +24,10 @@ import { plainText, renderMarkdown } from '@/lib/markdown';
 import { formatMoney } from '@/lib/money';
 import { formBySlug, formSeason, takenSpots } from '@/lib/registration/forms';
 import { formPath } from '@/lib/registration/paths';
-import { ageDay, feeText, formState, kindLabel, signupState, spotsLeft, spotsText, timingText } from '@/lib/registration/rules';
+import { DEMO_ONLY_TEXT, demoOnly, feeText, formAgeDay, formState, kindLabel, signupState, spotsLeft, spotsText, timingText } from '@/lib/registration/rules';
 import { signupsFor } from '@/lib/registration/signups';
 import { one, siteOr404 } from '@/lib/site/params';
+import { demoPayments } from '@/lib/stripe';
 import { teamName } from '@/lib/text';
 import { signupAction } from './actions';
 import { SignupForm } from './SignupForm';
@@ -62,8 +63,10 @@ export default async function RegistrationFormPage({ params, searchParams }: Pag
   const team = form.teamId ? teams?.get(form.teamId) ?? null : null;
   const left = spotsLeft(form.capacity, taken);
   const full = left === 0;
-  const day = ageDay({ seasonStart: season?.startDate, closesAt: form.closesAt, tz, now });
+  const day = formAgeDay(form, season, tz, now);
   const takes = state === 'open' || preview;
+  // a demo league on a live site: the form is there to look at, and sends nothing
+  const demo = takes && !preview && demoOnly(site.league.settings, demoPayments());
   const back = formPath(site.league.slug, form.slug); // on the platform's address, after signing in
   const app = site.mode === 'path' ? '' : env.appUrl;
   const next = encodeURIComponent(back);
@@ -117,7 +120,9 @@ export default async function RegistrationFormPage({ params, searchParams }: Pag
           <Notice tone="info" title="The form is full">New registrations go on the waiting list, without paying. If a spot opens, the league emails you{form.fee > 0 ? ' a link to pay' : ''}.</Notice>
         )}
 
-        {takes && !viewer && site.mode === 'domain' && (
+        {demo && <Notice tone="info" title="Demo league">{DEMO_ONLY_TEXT}</Notice>}
+
+        {takes && !demo && !viewer && site.mode === 'domain' && (
           <Card>
             <CardBody className="space-y-3">
               <p className="font-semibold text-slate-900">Register on {await platformName()}</p>
@@ -126,7 +131,7 @@ export default async function RegistrationFormPage({ params, searchParams }: Pag
             </CardBody>
           </Card>
         )}
-        {takes && !viewer && site.mode !== 'domain' && (
+        {takes && !demo && !viewer && site.mode !== 'domain' && (
           <Card>
             <CardBody className="space-y-3">
               <p className="font-semibold text-slate-900">Sign in to register</p>
@@ -138,18 +143,18 @@ export default async function RegistrationFormPage({ params, searchParams }: Pag
             </CardBody>
           </Card>
         )}
-        {takes && viewer && (
+        {takes && (viewer || demo) && (
           <SignupForm
             action={signupAction.bind(null, league, form.id)}
             questions={form.questions}
             waivers={form.waivers.map(w => ({ id: w.id, title: w.title, html: renderMarkdown(w.body), required: w.required !== false }))}
             ageDay={day}
             ageDayText={formatDay(day, 'medium')}
-            email={viewer.email}
+            email={viewer?.email ?? null}
             leagueName={site.league.name}
             submitLabel={submitLabel}
             paying={paying}
-            disabled={preview}
+            disabled={preview || demo}
           />
         )}
       </div>

@@ -330,7 +330,7 @@ export async function ballotChoices(league: League, b: BallotRow): Promise<Map<s
       .orderBy(asc(ballotCandidates.sortOrder), asc(ballotCandidates.playerId));
     const people = await leaguePlayers(league.id);
     for (const g of b.groups) {
-      out.set(g.id, rows.filter(r => r.groupId === g.id).flatMap(r => {
+      out.set(g.id, rows.filter(r => r.groupId === g.id).flatMap((r): Candidate[] => {
         const c = pool.get(r.playerId);
         if (c) return [c];
         // listed, but not on a roster this season: still a choice, without a team or numbers

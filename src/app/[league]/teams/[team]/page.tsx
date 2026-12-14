@@ -7,6 +7,12 @@ import { mediaUrl } from '@/lib/storage-url';
 import { siteOr404 } from '@/lib/site/params';
 import { findTeam } from '@/lib/site/teams';
 import { siteCanonical } from '@/lib/site/teamsite';
+import Link from 'next/link';
+import { Page, SectionTitle } from '@/components/site/Section';
+import { Card, CardHeader } from '@/components/ui/Card';
+import type { Site } from '@/lib/leagues';
+import { teamDraftPicks, type TeamDraft } from '@/lib/site/draft-history';
+import { ordinal, plural, teamName } from '@/lib/text';
 
 export async function generateMetadata({ params }: PageProps<'/[league]/teams/[team]'>): Promise<Metadata> {
   const { league: seg, team: key } = await params;
@@ -33,5 +39,51 @@ export default async function TeamRoute({ params, searchParams }: PageProps<'/[l
     for (const [k, v] of Object.entries(await searchParams)) if (typeof v === 'string') sp.set(k, v);
     permanentRedirect(`${href(site, `/teams/${team.slug}`)}${sp.size ? `?${sp}` : ''}`);
   }
-  return <TeamPage site={site} teamKey={key} searchParams={await searchParams} />;
+  const sp = await searchParams;
+  // the team's picks in recent drafts, under the overview tab
+  const tab = Array.isArray(sp.tab) ? sp.tab[0] : sp.tab;
+  const drafts = team && !['roster', 'schedule', 'stats'].includes(tab ?? '') ? await teamDraftPicks(site.league.id, team.id) : [];
+  return (
+    <>
+      <TeamPage site={site} teamKey={key} searchParams={sp} />
+      {drafts.length > 0 && <TeamDraftPicks site={site} drafts={drafts} />}
+    </>
+  );
+}
+
+/** The team's picks in its recent drafts: who they took, where, and the picks that came in trades. */
+function TeamDraftPicks({ site, drafts }: { site: Site; drafts: TeamDraft[] }) {
+  return (
+    <Page className="!pt-0">
+      <section aria-labelledby="draft-picks-title">
+        <SectionTitle id="draft-picks-title" title="Draft picks" action={<Link href={href(site, '/draft')} className="link">All drafts</Link>} />
+        <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
+          {drafts.map(dr => (
+            <Card key={dr.draftId}>
+              <CardHeader
+                title={<Link href={href(site, `/draft/${dr.draftSlug}`)} className="hover:underline">{dr.draft}</Link>}
+                subtitle={dr.status === 'complete' ? plural(dr.picks.length, 'pick') : `Under way: ${plural(dr.picks.length, 'pick')} so far`}
+              />
+              <ol className="divide-y divide-slate-100 px-5">
+                {dr.picks.map(k => (
+                  <li key={k.overall} className="flex items-start gap-3 py-2.5 text-sm">
+                    <span aria-hidden className="w-8 shrink-0 text-right font-display text-lg font-bold leading-tight text-slate-400">{k.overall}</span>
+                    <span className="min-w-0">
+                      {k.playerId
+                        ? <Link href={href(site, `/players/${k.playerId}`)} className="font-medium text-slate-900 hover:underline">{k.name}</Link>
+                        : <span className="font-medium text-slate-900">{k.name}</span>}
+                      {k.position && <span className="text-slate-500"> · {k.position}</span>}
+                      <span className="block text-xs text-slate-500">
+                        Round {k.round}, {ordinal(k.pick)} pick ({ordinal(k.overall)} overall){k.from ? `, from the ${teamName(k.from)}` : ''}
+                      </span>
+                    </span>
+                  </li>
+                ))}
+              </ol>
+            </Card>
+          ))}
+        </div>
+      </section>
+    </Page>
+  );
 }

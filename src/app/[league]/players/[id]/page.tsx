@@ -36,6 +36,9 @@ import { mediaUrl } from '@/lib/storage-url';
 import { contrastText, safeColor } from '@/lib/text';
 import { PhotoStrip } from '@/components/site/photos/PhotoStrip';
 import { playerPhotos } from '@/lib/site/photos';
+import { ShotMap } from '@/components/site/ShotMap';
+import { playerDraft } from '@/lib/site/draft-history';
+import { playerShotMap } from '@/lib/site/shot-map';
 
 export async function generateMetadata({ params }: PageProps<'/[league]/players/[id]'>): Promise<Metadata> {
   const { league: seg, id } = await params;
@@ -88,6 +91,11 @@ export default async function PlayerPage({ params, searchParams }: PageProps<'/[
   ]);
   // the photos they're tagged in (on a team's site, the team's albums only)
   const tagged = await playerPhotos(league.id, p.id, { limit: 8, teamId: site.teamId });
+  // where they were drafted, and where the game log season's shots came from (a league that records them)
+  const [drafted, shots] = await Promise.all([
+    playerDraft(league.id, p.id),
+    d.logSeason ? playerShotMap(league, p.id, { seasonId: d.logSeason.seasonId, seasonName: d.logSeason.seasonName }, d.type === 'playoff' ? 'playoff' : 'regular') : Promise.resolve(null),
+  ]);
   const susp = discipline.find(s => s.current) ?? null;
   const abbr = (tid: number) => { const t = teamMap.get(tid); return t ? t.abbr || t.name : '?'; };
   const vs = (g: GameBrief, tid: number) => versus(g, tid, abbr);
@@ -136,6 +144,10 @@ export default async function PlayerPage({ params, searchParams }: PageProps<'/[
                 {team.city} {team.name}
               </Link>
             )}
+            <Link href={href(site, `/compare?p=${p.id}`)} className={cx('mt-3 inline-flex items-center rounded-full bg-white/15 px-3 py-1.5 text-sm font-semibold ring-1 ring-inset ring-white/25 hover:bg-white/25 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current', team && 'ml-2')}>
+              Compare
+            </Link>
+            {drafted.map(x => <p key={`${x.draftId}:${x.overall}`} className="mt-3 text-sm font-semibold opacity-90">{x.text}</p>)}
             <dl className="mt-5 grid grid-cols-2 gap-x-6 gap-y-3 text-sm sm:flex sm:flex-wrap">
               <Fact label={p.position === 'G' ? 'Catches' : 'Shoots'} value={p.shoots === 'L' ? 'Left' : p.shoots === 'R' ? 'Right' : p.shoots} />
               <Fact label="Height" value={p.height} />
@@ -204,6 +216,13 @@ export default async function PlayerPage({ params, searchParams }: PageProps<'/[
               )}
               {d.log.length ? <GameLog d={d} gameHref={gameHref} stats={stats} /> : <Empty title="No games yet">{d.logSeason ? `No ${d.type === 'playoff' ? 'playoff' : ''} games in ${d.logSeason.seasonName} yet.` : 'No games yet.'}</Empty>}
             </section>
+
+            {shots && d.logSeason && (
+              <section aria-labelledby="shots-title">
+                <SectionTitle id="shots-title" title="Shot map" action={<span className="font-medium text-slate-500">{d.logSeason.seasonName}{d.type === 'playoff' ? ' playoffs' : ''}</span>} />
+                <Card className="p-5"><ShotMap data={shots} id="player-shots" areas /></Card>
+              </section>
+            )}
 
             {discipline.length > 0 && (
               <DisciplineTable list={discipline} gameHref={gameHref} vs={vs} suspensionsHref={href(site, '/suspensions')}

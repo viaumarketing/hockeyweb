@@ -53,4 +53,16 @@ describe('roster rules', () => {
     expect(out.map(x => x.message)).toEqual(['3 skaters dressed: the limit is 2', '2 import players dressed: the limit is 1']);
     expect(lineupProblems(dressed, NO_LIMITS, 2026)).toEqual([]);
   });
+
+  it('reads limits as a form stores them, and counts injured and suspended players', () => {
+    // numbers in text, a limit of 0, an age of 0 (none) and an unknown enforce value
+    expect(resolveRosterLimits({ maxPlayers: '25' as never, maxImports: 0, overageAge: 0, maxGoalies: 'x' as never, enforce: 'stop' as never }))
+      .toMatchObject({ maxPlayers: 25, maxImports: 0, overageAge: null, maxGoalies: null, enforce: 'warn' });
+    const limits = resolveRosterLimits({ maxPlayers: 2, maxImports: 0 });
+    const roster = [p(1, 'C', { status: 'injured' }), p(2, 'C', { status: 'suspended' }), p(3, 'C', { status: 'inactive', isImport: true }), p(4, 'C', { status: 'traded' })];
+    expect(rosterProblems(roster, limits, 2026)).toEqual([]);
+    // an inactive import player made active again: one player too many, and an import where none are allowed
+    expect(problemsIfAdded(roster, p(3, 'C', { status: 'active', isImport: true }), limits, 2026).map(x => x.message))
+      .toEqual(['3 players on the roster: the limit is 2', '1 import player on the roster: the limit is 0']);
+  });
 });

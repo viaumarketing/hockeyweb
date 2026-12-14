@@ -170,7 +170,8 @@ export async function gameFanVote(league: League, d: Pick<GameDetail, 'game' | '
 /** The vote in the game's API answer: while it's open, how many voted; once closed, the results and the winners. */
 export function fanVoteJson(v: FanVoteView | null) {
   if (!v) return null;
-  const row = (r: FanVoteResult) => ({ playerId: r.playerId, name: r.name, teamId: r.team?.id ?? null, votes: r.votes, share: Math.round(r.share * 1000) / 1000 });
+  // like the rest of the game's answer: the player, and the team by its abbreviation
+  const row = (r: FanVoteResult) => ({ player: { id: r.playerId, name: r.name }, team: r.team?.abbr ?? null, votes: r.votes, share: Math.round(r.share * 1000) / 1000 });
   return {
     open: v.state === 'open',
     closesAt: v.closesAt.toISOString(),

@@ -5,6 +5,7 @@ import { leagueAbsoluteUrl } from '@/lib/leagues';
 import { ApiError, apiLeague, gameJson, json, personJson, preflight, route, teamJson } from '@/lib/site/api';
 import { gameCrew } from '@/lib/site/game';
 import { gameOfficial } from '@/lib/site/game-extras';
+import { fanVoteJson, gameFanVote } from '@/lib/site/fan-vote';
 
 export const dynamic = 'force-dynamic';
 export const OPTIONS = preflight;
@@ -15,6 +16,8 @@ export const GET = route<{ slug: string; id: string }>(async (_url, { slug, id }
   if (!row || row.leagueId !== league.id || row.autoCancelled) throw new ApiError(404, 'The league has no game with that id.');
   const [d, [g], crew, site, official] = await Promise.all([gameDetail(league, row.id), decorate(league.id, [row]), gameCrew(row.id), leagueAbsoluteUrl(league), gameOfficial(row)]);
   if (!d) throw new ApiError(404, 'The league has no game with that id.');
+  // the fans' player of the game, when the league runs the vote: while open only how many voted
+  const fanVote = fanVoteJson(await gameFanVote(league, d));
   const regulation = league.rules.periods.count;
   const H = row.homeTeamId;
   const A = row.awayTeamId;
@@ -56,5 +59,6 @@ export const GET = route<{ slug: string; id: string }>(async (_url, { slug, id }
     }))])) : null,
     officials: crew.map(c => ({ name: c.name, role: c.role, number: c.number })),
     teams: { away: teamJson(g.away), home: teamJson(g.home) },
+    fanVote,
   }, row.status === 'live' ? 5 : row.status === 'final' ? 600 : 120);
 });

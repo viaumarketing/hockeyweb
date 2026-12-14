@@ -26,7 +26,7 @@ export interface ReduceResult {
   sheet: Sheet;
   effects: Effect[];
   change: ChangeKind;
-  /** the id of the row the command made (an event or a shootout attempt); negative until saved */
+  /** the id of the row the command made (an event, a shootout attempt or a shot's spot); negative until saved */
   createdId: number | null;
 }
 
@@ -560,6 +560,8 @@ export function applyCommand(input: Sheet, cmd: Command, ctx: ReduceContext): Re
       change = 'shots';
       if (!rules.shotMap) fail(NO_SHOT_MAP);
       team(cmd.teamId);
+      // a goal's spot comes with its goal
+      if (!['shot', 'miss', 'block'].includes(cmd.kind)) fail('Choose what became of the shot: on goal, missed the net or blocked');
       needPeriodPlayed(cmd.period);
       if (cmd.period > MAX_PERIOD) fail('That period is not in this game');
       if (cmd.elapsed != null && cmd.elapsed > len(cmd.period)) fail(`A period is ${Math.round(len(cmd.period) / 60)} minutes long`);

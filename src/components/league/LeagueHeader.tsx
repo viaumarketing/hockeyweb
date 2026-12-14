@@ -9,6 +9,7 @@ import { hasPublicDraft } from '@/lib/draft/read';
 import { siteLocale } from '@/lib/i18n/server';
 import { href, type Site } from '@/lib/leagues';
 import { hasOpenForm } from '@/lib/registration/forms';
+import { hasOpenBallot } from '@/lib/site/ballots';
 import { siteMenu } from '@/lib/site/pages';
 import { hasPublicPhotos } from '@/lib/site/photos';
 import { LeagueMark } from './LeagueMark';
@@ -36,6 +37,8 @@ export async function LeagueHeader({ site, hasPlayoffs, hasVideo, hasMoves = fal
     ...(hasPhotos ? [{ href: href(site, '/photos'), label: 'Photos' }] : []),
     // while a registration form takes sign-ups (src/lib/registration)
     ...((await hasOpenForm(league.id)) ? [{ href: href(site, '/register'), label: 'Register' }] : []),
+    // while a fans' ballot is open (src/lib/site/ballots.ts)
+    ...((await hasOpenBallot(league.id)) ? [{ href: href(site, '/vote'), label: 'Vote' }] : []),
     ...added.map(m => ({ href: m.href, label: m.label })),
   ];
   return (

@@ -187,12 +187,15 @@ export async function undoTrade(slug: string, id: number): Promise<void> {
   if (t.status !== 'approved' || !done) redirect(withFlash(back, { err: 'Only an approved trade can be undone.' }));
   const problem = await undoProblem(db, t, done);
   if (problem) redirect(withFlash(back, { err: problem }));
+  // the roster limits: the players go back to the teams that gave them (a warning after, never a refusal)
+  const limits = await limitsBeforeMove(o.league, t.seasonId, t.items.filter(i => i.kind === 'player').map(i => i.fromTeamId));
   await audited(o, `movement/trades/${t.id}`, async tx => {
     await revertTrade(tx, done);
     await tx.update(trades).set({ status: 'league', decidedBy: null, decidedAt: null, effectiveDate: null, executed: null }).where(eq(trades.id, t.id));
   });
   invalidateLeague(o.league.id);
-  redirect(withFlash(back, { ok: 'Undone: everyone is back where they were. The trade waits for the league again.' }));
+  const overLimits = limits ? await limits.warning() : '';
+  redirect(withFlash(back, { ok: `Undone: everyone is back where they were. The trade waits for the league again.${overLimits}` }));
 }
 
 // ---------------------------------------------------------------------------------------------

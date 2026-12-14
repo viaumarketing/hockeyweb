@@ -393,6 +393,11 @@ export function ageDay(o: { seasonStart?: string | null; closesAt?: Date | null;
   return todayIn(o.tz, o.now ?? Date.now());
 }
 
+/** A form's day for ages: its own season's first day (not the league's current season's), else its closing day. */
+export function formAgeDay(form: { seasonId: number | null; closesAt: Date | null }, season: { startDate: string | null } | null, tz: string, now?: Date | number): string {
+  return ageDay({ seasonStart: form.seasonId ? season?.startDate : null, closesAt: form.closesAt, tz, now });
+}
+
 export const ADULT = 18;
 /** Under 18 on the day ages are counted (null: no birthdate). */
 export function isMinor(birthdate: string | null | undefined, day: string): boolean | null {

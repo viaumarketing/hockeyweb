@@ -636,7 +636,7 @@ export interface RunOptions {
 export interface RunOutcome {
   /** the request was saved before: nothing changed now */
   repeat: boolean;
-  /** the event or shootout attempt the command made (the player, for roster.add) */
+  /** the event, shootout attempt or shot's spot the command made (the player, for roster.add) */
   createdId: number | null;
   sheet: Sheet;
   /** the rosters, when the command changed them */

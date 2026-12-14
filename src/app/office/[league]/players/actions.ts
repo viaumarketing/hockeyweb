@@ -45,7 +45,7 @@ const teamLabel = async (leagueId: number, teamId: number) => {
   return t ? `${t.city || ''} ${t.name}`.trim() : null;
 };
 
-/** After a player's details change (import, position, birth date): the limits their teams this season go over because of it. */
+/** Before a player's details change (import, position, birth date) is saved: the limits their teams this season go over because of it. */
 async function detailWarnings(o: Office, playerId: number, after: { position: string; birthdate: string | null; isImport: boolean }): Promise<string> {
   const season = await getCurrentSeason(o.league.id);
   if (!season) return '';
@@ -128,6 +128,10 @@ export async function updatePlayer(slug: string, playerId: number, _prev: FormSt
   if (photo.error) return failed(fd, photo.error);
   // an import player counts toward the league's limit: only the league office marks one
   const isImport = o.isAdmin ? d.isImport : p.isImport;
+  // what the player counts as changes: a warning (they are on the roster already, and the details
+  // are facts), worked out against the roster as it is before the save
+  const changed = isImport !== p.isImport || d.position !== p.position || d.birthdate !== p.birthdate;
+  const warning = changed ? await detailWarnings(o, p.id, { position: d.position, birthdate: d.birthdate, isImport }) : '';
   await withActor(await actorFor(o, `players/${p.id}`), async tx => {
     await tx.update(players).set({
       firstName: d.firstName, lastName: d.lastName, searchName: playerSearchName(d.firstName, d.lastName), position: d.position, shoots: d.shoots,
@@ -136,9 +140,6 @@ export async function updatePlayer(slug: string, playerId: number, _prev: FormSt
     }).where(and(eq(players.id, p.id), eq(players.leagueId, o.league.id)));
   });
   invalidateLeague(o.league.id);
-  // what the player counts as changed: a warning (the player is on the roster already)
-  const changed = isImport !== p.isImport || d.position !== p.position || d.birthdate !== p.birthdate;
-  const warning = changed ? await detailWarnings(o, p.id, { position: d.position, birthdate: d.birthdate, isImport }) : '';
   redirect(withFlash(`${o.base}/players/${p.id}`, { ok: `Player saved.${warning}` }));
 }
 

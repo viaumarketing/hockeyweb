@@ -11,7 +11,7 @@ import { failed } from '@/lib/office/form';
 import { formById, formSeason, type FormRow, type SignupRow } from '@/lib/registration/forms';
 import { payDemoSignup, startSignupPayment, type PayStart } from '@/lib/registration/payments';
 import { signupPath } from '@/lib/registration/paths';
-import { ageDay, DEMO_ONLY_TEXT, demoOnly, readSignup } from '@/lib/registration/rules';
+import { DEMO_ONLY_TEXT, demoOnly, formAgeDay, readSignup } from '@/lib/registration/rules';
 import { ownSignup, submitSignup, withdrawSignup } from '@/lib/registration/signups';
 import { demoPayments } from '@/lib/stripe';
 
@@ -47,7 +47,7 @@ export async function signupAction(segment: string, formId: number, _prev: FormS
   const season = await formSeason(site.league.id, form);
   const raw: Record<string, string> = {};
   for (const [k, v] of Object.entries(formObject(fd))) raw[k] = Array.isArray(v) ? v[0] ?? '' : v;
-  const read = readSignup(form, raw, { ageDay: ageDay({ seasonStart: season?.startDate, closesAt: form.closesAt, tz, now }), now });
+  const read = readSignup(form, raw, { ageDay: formAgeDay(form, season, tz, now), now });
   if (!read.ok) return failed(fd, read.error, read.fieldErrors);
   const sent = await submitSignup({ viewer, leagueId: site.league.id, formId: form.id, draft: read.data, tz, now });
   if (!sent.ok) {

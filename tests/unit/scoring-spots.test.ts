@@ -1,9 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { CommandSchema, referencedIds, withIds } from '@/lib/scoring/commands';
 import { applyCommand, CommandError, NO_SHOT_MAP } from '@/lib/scoring/reducer';
-import { demoSpot, distanceFt, feetSpot, spotFeet, spotsOf, spotWords, spotZone } from '@/lib/scoring/spots';
+import { demoGameSpots, demoSpot, distanceFt, feetSpot, spotFeet, spotsOf, spotWords, spotZone } from '@/lib/scoring/spots';
 import type { Sheet, SheetRules } from '@/lib/scoring/types';
-import { gameSpots } from '@/server/demo/game-day';
 import { A, context, H, liveGame, play, rules, sheet } from './scoring-fixtures';
 
 // a league that records where shots come from
@@ -94,15 +93,15 @@ describe('logging where shots come from', () => {
     // the spot can't be deleted on its own
     fails(r.sheet, { type: 'spot.delete', spotId: r.sheet.spots![0].id }, /belongs to a goal/);
     // the goal changes: scorer and time follow; left out, the spot stays where it was
-    const moved = run(r.sheet, { type: 'event.update', eventId: goalId, playerId: 104, elapsed: 320 }).sheet;
+    const moved = run(r.sheet, { type: 'event.update', eventId: goalId, patch: { playerId: 104, elapsed: 320 } }).sheet;
     expect(moved.spots?.[0]).toMatchObject({ playerId: 104, elapsed: 320, x: 850, y: 470 });
-    const placed = run(moved, { type: 'event.update', eventId: goalId, spot: { x: 700, y: 300 } }).sheet;
+    const placed = run(moved, { type: 'event.update', eventId: goalId, patch: {}, spot: { x: 700, y: 300 } }).sheet;
     expect(placed.spots?.[0]).toMatchObject({ x: 700, y: 300, kind: 'goal' });
-    expect(run(placed, { type: 'event.update', eventId: goalId, spot: null }).sheet.spots).toEqual([]);
+    expect(run(placed, { type: 'event.update', eventId: goalId, patch: {}, spot: null }).sheet.spots).toEqual([]);
     expect(run(placed, { type: 'event.delete', eventId: goalId }).sheet.spots).toEqual([]);
     // a goal edited later gets its spot then
     const plain = run(s0, { type: 'goal.add', teamId: A, period: 1, elapsed: 30, playerId: 205 });
-    const later = run(plain.sheet, { type: 'event.update', eventId: plain.createdId, spot: { x: 900, y: 520 } }).sheet;
+    const later = run(plain.sheet, { type: 'event.update', eventId: plain.createdId, patch: {}, spot: { x: 900, y: 520 } }).sheet;
     expect(later.spots).toEqual([expect.objectContaining({ eventId: plain.createdId, teamId: A, playerId: 205, kind: 'goal' })]);
   });
 
@@ -185,7 +184,7 @@ describe('the rink', () => {
 
 describe('the demo league’s spots', () => {
   const facts = {
-    leagueId: 1, gameId: 42, lengths: [0, 1200, 1200, 1200, 300], regulation: 3,
+    gameId: 42, lengths: [0, 1200, 1200, 1200, 300], regulation: 3,
     goals: [
       { id: 501, teamId: H, period: 1, elapsed: 100, playerId: 101, strength: 'EV' },
       { id: 502, teamId: A, period: 3, elapsed: 1100, playerId: 201, strength: 'EN' },
@@ -204,7 +203,7 @@ describe('the demo league’s spots', () => {
     // the home team's players' shots are kept (the scorers' goals among them); the away team's aren't
     pstats: [{ teamId: H, playerId: 101, shots: 6 }, { teamId: H, playerId: 102, shots: 3 }, { teamId: H, playerId: 103, shots: 2 }],
   };
-  const rows = gameSpots(facts);
+  const rows = demoGameSpots(facts);
 
   it('matches the game sheet: a linked spot for each goal, shots on goal up to the period’s shots', () => {
     const goalSpots = rows.filter(r => r.kind === 'goal');
@@ -222,8 +221,6 @@ describe('the demo league’s spots', () => {
       expect(r.x).toBeLessThanOrEqual(1000);
       expect(r.y).toBeGreaterThanOrEqual(0);
       expect(r.y).toBeLessThanOrEqual(1000);
-      expect(r.leagueId).toBe(1);
-      expect(r.gameId).toBe(42);
     }
   });
 
@@ -240,7 +237,7 @@ describe('the demo league’s spots', () => {
   });
 
   it('draws the same spots for the same game every time', () => {
-    expect(gameSpots(facts)).toEqual(rows);
-    expect(gameSpots({ ...facts, gameId: 43 })).not.toEqual(rows);
+    expect(demoGameSpots(facts)).toEqual(rows);
+    expect(demoGameSpots({ ...facts, gameId: 43 })).not.toEqual(rows);
   });
 });

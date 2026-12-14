@@ -9,6 +9,7 @@ import { absolute, ApiError, apiLeague, apiSeason, gameJson, json, preflight, ro
 import { GOALIE_COLUMNS, SKATER_COLUMNS, shownColumns } from '@/lib/site/stat-columns';
 import { findTeam, teamPlace } from '@/lib/site/teams';
 import { mediaUrl } from '@/lib/storage-url';
+import { teamDraftJson, teamDraftPicks } from '@/lib/site/draft-history';
 
 export const dynamic = 'force-dynamic';
 export const OPTIONS = preflight;
@@ -28,6 +29,8 @@ export const GET = route<{ slug: string; team: string }>(async (url, { slug, tea
     db.select({ name: staff.name, role: staff.role }).from(staff)
       .where(and(eq(staff.leagueId, league.id), eq(staff.teamId, team.id))).orderBy(asc(staff.sortOrder), asc(staff.id)),
   ]);
+  // the team's picks in its recent drafts (public drafts under way or complete)
+  const draftPicks = await teamDraftPicks(league.id, team.id);
   const regulation = league.rules.periods.count;
   // only the stats the league shows
   const skCols = shownColumns(SKATER_COLUMNS, league.rules.playerStats.skater);
@@ -66,5 +69,6 @@ export const GET = route<{ slug: string; team: string }>(async (url, { slug, tea
     staff: staffRows.map(s => ({ name: s.name, role: s.role })),
     recent: played.slice(-5).reverse().map(g => gameJson(g, site, regulation)),
     upcoming: next.slice(0, 5).map(g => gameJson(g, site, regulation)),
+    draftPicks: teamDraftJson(draftPicks, site),
   }, 120);
 });

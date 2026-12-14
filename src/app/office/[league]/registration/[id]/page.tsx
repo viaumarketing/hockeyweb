@@ -23,7 +23,7 @@ import { adminOffice, idOf } from '@/lib/people/context';
 import { formById, formSeason, takenSpots } from '@/lib/registration/forms';
 import { formPath, officeFormPath, officeSignupPath } from '@/lib/registration/paths';
 import {
-  ageDay, feeText, formState, isSignupStatus, kindLabel, paymentDue, SIGNUP_STATUSES, spotsLeft, STATUS_LABEL, statusLabel, statusTone, timingText,
+  feeText, formAgeDay, formState, isSignupStatus, kindLabel, paymentDue, SIGNUP_STATUSES, spotsLeft, STATUS_LABEL, statusLabel, statusTone, timingText,
 } from '@/lib/registration/rules';
 import { officeSignups, signupCounts } from '@/lib/registration/signups';
 import { one } from '@/lib/site/params';
@@ -60,7 +60,7 @@ export default async function RegistrationFormOffice({ params, searchParams }: P
   const all = Object.values(counts).reduce((s, n) => s + n, 0);
   const st = formState(form, now);
   const left = spotsLeft(form.capacity, taken);
-  const day = ageDay({ seasonStart: season?.startDate, closesAt: form.closesAt, tz, now });
+  const day = formAgeDay(form, season, tz, now);
   const here = officeFormPath(o.league.slug, form.id);
   const qs = (s: string) => {
     const p = new URLSearchParams();

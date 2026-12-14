@@ -23,7 +23,7 @@ import { adminOffice, idOf } from '@/lib/people/context';
 import { formSeason } from '@/lib/registration/forms';
 import { officeFormPath } from '@/lib/registration/paths';
 import { playerCandidates } from '@/lib/registration/placement';
-import { ageDay, ALLOWED, answerText, paymentDue, statusLabel, statusTone, type SignupStatus } from '@/lib/registration/rules';
+import { ALLOWED, answerText, formAgeDay, paymentDue, statusLabel, statusTone, type SignupStatus } from '@/lib/registration/rules';
 import { officeSignup, signupExtras } from '@/lib/registration/signups';
 import { teamName } from '@/lib/text';
 import { approveAction, signupAction } from '../../actions';
@@ -57,7 +57,7 @@ export default async function SignupOffice({ params }: PageProps<'/office/[leagu
     playerCandidates(o.league.id, r, season?.id ?? null),
   ]);
   const receipts = await Promise.all(extras.payments.map(p => (p.stripeRef ? stripeReceiptUrl(p.stripeRef) : Promise.resolve(null))));
-  const day = ageDay({ seasonStart: season?.startDate, closesAt: form.closesAt, tz });
+  const day = formAgeDay(form, season, tz);
   const age = r.birthdate ? ageOn(r.birthdate, day) : null;
   const placedTeam = r.teamId ? teams.get(r.teamId) ?? null : null;
   const paid = extras.payments.filter(p => p.kind === 'charge').reduce((s, p) => s + p.amount, 0);

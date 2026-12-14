@@ -158,12 +158,13 @@ export function SignupForm({ action, questions, waivers, ageDay, ageDayText, ema
   waivers: PublicWaiver[];
   ageDay: string;
   ageDayText: string;
-  email: string;
+  /** the account's email (none: a demo league's form, shown to look at) */
+  email: string | null;
   leagueName: string;
   submitLabel: string;
   /** the button leads to the card payment */
   paying: boolean;
-  /** a preview: nothing can be sent */
+  /** a preview, or a demo league's form: nothing can be sent */
   disabled?: boolean;
 }) {
   return (
@@ -171,7 +172,7 @@ export function SignupForm({ action, questions, waivers, ageDay, ageDayText, ema
       <Fields questions={questions} waivers={waivers} ageDay={ageDay} ageDayText={ageDayText} />
       <div className="space-y-3 rounded-xl border border-slate-200 bg-white px-5 py-4 text-sm text-slate-600">
         <p>Your answers go to the {leagueName}, which runs this registration. Only the league’s administrators see them.</p>
-        <p>We email <strong className="break-all text-slate-800">{email}</strong> about this registration.</p>
+        {email && <p>We email <strong className="break-all text-slate-800">{email}</strong> about this registration.</p>}
         <SubmitButton variant="accent" size="lg" className="w-full sm:w-auto" disabled={disabled} pendingText="Sending…" icon={paying ? <Lock /> : <ArrowRight />}>
           {submitLabel}
         </SubmitButton>
