@@ -5,7 +5,10 @@ import { TeamLogo } from '@/components/hockey/TeamLogo';
 import { cx } from '@/lib/cx';
 import { pct } from '@/lib/hockey/format';
 import type { StandingsRow } from '@/lib/hockey/standings';
+import { num, type Translator } from '@/lib/i18n';
+import { streakText } from '@/lib/i18n/hockey';
 import { href, type Site } from '@/lib/leagues';
+import { siteText } from '@/lib/site/language';
 
 export interface StandingsTableProps {
   site: Pick<Site, 'base'>;
@@ -22,9 +25,12 @@ export interface StandingsTableProps {
   caption?: string;
   /** team abbreviations instead of names (narrow places: a sidebar) */
   short?: boolean;
+  /** the page's translator (else the visitor's language on the site) */
+  t?: Translator;
 }
 
-export function StandingsTable({ site, rows, variant = 'full', marks, cut = 0, showSol, showTies, highlight, groupRank = true, caption, short }: StandingsTableProps) {
+export async function StandingsTable({ site, rows, variant = 'full', marks, cut = 0, showSol, showTies, highlight, groupRank = true, caption, short, t: given }: StandingsTableProps) {
+  const t = await siteText(given);
   const full = variant === 'full';
   return (
     <div className="overflow-x-auto">
@@ -32,29 +38,29 @@ export function StandingsTable({ site, rows, variant = 'full', marks, cut = 0, s
         {caption && <caption className="sr-only">{caption}</caption>}
         <thead>
           <tr>
-            <th scope="col" className={cx('sticky-col !pl-4', full && 'min-w-56')}><span className="inline-block w-6">#</span>Team</th>
-            <th scope="col" className="num" title="Games played">GP</th>
-            <th scope="col" className="num" title="Wins">W</th>
-            <th scope="col" className="num" title="Losses">L</th>
-            <th scope="col" className="num" title={showSol ? 'Overtime losses' : 'Overtime and shootout losses'}>OTL</th>
-            {showSol && <th scope="col" className="num" title="Shootout losses">SOL</th>}
-            {showTies && <th scope="col" className="num" title="Ties">T</th>}
-            <th scope="col" className="num" title="Points">PTS</th>
+            <th scope="col" className={cx('sticky-col !pl-4', full && 'min-w-56')}><span className="inline-block w-6">#</span>{t('Team')}</th>
+            <th scope="col" className="num" title={t('Games played')}>{t('GP')}</th>
+            <th scope="col" className="num" title={t('Wins')}>{t('W')}</th>
+            <th scope="col" className="num" title={t('Losses')}>{t('L')}</th>
+            <th scope="col" className="num" title={showSol ? t('Overtime losses') : t('Overtime and shootout losses')}>{t('OTL')}</th>
+            {showSol && <th scope="col" className="num" title={t('Shootout losses')}>{t('SOL')}</th>}
+            {showTies && <th scope="col" className="num" title={t('Ties')}>{t('T')}</th>}
+            <th scope="col" className="num" title={t('Points')}>{t('PTS')}</th>
             {full && (
               <>
-                <th scope="col" className="num" title="Points percentage">P%</th>
-                <th scope="col" className="num" title="Regulation wins">RW</th>
-                <th scope="col" className="num" title="Regulation and overtime wins">ROW</th>
-                <th scope="col" className="num" title="Goals for">GF</th>
-                <th scope="col" className="num" title="Goals against">GA</th>
-                <th scope="col" className="num" title="Goal differential">DIFF</th>
-                <th scope="col" className="num" title="Home record">HOME</th>
-                <th scope="col" className="num" title="Away record">AWAY</th>
-                <th scope="col" className="num" title="Last 10 games">L10</th>
-                <th scope="col" className="num !pr-4" title="Streak">STRK</th>
+                <th scope="col" className="num" title={t('Points percentage')}>{t('P%')}</th>
+                <th scope="col" className="num" title={t('Regulation wins')}>{t('RW')}</th>
+                <th scope="col" className="num" title={t('Regulation and overtime wins')}>{t('ROW')}</th>
+                <th scope="col" className="num" title={t('Goals for')}>{t('GF')}</th>
+                <th scope="col" className="num" title={t('Goals against')}>{t('GA')}</th>
+                <th scope="col" className="num" title={t('Goal differential')}>{t('DIFF')}</th>
+                <th scope="col" className="num" title={t('Home record')}>{t('HOME')}</th>
+                <th scope="col" className="num" title={t('Away record')}>{t('AWAY')}</th>
+                <th scope="col" className="num" title={t('Last 10 games')}>{t('L10')}</th>
+                <th scope="col" className="num !pr-4" title={t('Streak')}>{t('STRK')}</th>
               </>
             )}
-            {!full && <th scope="col" className="num !pr-4" title="Goal differential">DIFF</th>}
+            {!full && <th scope="col" className="num !pr-4" title={t('Goal differential')}>{t('DIFF')}</th>}
           </tr>
         </thead>
         <tbody>
@@ -77,7 +83,7 @@ export function StandingsTable({ site, rows, variant = 'full', marks, cut = 0, s
                       )}
                     </span>
                     {m && (
-                      <abbr title={m.title} className={cx('rounded px-1 text-[0.6875rem] font-bold uppercase no-underline', m.mark === 'e' ? 'bg-slate-100 text-slate-500' : 'bg-accent text-accent-contrast')}>
+                      <abbr title={t(m.title)} className={cx('rounded px-1 text-[0.6875rem] font-bold uppercase no-underline', m.mark === 'e' ? 'bg-slate-100 text-slate-500' : 'bg-accent text-accent-contrast')}>
                         {m.mark}
                       </abbr>
                     )}
@@ -92,7 +98,7 @@ export function StandingsTable({ site, rows, variant = 'full', marks, cut = 0, s
                 <td className="num font-bold text-slate-900">{r.pts}</td>
                 {full && (
                   <>
-                    <td className="num">{pct(r.pct)}</td>
+                    <td className="num">{num(t.locale, pct(r.pct))}</td>
                     <td className="num">{r.rw}</td>
                     <td className="num">{r.row}</td>
                     <td className="num">{r.gf}</td>
@@ -101,7 +107,7 @@ export function StandingsTable({ site, rows, variant = 'full', marks, cut = 0, s
                     <td className="num">{r.homeRec}</td>
                     <td className="num">{r.awayRec}</td>
                     <td className="num">{r.l10}</td>
-                    <td className="num !pr-4">{r.streak}</td>
+                    <td className="num !pr-4">{streakText(t, r.streak)}</td>
                   </>
                 )}
                 {!full && <td className={cx('num !pr-4', r.diff > 0 ? 'text-emerald-700' : r.diff < 0 ? 'text-red-700' : '')}>{r.diff > 0 ? `+${r.diff}` : r.diff}</td>}

@@ -78,6 +78,13 @@
       "when": 1797209486270,
       "tag": "0010_league_extras",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797213178319,
+      "tag": "0011_camera_source",
+      "breakpoints": true
     }
   ]
 }

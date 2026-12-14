@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { and, eq, inArray } from 'drizzle-orm';
-import { Ban, CheckCircle2, Circle, RotateCcw, Trash2, Unlock } from 'lucide-react';
+import { Ban, Check, CheckCircle2, Circle, RotateCcw, Trash2, Unlock, X } from 'lucide-react';
 import { HistoryList } from '@/components/people/HistoryList';
 import { Badge } from '@/components/ui/Badge';
 import { Card, CardBody, CardHeader } from '@/components/ui/Card';
@@ -18,20 +18,20 @@ import { idOf, teamsOffice } from '@/lib/people/context';
 import { getSuspension, leagueTeams, teamAbbr, teamFormOptions, teamLabel } from '@/lib/people/discipline';
 import { historyPage, NO_FILTER } from '@/lib/people/history';
 import { STATE_LABEL } from '@/lib/people/suspensions';
-import { deleteSuspension, endSuspension, reinstateSuspension, saveSuspension } from '../../actions';
+import { confirmSuspension, deleteSuspension, dismissSuspension, endSuspension, reinstateSuspension, saveSuspension } from '../../actions';
 import { SuspensionForm } from '../../SuspensionForm';
 
 export const metadata: Metadata = { title: 'Suspension' };
 
-const TONE = { active: 'red', upcoming: 'amber', served: 'green', lifted: 'blue', rescinded: 'neutral' } as const;
+const TONE = { active: 'red', upcoming: 'amber', served: 'green', lifted: 'blue', rescinded: 'neutral', pending: 'purple' } as const;
 
 export default async function SuspensionPage({ params }: PageProps<'/office/[league]/discipline/suspensions/[id]'>) {
   const { league: slug, id: raw } = await params;
   const o = await teamsOffice(slug);
   const id = idOf(raw);
   const s = id ? await getSuspension(o.league.id, id) : null;
-  // team managers read their own teams' suspensions; only the league changes them
-  if (!s || (!o.isAdmin && !o.teamIds.includes(s.teamId) && !o.teamIds.includes(s.servingTeamId))) notFound();
+  // team managers read their own teams' suspensions (not automatic ones waiting for the office); only the league changes them
+  if (!s || (!o.isAdmin && (s.state === 'pending' || (!o.teamIds.includes(s.teamId) && !o.teamIds.includes(s.servingTeamId))))) notFound();
   const teamMap = await leagueTeams(o.league.id);
   const abbr = (tid: number) => teamAbbr(teamMap.get(tid));
   const gameIds = [...new Set([...(s.gameId ? [s.gameId] : []), ...s.covered.map(g => g.id)])];
@@ -60,6 +60,12 @@ export default async function SuspensionPage({ params }: PageProps<'/office/[lea
         crumbs={[...(o.isAdmin ? [{ label: 'Discipline', href: b }] : []), { label: 'Suspensions', href: `${b}/suspensions` }, { label: s.personName }]}
         subtitle={`${teamLabel(teamMap.get(s.teamId))} · ${s.infraction}`}
       />
+      {s.state === 'pending' && (
+        <Notice tone="info" className="mb-4" title="Waiting for you to confirm it">
+          {s.notes || 'An automatic rule'} made this suspension. It doesn’t count and the site doesn’t show it until you confirm it, and {s.personName} may play meanwhile.
+          Confirmed, it counts from the next game, its team’s managers hear about it, and it shows on the site.
+        </Notice>
+      )}
       {s.state === 'rescinded' && <Notice tone="warning" className="mb-4">Rescinded: it doesn’t count, and the site doesn’t show it.{s.endNote ? ` “${s.endNote}”` : ''}</Notice>}
       {s.state === 'lifted' && <Notice tone="info" className="mb-4">Lifted {s.endedAt ? formatStamp(s.endedAt, o.league.timezone) : ''}: games after that don’t count.{s.endNote ? ` “${s.endNote}”` : ''}</Notice>}
 
@@ -87,7 +93,8 @@ export default async function SuspensionPage({ params }: PageProps<'/office/[lea
                 ) : <p className="mt-1 text-sm text-slate-600">Not in a game</p>}
               </div>
               <div className="flex flex-wrap gap-1.5 sm:col-span-3">
-                {s.public ? <Badge tone="green">Shown on the site</Badge> : <Badge>Office only</Badge>}
+                {s.state === 'pending' ? <Badge>Office only until confirmed</Badge> : s.public ? <Badge tone="green">Shown on the site</Badge> : <Badge>Office only</Badge>}
+                {s.ruleId != null && o.isAdmin && <Link href={`${b}/rules`} className="rounded-full focus-visible:outline-2"><Badge tone="purple">Automatic</Badge></Link>}
                 {s.servedAdjust > 0 && <Badge tone="blue">{s.servedAdjust} served elsewhere</Badge>}
                 {s.moves.map(m => <Badge key={m.fromDate} tone="purple">With {abbr(m.teamId)} from {formatDay(m.fromDate, 'day')} (trade)</Badge>)}
               </div>
@@ -98,7 +105,7 @@ export default async function SuspensionPage({ params }: PageProps<'/office/[lea
           <Card>
             <CardHeader title="Games it covers" subtitle="From the schedule: a final game counts as served. Postponed, cancelled and exhibition games don’t count." />
             {s.covered.length === 0 ? (
-              <p className="px-5 pb-5 text-sm text-slate-600">{s.state === 'rescinded' ? 'None: it was rescinded.' : 'No league games in its window yet. They show here once they are on the schedule.'}</p>
+              <p className="px-5 pb-5 text-sm text-slate-600">{s.state === 'rescinded' ? 'None: it was rescinded.' : s.state === 'pending' ? 'None until it is confirmed.' : 'No league games in its window yet. They show here once they are on the schedule.'}</p>
             ) : (
               <ol className="divide-y divide-slate-100">
                 {s.covered.map(c => {
@@ -148,9 +155,20 @@ export default async function SuspensionPage({ params }: PageProps<'/office/[lea
 
         <div className="grid min-w-0 grid-cols-1 content-start gap-6">
           {o.isAdmin && <Card>
-            <CardHeader title="End it" />
+            <CardHeader title={s.status === 'pending' ? 'Confirm or dismiss it' : 'End it'} />
             <CardBody className="grid gap-4">
-              {s.status === 'active' ? (
+              {s.status === 'pending' ? (
+                <>
+                  <form action={confirmSuspension.bind(null, o.league.slug, s.id, 'detail')} className="grid gap-2">
+                    <p className="text-sm text-slate-600"><b className="text-slate-900">Confirm</b>: it is in effect from the next game and shows on the site.</p>
+                    <div><SubmitButton icon={<Check className="size-4" />}>Confirm the suspension</SubmitButton></div>
+                  </form>
+                  <form action={dismissSuspension.bind(null, o.league.slug, s.id, 'detail')} className="grid gap-2 border-t border-slate-100 pt-4">
+                    <p className="text-sm text-slate-600"><b className="text-slate-900">Dismiss</b>: no suspension. It stays in the list as dismissed, and the rule won’t make it again.</p>
+                    <div><SubmitButton variant="secondary" icon={<X className="size-4" />} confirm={`Dismiss ${s.personName}’s automatic suspension?`}>Dismiss it</SubmitButton></div>
+                  </form>
+                </>
+              ) : s.status === 'active' ? (
                 <>
                   {s.state !== 'served' && <form action={endSuspension.bind(null, o.league.slug, s.id, 'lifted')} className="grid gap-2">
                     <p className="text-sm text-slate-600"><b className="text-slate-900">Lift</b>: the person may play from now on; games already missed stay counted.</p>

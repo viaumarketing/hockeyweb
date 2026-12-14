@@ -11,8 +11,12 @@ import { Field, Input, Select } from '@/components/ui/Field';
 import { Notice } from '@/components/ui/Notice';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { SubmitButton } from '@/components/ui/SubmitButton';
+import { CameraSourceField } from '@/components/office/spiideo/CameraSourceField';
+import { SpiideoSetup } from '@/components/office/spiideo/SpiideoSetup';
 import { IngestSettings } from '@/components/video/IngestSettings';
 import { CameraState, ProviderBadge, RecordingStatus } from '@/components/video/OfficeBits';
+import { cameraOverlayAddress } from '@/components/video/score-bar/data';
+import { ScoreBarBox } from '@/components/video/score-bar/ScoreBarBox';
 import { isLeagueAdmin } from '@/lib/auth/permissions';
 import { requireLeagueStaff } from '@/lib/auth/viewer';
 import { addDays, formatDay, formatStamp, formatTime, relativeTime, todayIn } from '@/lib/dates';
@@ -72,6 +76,10 @@ export default async function CameraPage({ params }: PageProps<'/office/[league]
 
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="space-y-6 lg:col-span-2">
+          {/* a Spiideo camera gets its own setup (and season schedule) in place of the encoder settings */}
+          {cam.source === 'spiideo' ? (
+            <SpiideoSetup league={league} cam={cam} admin={admin} op={op} reveal={revealIngestAction.bind(null, league.slug, cam.id)} />
+          ) : (
           <Card>
             <CardHeader title="Encoder settings" subtitle={cam.provider === 'cloudflare' ? 'What to enter in OBS or the camera’s streaming app.' : undefined} />
             <CardBody>
@@ -121,6 +129,7 @@ export default async function CameraPage({ params }: PageProps<'/office/[league]
               </CardFooter>
             )}
           </Card>
+          )}
 
           <Card>
             <CardHeader
@@ -184,6 +193,9 @@ export default async function CameraPage({ params }: PageProps<'/office/[league]
             )}
           </Card>
 
+          {/* the overlay for the stream, following this camera's games (src/components/video/score-bar) */}
+          <ScoreBarBox address={cameraOverlayAddress(league.slug, cam.id)} subtitle="It follows this camera’s games: the one on now, or the next one." />
+
           {admin && (
             <Card>
               <CardHeader title="Details" />
@@ -198,6 +210,7 @@ export default async function CameraPage({ params }: PageProps<'/office/[league]
                       {venueList.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
                     </Select>
                   </Field>
+                  <CameraSourceField id="cam-source" value={cam.source} hint="A Spiideo camera gets its own setup steps on this page." />
                   <SubmitButton size="sm" icon={<Save className="size-4" />} pendingText="Saving…">Save</SubmitButton>
                 </form>
               </CardBody>

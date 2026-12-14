@@ -3,12 +3,15 @@
 // is made, the server runs the very same code to save it (server.ts), and the tests run it freely.
 import { TRACKED_INPUTS } from '@/lib/hockey/stat-catalog';
 import { type Command, FINAL_OK, PREGAME_OK } from './commands';
+import { dressedPlayers, limitBroken, limitRefusal } from './limits';
 import { goalieAt } from './strength';
 import { gameTime, MAX_PERIOD, ordinal, periodLabel, periodLen, remainingMs } from './time';
 import {
-  type ChangeKind, type Effect, type PlayerStatRow, type ReduceContext, type RosterPlayer, type Sheet, type SheetEvent,
-  type SheetRules, STRENGTHS, type Strength,
+  type ChangeKind, type Effect, type LineupRow, type PlayerStatRow, type ReduceContext, type RosterPlayer, type Sheet, type SheetEvent,
+  type SheetRules, type ShotSpot, STRENGTHS, type Strength,
 } from './types';
+
+export const NO_SHOT_MAP = 'This league doesn’t record where shots come from. The league office can turn shot locations on under Rules, Player stats.';
 
 export class CommandError extends Error {
   status: number;
@@ -23,7 +26,7 @@ export interface ReduceResult {
   sheet: Sheet;
   effects: Effect[];
   change: ChangeKind;
-  /** the id of the row the command made (an event or a shootout attempt); negative until saved */
+  /** the id of the row the command made (an event, a shootout attempt or a shot's spot); negative until saved */
   createdId: number | null;
 }
 
@@ -99,6 +102,8 @@ export function suggestFinalType(sheet: Pick<Sheet, 'game' | 'events'>, rules: P
 
 export function applyCommand(input: Sheet, cmd: Command, ctx: ReduceContext): ReduceResult {
   const s: Sheet = structuredClone(input);
+  // a copy a device kept from before shot locations has none
+  const spots = (s.spots ??= []);
   const g = s.game;
   const H = g.homeTeamId;
   const A = g.awayTeamId;
@@ -268,6 +273,63 @@ export function applyCommand(input: Sheet, cmd: Command, ctx: ReduceContext): Re
     if (g.status === 'live' && p > Math.max(1, g.period)) fail(`The game is in ${inPeriod(g.period, rules.regulation)}: it hasn't reached that period yet`);
   };
 
+  // ---- roster limits on the players dressed (blocked only when the league says so) ----
+  const block = rules.lineup?.limits.enforce === 'block' ? rules.lineup : null;
+  // a team's lineup as the console shows it: saved, else the usual one
+  const shownLineup = (tid: number): Pick<LineupRow, 'teamId' | 'playerId'>[] => {
+    const saved = s.lineup.filter(l => l.teamId === tid);
+    if (saved.length) return saved;
+    return ctx.roster
+      .filter(r => r.teamId === tid && r.status === 'active' && !r.suspended && !s.lineup.some(l => l.playerId === r.playerId))
+      .map(r => ({ teamId: tid, playerId: r.playerId }));
+  };
+  const guardLimits = (tid: number, before: Pick<LineupRow, 'teamId' | 'playerId'>[]) => {
+    if (!block) return;
+    const broken = limitBroken(block, dressedPlayers(before, ctx.roster, tid), dressedPlayers(s.lineup, ctx.roster, tid));
+    if (broken) fail(limitRefusal(broken));
+  };
+  // a goalie dressed on the way (made the starter, or put in net)
+  const dressGoalie = (tid: number, pid: number) => {
+    if (dressed(tid, pid)) return;
+    ensureLineups();
+    if (dressed(tid, pid)) return;
+    const before = s.lineup.filter(l => l.teamId === tid);
+    s.lineup.push({ teamId: tid, playerId: pid, number: rosterEntry(tid, pid)?.number ?? null, starter: false });
+    guardLimits(tid, before);
+  };
+  const setStarter = (tid: number, pid: number | null) => {
+    for (const l of s.lineup) if (l.teamId === tid) l.starter = !!pid && l.playerId === pid;
+    if (g.status !== 'live') return;
+    // the goalie in net at the opening face-off
+    const first = s.events
+      .filter(e => e.type === 'goalie' && e.teamId === tid)
+      .sort((x, y) => x.period - y.period || x.elapsed - y.elapsed || Math.abs(x.id) - Math.abs(y.id))[0];
+    if (first && first.period === 1 && first.elapsed === 0) first.playerId = pid;
+    else if (pid) s.events.push(blankEvent(ctx.newId(), 'goalie', tid, 1, 0, { playerId: pid }));
+    change = 'event';
+  };
+
+  // ---- where shots came from ----
+  const tracksShots = rules.stats?.inputs.includes('shots') ?? false;
+  const needSpot = (x: number, y: number) => {
+    if (![x, y].every(v => Number.isInteger(v) && v >= 0 && v <= 1000)) fail('Tap a spot on the ice');
+  };
+  const dropSpots = (gone: (x: ShotSpot) => boolean) => {
+    for (let i = spots.length - 1; i >= 0; i--) if (gone(spots[i])) spots.splice(i, 1);
+  };
+  // a goal's spot: placed, moved or taken off (null), and always in step with its goal
+  const goalSpot = (ev: SheetEvent, at: { x: number; y: number } | null | undefined) => {
+    if (at === null) dropSpots(x => x.eventId === ev.id);
+    else if (at && rules.shotMap) {
+      needSpot(at.x, at.y);
+      const was = spots.find(x => x.eventId === ev.id);
+      if (was) Object.assign(was, { x: at.x, y: at.y });
+      else spots.push({ id: ctx.newId(), teamId: ev.teamId, playerId: null, eventId: ev.id, period: ev.period, elapsed: null, x: at.x, y: at.y, kind: 'goal' });
+    }
+    const mine = spots.find(x => x.eventId === ev.id);
+    if (mine) Object.assign(mine, { teamId: ev.teamId, playerId: ev.playerId, period: ev.period, elapsed: ev.elapsed });
+  };
+
   switch (cmd.type) {
     case 'game.start': {
       change = 'status';
@@ -358,6 +420,8 @@ export function applyCommand(input: Sheet, cmd: Command, ctx: ReduceContext): Re
         bumpShots(ev.teamId, ev.period, 1);
         if (cmd.shooterShot && ev.playerId) bumpPlayerShots(ev.playerId, ev.teamId, 1);
       }
+      // where it was scored from (a league without shot locations keeps the goal, not the spot)
+      if (cmd.spot) goalSpot(ev, cmd.spot);
       recomputeScore();
       effects.push({ kind: 'goal', eventId: ev.id });
       createdId = ev.id;
@@ -389,10 +453,7 @@ export function applyCommand(input: Sheet, cmd: Command, ctx: ReduceContext): Re
       if (pid && inNet === pid) fail(`${name(pid)} is already in net`);
       if (!pid && inNet === null) fail('The net is already empty');
       const ev = checkEvent(blankEvent(ctx.newId(), 'goalie', cmd.teamId, cmd.period, cmd.elapsed, { playerId: pid }), { added: true });
-      if (pid && !dressed(cmd.teamId, pid)) {
-        ensureLineups();
-        if (!dressed(cmd.teamId, pid)) s.lineup.push({ teamId: cmd.teamId, playerId: pid, number: rosterEntry(cmd.teamId, pid)?.number ?? null, starter: false });
-      }
+      if (pid) dressGoalie(cmd.teamId, pid);
       s.events.push(ev);
       effects.push({ kind: 'edit', eventId: ev.id });
       createdId = ev.id;
@@ -438,6 +499,7 @@ export function applyCommand(input: Sheet, cmd: Command, ctx: ReduceContext): Re
         // a goal moved to the other team: its on-ice players no longer fit
         if (ev.teamId !== before.teamId) s.onIce = s.onIce.filter(o => o.eventId !== ev.id);
         setOnIce(ev, cmd.onIceFor, cmd.onIceAgainst);
+        goalSpot(ev, cmd.spot);
         recomputeScore();
         change = 'score';
       } else {
@@ -462,6 +524,8 @@ export function applyCommand(input: Sheet, cmd: Command, ctx: ReduceContext): Re
       const gone = new Set([cmd.eventId, ...s.events.filter(e => e.linkedToId === cmd.eventId).map(e => e.id)]);
       s.events = s.events.filter(e => !gone.has(e.id));
       s.onIce = s.onIce.filter(o => !gone.has(o.eventId));
+      // a goal's spot goes with it
+      dropSpots(x => x.eventId != null && gone.has(x.eventId));
       if (ev!.type === 'goal') {
         recomputeScore();
         change = 'score';
@@ -492,9 +556,47 @@ export function applyCommand(input: Sheet, cmd: Command, ctx: ReduceContext): Re
       break;
     }
 
+    case 'spot.add': {
+      change = 'shots';
+      if (!rules.shotMap) fail(NO_SHOT_MAP);
+      team(cmd.teamId);
+      // a goal's spot comes with its goal
+      if (!['shot', 'miss', 'block'].includes(cmd.kind)) fail('Choose what became of the shot: on goal, missed the net or blocked');
+      needPeriodPlayed(cmd.period);
+      if (cmd.period > MAX_PERIOD) fail('That period is not in this game');
+      if (cmd.elapsed != null && cmd.elapsed > len(cmd.period)) fail(`A period is ${Math.round(len(cmd.period) / 60)} minutes long`);
+      needSpot(cmd.x, cmd.y);
+      const pid = cmd.playerId ?? null;
+      if (pid && !dressed(cmd.teamId, pid)) fail(`${name(pid) || 'That player'} isn't dressed for that team`);
+      const id = ctx.newId();
+      spots.push({ id, teamId: cmd.teamId, playerId: pid, eventId: null, period: cmd.period, elapsed: cmd.elapsed ?? null, x: cmd.x, y: cmd.y, kind: cmd.kind });
+      // a shot on goal counts like the shot button: the team's shots for the period, and the shooter's
+      if (cmd.kind === 'shot') {
+        bumpShots(cmd.teamId, cmd.period, 1);
+        if (pid && tracksShots) bumpPlayerShots(pid, cmd.teamId, 1);
+      }
+      createdId = id;
+      break;
+    }
+
+    case 'spot.delete': {
+      change = 'shots';
+      const at = spots.find(x => x.id === cmd.spotId);
+      if (!at) fail('That shot is no longer on the game sheet');
+      if (at!.kind === 'goal') fail('That spot belongs to a goal: change or delete the goal instead.');
+      dropSpots(x => x.id === cmd.spotId);
+      if (at!.kind === 'shot') {
+        if (s.shots.some(x => x.teamId === at!.teamId && x.period === at!.period)) bumpShots(at!.teamId, at!.period, -1);
+        const ps = at!.playerId ? s.pstats.find(x => x.playerId === at!.playerId) : null;
+        if (ps && tracksShots && (ps.shots ?? 0) > 0) ps.shots = (ps.shots ?? 0) - 1;
+      }
+      break;
+    }
+
     case 'lineup.set': {
       team(cmd.teamId);
       const opp = other(cmd.teamId);
+      const before = shownLineup(cmd.teamId);
       const seen = new Set<number>();
       const rows = [];
       for (const x of cmd.players) {
@@ -507,7 +609,10 @@ export function applyCommand(input: Sheet, cmd: Command, ctx: ReduceContext): Re
         const was = s.lineup.find(l => l.teamId === cmd.teamId && l.playerId === x.playerId);
         rows.push({ teamId: cmd.teamId, playerId: x.playerId, number: cleanNumber(x.number), starter: !!was?.starter });
       }
+      if (cmd.starterId && !rows.some(r => r.playerId === cmd.starterId)) fail('The starting goalie has to be in the lineup');
       s.lineup = s.lineup.filter(l => l.teamId !== cmd.teamId).concat(rows);
+      guardLimits(cmd.teamId, before);
+      if (cmd.starterId !== undefined) setStarter(cmd.teamId, cmd.starterId);
       break;
     }
 
@@ -518,10 +623,12 @@ export function applyCommand(input: Sheet, cmd: Command, ctx: ReduceContext): Re
       if (dressed(other(cmd.teamId), cmd.playerId)) fail(`${name(cmd.playerId)} is dressed for the other team`);
       if (r!.suspended) fail(`${name(cmd.playerId)} is serving a suspension in this game`);
       ensureLineups(); // a team with no lineup yet gets its usual one first, not just this player
+      const before = s.lineup.filter(l => l.teamId === cmd.teamId);
       const num = cmd.number === undefined ? r!.number : cleanNumber(cmd.number);
       const was = s.lineup.find(l => l.teamId === cmd.teamId && l.playerId === cmd.playerId);
       if (was) was.number = num;
       else s.lineup.push({ teamId: cmd.teamId, playerId: cmd.playerId, number: num, starter: false });
+      guardLimits(cmd.teamId, before);
       break;
     }
 
@@ -530,20 +637,8 @@ export function applyCommand(input: Sheet, cmd: Command, ctx: ReduceContext): Re
       const pid = cmd.playerId ?? null;
       needOnTeam(cmd.teamId, pid, name(pid) || 'That goalie');
       if (pid && dressed(other(cmd.teamId), pid)) fail(`${name(pid)} is dressed for the other team`);
-      if (pid && !dressed(cmd.teamId, pid)) {
-        ensureLineups();
-        if (!dressed(cmd.teamId, pid)) s.lineup.push({ teamId: cmd.teamId, playerId: pid, number: rosterEntry(cmd.teamId, pid)?.number ?? null, starter: false });
-      }
-      for (const l of s.lineup) if (l.teamId === cmd.teamId) l.starter = !!pid && l.playerId === pid;
-      if (g.status === 'live') {
-        // the goalie in net at the opening face-off
-        const first = s.events
-          .filter(e => e.type === 'goalie' && e.teamId === cmd.teamId)
-          .sort((x, y) => x.period - y.period || x.elapsed - y.elapsed || Math.abs(x.id) - Math.abs(y.id))[0];
-        if (first && first.period === 1 && first.elapsed === 0) first.playerId = pid;
-        else if (pid) s.events.push(blankEvent(ctx.newId(), 'goalie', cmd.teamId, 1, 0, { playerId: pid }));
-        change = 'event';
-      }
+      if (pid) dressGoalie(cmd.teamId, pid);
+      setStarter(cmd.teamId, pid);
       break;
     }
 

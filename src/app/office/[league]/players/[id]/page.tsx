@@ -17,6 +17,8 @@ import { SubmitButton } from '@/components/ui/SubmitButton';
 import { formatDay } from '@/lib/dates';
 import { LETTER_LABEL, ROSTER_STATUSES, ROSTER_STATUS_LABEL } from '@/lib/hockey/format';
 import { leagueTeams, playerSeasons } from '@/lib/hockey/queries';
+import { isOverage, seasonStartYear } from '@/lib/hockey/roster-rules';
+import { getCurrentSeason } from '@/lib/leagues';
 import { office, toId } from '@/lib/office/context';
 import { playerHasGames, playerOnTeams } from '@/lib/office/rosters';
 import { historyPage, NO_FILTER } from '@/lib/people/history';
@@ -34,13 +36,17 @@ export default async function PlayerPage({ params }: PageProps<'/office/[league]
   const [p] = await db.select().from(players).where(and(eq(players.id, playerId), eq(players.leagueId, o.league.id))).limit(1);
   if (!p) notFound();
   if (!o.isAdmin && !(await playerOnTeams(o.league.id, p.id, o.teamIds))) forbidden();
-  const [history, tm, moves, played, log] = await Promise.all([
+  const [history, tm, moves, played, log, current] = await Promise.all([
     playerSeasons(p.id),
     leagueTeams(o.league.id),
     db.select().from(rosterMoves).where(and(eq(rosterMoves.playerId, p.id), eq(rosterMoves.leagueId, o.league.id))).orderBy(desc(rosterMoves.date), desc(rosterMoves.id)).limit(20),
     o.isAdmin ? playerHasGames(p.id) : Promise.resolve(true),
     o.isAdmin ? historyPage(o.league, { ...NO_FILTER, player: p.id }, { limit: 6 }) : null,
+    getCurrentSeason(o.league.id),
   ]);
+  // what the league's roster limits count the player as this season
+  const overageAge = o.league.rules.roster.overageAge;
+  const overage = !!current && !!overageAge && isOverage(p.birthdate, seasonStartYear(current), overageAge);
   // this season's teams (a traded player has the old one too, marked Traded)
   const now = history.filter(h => h.isCurrent);
 
@@ -48,13 +54,19 @@ export default async function PlayerPage({ params }: PageProps<'/office/[league]
     <>
       <PageHeader
         crumbs={[{ href: `${o.base}/players`, label: 'Players' }, { label: `${p.firstName} ${p.lastName}` }]}
-        title={<span className="flex items-center gap-3"><Avatar name={`${p.firstName} ${p.lastName}`} photoKey={p.photoKey} size={48} />{p.firstName} {p.lastName}</span>}
+        title={(
+          <span className="flex flex-wrap items-center gap-3">
+            <Avatar name={`${p.firstName} ${p.lastName}`} photoKey={p.photoKey} size={48} />{p.firstName} {p.lastName}
+            {p.isImport && <Badge tone="blue">Import</Badge>}
+            {overage && <Badge tone="amber">Overage</Badge>}
+          </span>
+        )}
         actions={<a href={`/${o.league.slug}/players/${p.id}`} target="_blank" rel="noreferrer" className="link inline-flex items-center gap-1 text-sm">Public page <ExternalLink className="size-3.5" /></a>}
       />
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <Card>
           <CardHeader title="Details" />
-          <CardBody><PlayerForm action={updatePlayer.bind(null, slug, p.id)} player={p} submitLabel="Save player" /></CardBody>
+          <CardBody><PlayerForm action={updatePlayer.bind(null, slug, p.id)} player={p} submitLabel="Save player" importLocked={!o.isAdmin} /></CardBody>
         </Card>
         <div className="space-y-6">
           {now.length > 0 && (

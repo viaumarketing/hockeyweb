@@ -11,6 +11,7 @@ import { f, parseForm, withFlash, type FormState } from '@/lib/forms';
 import { BEST_OF, normalizeFormat } from '@/lib/hockey/playoffs';
 import { actorFor, officeAdmin, toId } from '@/lib/office/context';
 import { failed, field } from '@/lib/office/form';
+import { limitWarningAfter, problemsByTeam } from '@/lib/office/roster-limits';
 import { leagueSeason } from '@/lib/office/rosters';
 
 const seasonSchema = z.object({
@@ -57,7 +58,14 @@ export async function createSeason(slug: string, _prev: FormState, fd: FormData)
     return s.id;
   });
   invalidateLeague(o.league.id);
-  redirect(withFlash(`${o.base}/seasons/${id}`, { ok: `${d.name} created. Check its teams and divisions below.` }));
+  // rosters copied from last season can be over this season's limits (a player a year older is overage)
+  let over = '';
+  if (from && d.copyRosters) {
+    const made = await leagueSeason(o.league.id, id);
+    const byTeam = made ? await problemsByTeam(o.league, made).catch(() => new Map()) : new Map();
+    if (made && byTeam.size) over = await limitWarningAfter(o.league, made, [...byTeam.keys()], new Map()).catch(() => '');
+  }
+  redirect(withFlash(`${o.base}/seasons/${id}`, { ok: `${d.name} created. Check its teams and divisions below.${over}` }));
 }
 
 export async function saveSeason(slug: string, seasonId: number, _prev: FormState, fd: FormData): Promise<FormState> {

@@ -17,6 +17,7 @@ import { multiline, refuse } from '@/lib/people/forms';
 import { storeImage } from '@/lib/people/media';
 import { scheduleGoLive, uniqueNewsSlug } from '@/lib/people/news';
 import { decidePublish, newsState } from '@/lib/people/news-status';
+import { storyPublished } from '@/lib/social/hooks';
 
 const storySchema = z.object({
   title: f.required('A headline', 160),
@@ -101,6 +102,8 @@ export async function saveStory(slug: string, storyId: number | null, _prev: For
   invalidateLeague(leagueId);
   const state = newsState({ status: pub.status, publishedAt: pub.publishedAt });
   if (state === 'scheduled' && pub.publishedAt) await scheduleGoLive(leagueId, saved.id, pub.publishedAt);
+  // the league's social media accounts post it when it's live (src/lib/social)
+  if (state === 'published' || state === 'scheduled') await storyPublished(saved.id, state === 'scheduled' ? pub.publishedAt : null);
   const message = state === 'draft' ? 'Saved as a draft: only the office sees it.'
     : state === 'scheduled' ? 'Scheduled: it goes live on the site at its time.'
       : existing && newsState(existing) === 'published' ? 'Saved: the site shows the changes now.' : 'Published: it’s on the site now.';

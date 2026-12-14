@@ -8,7 +8,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import { useLive } from '@/components/live/useLive';
 import { type Command, referencedIds, withIds } from '@/lib/scoring/commands';
 import { applyCommand, CommandError } from '@/lib/scoring/reducer';
-import type { ConsoleReport, ConsoleState, ReduceContext, RosterPlayer, Sheet } from '@/lib/scoring/types';
+import type { ConsoleReport, ConsoleState, ConsoleSubmission, ReduceContext, RosterPlayer, Sheet } from '@/lib/scoring/types';
 
 export interface QueueItem {
   requestId: string;
@@ -83,6 +83,8 @@ function inverseOf(c: Command, created: number | null): Command[] {
       return created ? [{ type: 'event.delete', eventId: created }] : [];
     case 'shootout.add':
       return created ? [{ type: 'shootout.delete', attemptId: created }] : [];
+    case 'spot.add':
+      return created ? [{ type: 'spot.delete', spotId: created }] : [];
     case 'shots.adjust':
       return [{ ...c, delta: -c.delta }];
     default:
@@ -162,8 +164,10 @@ export class ConsoleStore {
       // a page more than two minutes old came from the device's copy: its server time is stale
       const stale = Math.abs(initial.serverNow - Date.now()) > 120_000;
       if (saved?.v === 1 && saved.base?.sheet?.game?.id === initial.sheet.game.id && saved.base.sheet.game.version > initial.sheet.game.version) {
-        // a copy kept before the league's player stats reached the console keeps this page's rules
-        const rules = saved.base.rules?.stats ? saved.base.rules : initial.rules;
+        // a copy kept before the league's player stats (roster limits, shot locations) reached the
+        // console keeps this page's rules
+        const kept = saved.base.rules;
+        const rules = kept?.stats ? { ...kept, lineup: kept.lineup ?? initial.rules.lineup, shotMap: kept.shotMap ?? initial.rules.shotMap } : initial.rules;
         this.set({ base: { ...initial, ...saved.base, rules }, sheet: saved.base.sheet, offset: stale ? Number(saved.offset) || 0 : this.snap.offset });
         return true;
       }
@@ -234,7 +238,8 @@ export class ConsoleStore {
   onLive = (event: string, data: Record<string, unknown>) => {
     if (event === 'game') this.seenVersion = Math.max(this.seenVersion, Number(data.version) || 0);
     if (this.snap.inFlight) return; // its answer carries the latest sheet (or a newer one is loaded then)
-    if (event === 'resync') return this.refreshSoon();
+    // the stream came back (it may have missed changes), or a team sent its lineup from the office
+    if (event === 'resync' || (event === 'game' && data.change === 'lineup')) return this.refreshSoon();
     if (event === 'game' && Number(data.version) > this.snap.base.sheet.game.version) this.refreshSoon();
   };
 
@@ -280,8 +285,11 @@ export class ConsoleStore {
   /** Apply a command at once and queue it for the server. Refused here: nothing is queued. */
   send = (command: Command, label: string): SendResult => {
     // removing something that never reached the server: take it out of the queue instead
-    if ((command.type === 'event.delete' && command.eventId < 0) || (command.type === 'shootout.delete' && command.attemptId < 0)) {
-      const id = command.type === 'event.delete' ? command.eventId : command.attemptId;
+    const tempId = command.type === 'event.delete' ? command.eventId
+      : command.type === 'shootout.delete' ? command.attemptId
+        : command.type === 'spot.delete' ? command.spotId : 0;
+    if (tempId < 0) {
+      const id = tempId;
       const maker = this.snap.queue.find(q => q.temps.includes(id));
       if (maker && maker.created === id && this.snap.inFlight !== maker.requestId) {
         this.removeItem(maker.requestId);
@@ -401,11 +409,17 @@ export class ConsoleStore {
           res = null;
         }
         if (res?.ok) {
-          const data = (await res.json()) as { createdId: number | null; sheet: Sheet; roster: RosterPlayer[] | null; reports?: ConsoleReport[] | null; serverNow: number };
+          const data = (await res.json()) as {
+            createdId: number | null; sheet: Sheet; roster: RosterPlayer[] | null; reports?: ConsoleReport[] | null;
+            submissions?: ConsoleSubmission[] | null; serverNow: number;
+          };
           if (item.created != null && data.createdId) this.idMap.set(item.created, data.createdId);
           this.recent.set(item.requestId, item);
           if (this.recent.size > 30) this.recent.delete(this.recent.keys().next().value!);
-          const base = { ...this.snap.base, sheet: data.sheet, roster: data.roster ?? this.snap.base.roster, reports: data.reports ?? this.snap.base.reports };
+          const base = {
+            ...this.snap.base, sheet: data.sheet, roster: data.roster ?? this.snap.base.roster, reports: data.reports ?? this.snap.base.reports,
+            submissions: data.submissions ?? this.snap.base.submissions,
+          };
           this.set({ base, queue: this.snap.queue.filter(q => q.requestId !== item.requestId), offset: data.serverNow - Date.now(), lastSync: Date.now() });
           this.rebuild();
           this.persist();

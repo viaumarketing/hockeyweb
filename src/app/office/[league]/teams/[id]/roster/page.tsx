@@ -22,13 +22,16 @@ import { TabLinks } from '@/components/ui/Tabs';
 import { ageOn } from '@/lib/dates';
 import { apGamesPlayed, apGamesText } from '@/lib/hockey/ap-games';
 import { POSITIONS, ROSTER_STATUSES, ROSTER_STATUS_LABEL } from '@/lib/hockey/format';
+import { isOverage, rosterProblems, seasonStartYear } from '@/lib/hockey/roster-rules';
 import { leagueTeams, teamRoster } from '@/lib/hockey/queries';
 import { listSeasons } from '@/lib/leagues';
 import { office, officeSeason, qs, requireTeam, toId } from '@/lib/office/context';
+import { limitsApply, limitsSummary } from '@/lib/office/roster-limits';
 import { ROSTER_EXPORT_HEADER } from '@/lib/office/roster-read';
 import { OFF_ROSTER, rosterLocked, rosterWarnings } from '@/lib/office/rosters';
 import { words } from '@/lib/text';
 import { addNewPlayer, addPlayerToRoster, importRoster, saveRosterTable } from './actions';
+import { ImportLimitNotice } from './ImportLimitNotice';
 
 export const metadata = { title: 'Roster' };
 
@@ -91,6 +94,14 @@ export default async function RosterPage({ params, searchParams }: PageProps<'/o
   const on = roster.filter(r => !OFF_ROSTER.includes(r.status));
   const off = roster.filter(r => OFF_ROSTER.includes(r.status));
   const warnings = rosterWarnings(roster.map(r => ({ number: r.number, status: r.status, letter: r.letter, position: r.player.position, name: `${r.player.firstName} ${r.player.lastName}` })));
+  // the league's roster limits (the current season and the ones to come)
+  const limits = o.league.rules.roster;
+  const startYear = seasonStartYear(season);
+  const checkLimits = limitsApply(o.league, season);
+  const overLimits = checkLimits
+    ? rosterProblems(roster.map(r => ({ playerId: r.player.id, position: r.player.position, birthdate: r.player.birthdate, isImport: r.player.isImport, status: r.status })), limits, startYear)
+    : [];
+  const overage = (birthdate: string | null) => !!limits.overageAge && isOverage(birthdate, startYear, limits.overageAge);
   const find = qs(sp.find).trim().slice(0, 60);
   const results = find.length >= 2 && !locked
     ? await db.select({
@@ -119,7 +130,11 @@ export default async function RosterPage({ params, searchParams }: PageProps<'/o
           <Link href={`${o.base}/players/${p.id}`} className="flex items-center gap-2.5">
             <Avatar name={`${p.firstName} ${p.lastName}`} photoKey={p.photoKey} size={32} />
             <span className="min-w-0">
-              <span className="block font-semibold text-slate-900 hover:underline">{p.lastName}, {p.firstName}</span>
+              <span className="flex flex-wrap items-center gap-1.5">
+                <span className="font-semibold text-slate-900 hover:underline">{p.lastName}, {p.firstName}</span>
+                {p.isImport && <Badge tone="blue">Import</Badge>}
+                {overage(p.birthdate) && <Badge tone="amber">Overage</Badge>}
+              </span>
               <span className="block text-xs text-slate-500">{[POSITIONS[p.position] || p.position, p.shoots ? `${p.position === 'G' ? 'catches' : 'shoots'} ${p.shoots}` : null, age != null ? `${age} yrs` : null].filter(Boolean).join(' · ')}</span>
             </span>
           </Link>
@@ -164,6 +179,19 @@ export default async function RosterPage({ params, searchParams }: PageProps<'/o
       {tabs}
       <div className="space-y-6">
         {locked && <Notice tone="info">{locked}</Notice>}
+        {overLimits.length > 0 && (
+          <Notice tone={limits.enforce === 'block' ? 'danger' : 'warning'} title="Over the league’s roster limits">
+            <ul className="list-disc space-y-0.5 pl-5">
+              {overLimits.map(x => <li key={x.kind}>{x.message.charAt(0).toUpperCase()}{x.message.slice(1)}.</li>)}
+            </ul>
+            <p className="mt-1.5">
+              {limits.enforce === 'block'
+                ? 'The league doesn’t allow going over: set players to Released or Inactive before adding anyone who counts.'
+                : 'Set players to Released, Inactive or Affiliate (AP) to get back under.'}
+              {o.isAdmin && <> <Link className="font-medium underline" href={`${o.base}/rules`}>Change the limits</Link></>}
+            </p>
+          </Notice>
+        )}
         {warnings.length > 0 && (
           <div className="space-y-2">
             {warnings.map(w => <Notice key={w.text} tone={w.tone}>{w.text}</Notice>)}
@@ -171,7 +199,13 @@ export default async function RosterPage({ params, searchParams }: PageProps<'/o
         )}
 
         <Card>
-          <CardHeader title={`${on.length} player${on.length === 1 ? '' : 's'}`} subtitle="Change numbers, statuses, captains and rookies, then save once. Set Affiliate (AP) for a player called up from another team. Tick Remove for a player entered by mistake; set Released when a player leaves." />
+          <CardHeader
+            title={`${on.length} player${on.length === 1 ? '' : 's'}`}
+            subtitle={<>
+              Change numbers, statuses, captains and rookies, then save once. Set Affiliate (AP) for a player called up from another team. Tick Remove for a player entered by mistake; set Released when a player leaves.
+              {checkLimits && limitsSummary(limits) && <span className="mt-1 block">League limits: {limitsSummary(limits)}. Active, injured and suspended players count.</span>}
+            </>}
+          />
           {on.length ? (
             <form action={saveRosterTable.bind(null, slug, team.id, season.id)}>
               <UnsavedGuard />
@@ -291,6 +325,7 @@ export default async function RosterPage({ params, searchParams }: PageProps<'/o
                     </SelectField>
                   </div>
                   <CheckField name="rookie" label="Rookie this season" hint="Shown next to their name, and in the Rookies filter of the stats." />
+                  <CheckField name="isImport" label="Import player" hint="Counts toward the league’s import limit." />
                   <ConfirmWarnings label="This is a different person: add them" />
                   <SubmitButton icon={<UserPlus className="size-4" />} pendingText="Adding…">Add to the roster</SubmitButton>
                 </ActionForm>
@@ -323,6 +358,7 @@ export default async function RosterPage({ params, searchParams }: PageProps<'/o
                   </div>
                 </div>
                 <SubmitButton name="intent" value="preview" variant="secondary" icon={<Eye className="size-4" />} pendingText="Reading…">Preview</SubmitButton>
+                <ImportLimitNotice />
                 <RosterImportPreview />
               </ActionForm>
             </CardBody>

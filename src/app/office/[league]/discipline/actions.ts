@@ -8,6 +8,7 @@ import { gameEvents, games, incidentReports, penaltyReviews, players, seasons, s
 import { invalidateLeague } from '@/lib/cache';
 import { isIsoDay, todayIn } from '@/lib/dates';
 import { withFlash, type FormState } from '@/lib/forms';
+import { confirmedStart, tellManagers } from '@/lib/people/auto-suspensions';
 import { adminOffice, audited, idOf, type Office } from '@/lib/people/context';
 import { getSuspension } from '@/lib/people/discipline';
 import { multiline, refuse } from '@/lib/people/forms';
@@ -153,6 +154,7 @@ async function ownSuspension(slug: string, id: number) {
 
 export async function endSuspension(slug: string, id: number, how: 'lifted' | 'rescinded', fd: FormData): Promise<void> {
   const { o, s, back } = await ownSuspension(slug, id);
+  if (s.status === 'pending') redirect(withFlash(back, { err: 'This suspension waits for the office: confirm or dismiss it.' }));
   if (s.status !== 'active') redirect(withFlash(back, { err: `This suspension is already ${s.status}.` }));
   await audited(o, `discipline/suspensions/${s.id}`, tx => tx.update(suspensions)
     .set({ status: how, endedAt: new Date(), endNote: multiline(String(fd.get('endNote') ?? '').slice(0, 300)) })
@@ -165,11 +167,68 @@ export async function endSuspension(slug: string, id: number, how: 'lifted' | 'r
 
 export async function reinstateSuspension(slug: string, id: number): Promise<void> {
   const { o, s, back } = await ownSuspension(slug, id);
+  if (s.status === 'pending') redirect(withFlash(back, { err: 'This suspension waits for the office: confirm or dismiss it.' }));
+  // an automatic suspension the office dismissed never started: putting it in effect confirms it
+  const dismissed = s.ruleId != null && s.status === 'rescinded' && s.endNote === 'Dismissed';
+  const startDate = dismissed ? await confirmedStart(o.league.id, o.league.timezone, s.servingTeamId, s.startDate) : s.startDate;
   await audited(o, `discipline/suspensions/${s.id}`, tx => tx.update(suspensions)
-    .set({ status: 'active', endedAt: null, endNote: null })
+    .set({ status: 'active', endedAt: null, endNote: null, ...(dismissed ? { public: true, startDate } : {}) })
     .where(and(eq(suspensions.id, s.id), eq(suspensions.leagueId, o.league.id))));
   invalidateLeague(o.league.id);
-  redirect(withFlash(back, { ok: 'The suspension is in effect again.' }));
+  if (dismissed) {
+    try {
+      await tellManagers(o.league, s.id, [o.viewer.id]);
+    } catch (err) {
+      console.error(`[discipline] the managers' alert for suspension ${s.id} failed:`, (err as Error).message);
+    }
+  }
+  redirect(withFlash(back, { ok: dismissed ? 'The suspension is in effect from the next game and shows on the site.' : 'The suspension is in effect again.' }));
+}
+
+// ---- Automatic suspensions waiting for the office (status pending) ----
+
+const PENDING_BACK = { overview: '/discipline', list: '/discipline/suspensions', detail: '' } as const;
+type PendingFrom = keyof typeof PENDING_BACK;
+
+async function pendingSuspension(slug: string, id: number, from: PendingFrom) {
+  const o = await adminOffice(slug);
+  const sid = idOf(id);
+  const s = sid ? await getSuspension(o.league.id, sid) : null;
+  const where = from in PENDING_BACK ? from : 'detail';
+  const back = where === 'detail' && s ? `${o.base}/discipline/suspensions/${s.id}` : `${o.base}${PENDING_BACK[where] || '/discipline/suspensions'}`;
+  if (!s) redirect(withFlash(`${o.base}/discipline/suspensions`, { err: 'That suspension was deleted.' }));
+  if (s.status !== 'pending') {
+    redirect(withFlash(back, { err: `${s.personName}’s suspension isn’t waiting any more: someone confirmed or dismissed it already.` }));
+  }
+  return { o, s, back };
+}
+
+/** Confirm an automatic suspension: in effect and on the site. Games played while it waited don't count. */
+export async function confirmSuspension(slug: string, id: number, from: PendingFrom): Promise<void> {
+  const { o, s, back } = await pendingSuspension(slug, id, from);
+  const startDate = await confirmedStart(o.league.id, o.league.timezone, s.servingTeamId, s.startDate);
+  await audited(o, `discipline/suspensions/${s.id}`, tx => tx.update(suspensions)
+    .set({ status: 'active', public: true, startDate })
+    .where(and(eq(suspensions.id, s.id), eq(suspensions.leagueId, o.league.id), eq(suspensions.status, 'pending'))));
+  invalidateLeague(o.league.id);
+  // the team's managers: don't dress the player
+  try {
+    await tellManagers(o.league, s.id, [o.viewer.id]);
+  } catch (err) {
+    console.error(`[discipline] the managers' alert for suspension ${s.id} failed:`, (err as Error).message);
+  }
+  const length = s.kind === 'games' ? `${s.games} game${s.games === 1 ? '' : 's'}` : s.kind === 'date' ? s.lengthText.replace(/^Through/, 'through') : 'until the league lifts it';
+  redirect(withFlash(back, { ok: `Confirmed: ${s.personName} is suspended (${length}) and it shows on the site.` }));
+}
+
+/** Dismiss an automatic suspension: it never counts (rescinded, noted "Dismissed"). */
+export async function dismissSuspension(slug: string, id: number, from: PendingFrom): Promise<void> {
+  const { o, s, back } = await pendingSuspension(slug, id, from);
+  await audited(o, `discipline/suspensions/${s.id}`, tx => tx.update(suspensions)
+    .set({ status: 'rescinded', endedAt: new Date(), endNote: 'Dismissed' })
+    .where(and(eq(suspensions.id, s.id), eq(suspensions.leagueId, o.league.id), eq(suspensions.status, 'pending'))));
+  invalidateLeague(o.league.id);
+  redirect(withFlash(back, { ok: `Dismissed: ${s.personName} isn’t suspended for it.` }));
 }
 
 export async function deleteSuspension(slug: string, id: number): Promise<void> {

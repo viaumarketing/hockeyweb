@@ -6,16 +6,17 @@
 // Final games count as served; postponed, cancelled and exhibition games don't count at all, so
 // nobody ticks games off by hand. A player traded mid-suspension serves the rest with the new team
 // (suspension_moves). "Games served elsewhere" counts games the league already counted (another
-// league's games, last season's playoffs).
+// league's games, last season's playoffs). A suspension an automatic rule made for the office to
+// confirm (status pending) covers no games until it is confirmed: the player may play meanwhile.
 import { formatDay, zonedToUtc } from '@/lib/dates';
 
 export type SuspensionKind = 'games' | 'date' | 'indefinite';
-export type SuspensionState = 'upcoming' | 'active' | 'served' | 'lifted' | 'rescinded';
+export type SuspensionState = 'upcoming' | 'active' | 'served' | 'lifted' | 'rescinded' | 'pending';
 
 export const KINDS: Record<SuspensionKind, string> = { games: 'A number of games', date: 'Until a date', indefinite: 'Until the league lifts it' };
 export const isKind = (k: unknown): k is SuspensionKind => k === 'games' || k === 'date' || k === 'indefinite';
 export const STATE_LABEL: Record<SuspensionState, string> = {
-  upcoming: 'Starts soon', active: 'Serving', served: 'Served', lifted: 'Lifted', rescinded: 'Rescinded',
+  upcoming: 'Starts soon', active: 'Serving', served: 'Served', lifted: 'Lifted', rescinded: 'Rescinded', pending: 'To confirm',
 };
 /** Usual reasons, offered as suggestions (any text is allowed). */
 export const REASONS = [
@@ -47,6 +48,8 @@ export interface SuspensionRow {
   seasonId: number | null;
   notes: string | null;
   createdAt: Date;
+  /** the automatic rule that made it (suspension_rules), if one did */
+  ruleId?: number | null;
 }
 
 /** A league game of a team, as the schedule has it. */
@@ -118,7 +121,7 @@ export function computeSuspension(
   const games = Math.max(0, s.games || 0);
   const adjust = s.kind === 'games' ? Math.min(games, Math.max(0, s.servedAdjust || 0)) : 0;
   let covered: Array<ScheduleGame & { teamId: number }>;
-  if (s.status === 'rescinded') covered = [];
+  if (s.status === 'rescinded' || s.status === 'pending') covered = [];
   else if (s.kind === 'games') covered = pool.slice(0, Math.max(0, games - adjust));
   else if (s.kind === 'date') covered = pool.filter(g => !s.endDate || g.date <= s.endDate);
   else covered = pool;
@@ -133,6 +136,7 @@ export function computeSuspension(
   const served = servedGames + adjust;
   let state: SuspensionState;
   if (s.status === 'rescinded') state = 'rescinded';
+  else if (s.status === 'pending') state = 'pending';
   else if (s.status === 'lifted') state = 'lifted';
   else if (s.kind === 'games') state = served >= games ? 'served' : s.startDate > today ? 'upcoming' : 'active';
   else if (s.kind === 'date') state = s.endDate && s.endDate < today ? 'served' : s.startDate > today ? 'upcoming' : 'active';
@@ -145,6 +149,7 @@ export function computeSuspension(
     : s.kind === 'date' ? `Through ${formatDay(s.endDate, 'medium').replace(/^\w+, /, '')}` : 'Indefinite';
   let progressText: string;
   if (state === 'rescinded') progressText = 'Rescinded';
+  else if (state === 'pending') progressText = 'Waiting for the office to confirm it';
   else if (state === 'lifted') progressText = `Lifted${s.kind === 'games' ? ` after ${served} of ${games}` : ''}`;
   else if (s.kind === 'games') progressText = state === 'served' ? `Served (${games} of ${games})` : `${served} of ${games} served · ${remaining} to go`;
   else if (s.kind === 'date') progressText = state === 'served' ? 'Served' : `${n(servedGames, 'game')} missed so far`;

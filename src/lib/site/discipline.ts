@@ -1,6 +1,7 @@
 // What the public site shows of a league's discipline: the suspensions the league published (never
-// rescinded ones), with the game it came from and the next game the person misses. The office
-// works from people/discipline.ts directly; this is the fan's view of the same list.
+// rescinded ones, nor automatic ones waiting for the office), with the game it came from and the
+// next game the person misses. The office works from people/discipline.ts directly; this is the
+// fan's view of the same list.
 import 'server-only';
 import { and, eq, inArray } from 'drizzle-orm';
 import { db } from '@/db';
@@ -9,8 +10,8 @@ import { addDays } from '@/lib/dates';
 import { leagueSuspensions, suspensionsForGame } from '@/lib/people/discipline';
 import { gameNote, type Suspension } from '@/lib/people/suspensions';
 
-/** Published and not rescinded: what fans may see. */
-export const isPublic = (s: Pick<Suspension, 'public' | 'state'>) => s.public && s.state !== 'rescinded';
+/** Published, not rescinded and not waiting for the office to confirm it: what fans may see. */
+export const isPublic = (s: Pick<Suspension, 'public' | 'state'>) => s.public && s.state !== 'rescinded' && s.state !== 'pending';
 
 export interface GameBrief { id: number; date: string; homeTeamId: number; awayTeamId: number }
 

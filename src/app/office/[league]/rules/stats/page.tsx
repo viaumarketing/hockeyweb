@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { ClipboardList, Lock } from 'lucide-react';
+import { ClipboardList, Lock, Target } from 'lucide-react';
 import { CheckField, FormFooter, StateForm } from '@/components/people/form';
 import { SectionTabs } from '@/components/people/SectionTabs';
 import { Card, CardBody, CardHeader } from '@/components/ui/Card';
@@ -9,7 +9,7 @@ import { SubmitButton } from '@/components/ui/SubmitButton';
 import { STAT_GROUPS, STATS, TRACKED_INPUT_LABELS, trackedInputs, type StatDef, type StatKind } from '@/lib/hockey/stat-catalog';
 import { adminOffice } from '@/lib/people/context';
 import { rulesTabs } from '../tabs';
-import { resetPlayerStats, savePlayerStats } from './actions';
+import { resetPlayerStats, savePlayerStats, saveShotMap } from './actions';
 
 export const metadata: Metadata = { title: 'Player stats' };
 
@@ -64,6 +64,7 @@ export default async function PlayerStatsPage({ params }: PageProps<'/office/[le
   const shown = o.league.rules.playerStats;
   const inputs = trackedInputs(shown.skater);
   const pm = shown.skater.includes('pm');
+  const shotMap = o.league.settings?.shotMap === true;
   return (
     <>
       <PageHeader title="Rules & standings" subtitle="The league's points system, game length and how its standings are ranked. Changes apply to every game already played." />
@@ -97,6 +98,22 @@ export default async function PlayerStatsPage({ params }: PageProps<'/office/[le
         <SubmitButton variant="ghost" size="sm" pendingText="Restoring…" confirm="Show the standard player stats again? Stats you turned on or off go back to how they were at the start.">
           Back to the standard stats
         </SubmitButton>
+      </StateForm>
+      <StateForm action={saveShotMap.bind(null, o.league.slug)} fieldPrefix="shots-" className="mt-6">
+        <Card>
+          <CardHeader title="Shot locations" subtitle={shotMap ? 'On: the scorekeeper records where shots come from.' : 'Off.'} />
+          <CardBody className="flex items-start gap-3">
+            <Target className="mt-0.5 size-5 shrink-0 text-slate-400" aria-hidden />
+            <div className="space-y-3">
+              <CheckField name="shotMap" checked={shotMap} label="Record where shots come from"
+                hint="The scoring console gets a Shot map: the scorekeeper taps where each shot was taken from, the shooter if known, and whether it was on goal, missed or blocked. A shot on goal counts in the team’s shots, so it isn’t entered twice. Goals can get their spot too. Your website draws shot charts from them." />
+              <p className="text-xs text-slate-500">Turning it off hides the Shot map and keeps the spots already recorded.</p>
+            </div>
+          </CardBody>
+        </Card>
+        <FormFooter className="border-0 pt-0">
+          <SubmitButton pendingText="Saving…">Save shot locations</SubmitButton>
+        </FormFooter>
       </StateForm>
     </>
   );

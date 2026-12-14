@@ -1,7 +1,8 @@
-// What a team's own website needs: the addresses of each team's site, the way back to the league's
-// site, and the team's sponsors.
+// What a team's own website needs: the addresses of each team's site (and the canonical one of each
+// page), the way back to the league's site, and the team's sponsors and staff.
 import 'server-only';
 import { and, asc, eq, isNotNull } from 'drizzle-orm';
+import { headers } from 'next/headers';
 import { db } from '@/db';
 import { leagueDomains, sponsors, staff, venues } from '@/db/schema';
 import { cached, scopes } from '@/lib/cache';
@@ -9,6 +10,7 @@ import { env } from '@/lib/env';
 import { leagueTeams, type TeamRow } from '@/lib/hockey/queries';
 import { leagueAbsoluteUrl, type League, type Site } from '@/lib/leagues';
 import { teamSiteAddresses, type TeamSiteAddresses } from '@/lib/leagues/team-hosts';
+import { canonicalUrl, sitePath } from './canonical';
 
 /** The league's public address (its main domain, subdomain or path), kept until its domains change. */
 export function leagueUrl(league: Pick<League, 'id' | 'slug'>): Promise<string> {
@@ -71,9 +73,30 @@ export function teamVenue(leagueId: number, venueId: number | null): Promise<Ven
   });
 }
 
-/** A team's staff, names and roles only (their contact details stay in the office). */
-export function teamStaff(leagueId: number, teamId: number): Promise<{ id: number; name: string; role: string }[]> {
+export interface PublicStaff { id: number; name: string; role: string; photoKey: string | null; bio: string | null }
+
+/** A team's staff: names, roles, head shots and bios (their contact details stay in the office). */
+export function teamStaff(leagueId: number, teamId: number): Promise<PublicStaff[]> {
   return cached(`site:staff:${teamId}`, [scopes.league(leagueId)], () =>
-    db.select({ id: staff.id, name: staff.name, role: staff.role }).from(staff)
+    db.select({ id: staff.id, name: staff.name, role: staff.role, photoKey: staff.photoKey, bio: staff.bio }).from(staff)
       .where(and(eq(staff.leagueId, leagueId), eq(staff.teamId, teamId))).orderBy(asc(staff.sortOrder), asc(staff.id)));
+}
+
+/**
+ * The canonical address of a page of a team's site: the same page on the team's primary address
+ * (its domain, else its subdomain, else its path on the platform), whichever address it was asked
+ * at. Without a path, the request's own (proxy.ts passes it on in x-hw-path).
+ */
+export async function teamCanonical(site: Site, path?: string): Promise<string | null> {
+  if (!site.teamId) return null;
+  const primary = (await teamSiteUrls(site.league)).get(site.teamId)?.url;
+  if (!primary) return null;
+  const p = path ?? sitePath((await headers()).get('x-hw-path'), site.mode === 'path' ? site.base : '');
+  return canonicalUrl(primary, p);
+}
+
+/** A page's canonical address: on the team's primary address for a team's site, else on the league's. */
+export async function siteCanonical(site: Site, path: string): Promise<string> {
+  if (site.teamId) return (await teamCanonical(site, path)) ?? canonicalUrl(await leagueUrl(site.league), path);
+  return canonicalUrl(await leagueUrl(site.league), path);
 }

@@ -7,8 +7,12 @@ import { db } from '@/db';
 import { sponsors } from '@/db/schema';
 import { platformName } from '@/lib/commerce/settings';
 import { env } from '@/lib/env';
+import { translator } from '@/lib/i18n';
+import { siteLocale } from '@/lib/i18n/server';
 import { href, type Site } from '@/lib/leagues';
 import { starsOn } from '@/lib/people/star-rules';
+import { siteMenu } from '@/lib/site/pages';
+import { hasPublicPhotos } from '@/lib/site/photos';
 import { mediaUrl } from '@/lib/storage-url';
 import { LeagueMark } from './LeagueMark';
 
@@ -18,38 +22,45 @@ export async function LeagueFooter({ site }: { site: Site }) {
   const { league } = site;
   const sp = await db.select().from(sponsors).where(and(eq(sponsors.leagueId, league.id), isNull(sponsors.teamId), eq(sponsors.active, true))).orderBy(asc(sponsors.sortOrder)).limit(24).catch(() => []);
   const social = Object.entries(league.social || {}).filter(([, v]) => !!v) as [string, string][];
-  const groups: { title: string; links: { label: string; to: string; external?: boolean }[] }[] = [
+  // photo albums, and the pages and links the league adds to its menu (Office → Pages & menu)
+  const locale = await siteLocale(league);
+  const t = translator(locale);
+  const [hasPhotos, added] = await Promise.all([hasPublicPhotos(league.id, null), siteMenu(site, locale)]);
+  const groups: { title: string; wide?: boolean; links: { label: string; to: string; external?: boolean }[] }[] = [
     {
-      title: 'League',
+      title: t('League'),
       links: [
-        { label: 'Scores', to: href(site, '/scores') },
-        { label: 'Schedule', to: href(site, '/schedule') },
-        { label: 'Standings', to: href(site, '/standings') },
-        { label: 'Stats', to: href(site, '/stats') },
-        { label: 'Teams', to: href(site, '/teams') },
-        { label: 'News', to: href(site, '/news') },
-        { label: 'Transactions', to: href(site, '/transactions') },
+        { label: t('Scores'), to: href(site, '/scores') },
+        { label: t('Schedule'), to: href(site, '/schedule') },
+        { label: t('Standings'), to: href(site, '/standings') },
+        { label: t('Stats'), to: href(site, '/stats') },
+        { label: t('Teams'), to: href(site, '/teams') },
+        { label: t('News'), to: href(site, '/news') },
+        ...(hasPhotos ? [{ label: t('Photos'), to: href(site, '/photos') }] : []),
+        { label: t('Transactions'), to: href(site, '/transactions') },
       ],
     },
     {
-      title: 'History',
+      title: t('History'),
       links: [
-        { label: 'Records', to: href(site, '/records') },
-        { label: 'Awards', to: href(site, '/awards') },
-        ...(starsOn(league, 'week') || starsOn(league, 'month') ? [{ label: starsOn(league, 'week') ? 'Players of the week' : 'Players of the month', to: href(site, `/players-of-the-week${starsOn(league, 'week') ? '' : '?period=month'}`) }] : []),
-        { label: 'Season archive', to: href(site, '/seasons') },
-        { label: 'Suspensions', to: href(site, '/suspensions') },
-        { label: 'Player lists', to: href(site, '/lists') },
+        { label: t('Records'), to: href(site, '/records') },
+        { label: t('Awards'), to: href(site, '/awards') },
+        ...(starsOn(league, 'week') || starsOn(league, 'month') ? [{ label: starsOn(league, 'week') ? t('Players of the week') : t('Players of the month'), to: href(site, `/players-of-the-week${starsOn(league, 'week') ? '' : '?period=month'}`) }] : []),
+        { label: t('Season archive'), to: href(site, '/seasons') },
+        { label: t('Suspensions'), to: href(site, '/suspensions') },
+        { label: t('Player lists'), to: href(site, '/lists') },
       ],
     },
     {
-      title: 'Fans',
+      title: t('Fans'),
+      wide: true,
       links: [
-        { label: 'Add the schedule to your calendar', to: `/api/v2/leagues/${league.slug}/calendar.ics`, external: true },
-        { label: 'Download the schedule (CSV)', to: `/api/v2/leagues/${league.slug}/schedule?format=csv`, external: true },
-        { label: 'Team websites', to: href(site, '/teams') },
-        { label: 'Player search', to: href(site, '/search') },
-        { label: `About the ${league.shortName || league.name}`, to: href(site, '/about') },
+        { label: t('Add the schedule to your calendar'), to: `/api/v2/leagues/${league.slug}/calendar.ics`, external: true },
+        { label: t('Download the schedule (CSV)'), to: `/api/v2/leagues/${league.slug}/schedule?format=csv`, external: true },
+        { label: t('Team websites'), to: href(site, '/sites') },
+        { label: t('Player search'), to: href(site, '/search') },
+        { label: t('About the {league}', { league: league.shortName || league.name }), to: href(site, '/about') },
+        ...added.map(m => ({ label: m.label, to: m.href, external: m.external })),
       ],
     },
   ];
@@ -58,7 +69,7 @@ export async function LeagueFooter({ site }: { site: Site }) {
       {sp.length > 0 && (
         <section aria-labelledby="partners-title" className="border-t border-line bg-white">
           <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6">
-            <h2 id="partners-title" className="text-center text-sm font-semibold text-slate-500">Our partners</h2>
+            <h2 id="partners-title" className="text-center text-sm font-semibold text-slate-500">{t('Our partners')}</h2>
             <div className="mt-5 flex flex-wrap items-center justify-center gap-x-12 gap-y-5">
               {sp.map(s => {
                 const logo = mediaUrl(s.logoKey);
@@ -88,7 +99,7 @@ export async function LeagueFooter({ site }: { site: Site }) {
               {league.mailingAddress && <address className="pt-1 whitespace-pre-line not-italic opacity-90">{league.mailingAddress}</address>}
             </div>
             {social.length > 0 && (
-              <ul className="mt-5 flex flex-wrap gap-2" aria-label="Follow the league">
+              <ul className="mt-5 flex flex-wrap gap-2" aria-label={t('Follow the league')}>
                 {social.map(([k, v]) => (
                   <li key={k}>
                     <a href={v} target="_blank" rel="noopener noreferrer" className="inline-flex h-9 items-center rounded border border-white/20 px-3 text-sm font-semibold capitalize hover:bg-white/10">
@@ -99,9 +110,9 @@ export async function LeagueFooter({ site }: { site: Site }) {
               </ul>
             )}
           </div>
-          <nav aria-label="Site" className="grid grid-cols-2 gap-8 sm:grid-cols-3 lg:col-span-8">
+          <nav aria-label={t('Site')} className="grid grid-cols-2 gap-8 sm:grid-cols-3 lg:col-span-8">
             {groups.map(gr => (
-              <div key={gr.title} className={gr.title === 'Fans' ? 'col-span-2 sm:col-span-1' : undefined}>
+              <div key={gr.title} className={gr.wide ? 'col-span-2 sm:col-span-1' : undefined}>
                 <h2 className="font-display text-lg font-extrabold uppercase">{gr.title}</h2>
                 <ul className="mt-3 space-y-2 text-sm">
                   {gr.links.map(l => (
@@ -120,7 +131,7 @@ export async function LeagueFooter({ site }: { site: Site }) {
           <div className="mx-auto flex max-w-7xl flex-col gap-2 px-4 py-4 text-xs sm:flex-row sm:items-center sm:justify-between sm:px-6">
             <p className="opacity-70">© {new Date().getFullYear()} {league.name}</p>
             <p className="opacity-80">
-              Powered by{' '}
+              {t('Powered by')}{' '}
               <a href={env.appUrl} className="inline-flex items-center gap-1.5 align-middle font-semibold hover:underline">
                 <PlatformMark size={16} lazy />{await platformName()}
               </a>

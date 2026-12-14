@@ -4,8 +4,10 @@
 import { CheckCircle2, X, XCircle } from 'lucide-react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
+import { useT } from '@/lib/i18n/client';
 
 export function Flash() {
+  const t = useT();
   const params = useSearchParams();
   const router = useRouter();
   const pathname = usePathname();
@@ -21,8 +23,8 @@ export function Flash() {
     next.delete('err');
     const qs = next.toString();
     router.replace(`${pathname}${qs ? `?${qs}` : ''}`, { scroll: false });
-    const t = setTimeout(() => setMsg(null), err ? 9000 : 4000);
-    return () => clearTimeout(t);
+    const timer = setTimeout(() => setMsg(null), err ? 9000 : 4000);
+    return () => clearTimeout(timer);
   }, [params, pathname, router]);
 
   if (!msg) return null;
@@ -35,7 +37,7 @@ export function Flash() {
       >
         <Icon className="mt-0.5 size-4 shrink-0" aria-hidden />
         <span>{msg.text}</span>
-        <button type="button" onClick={() => setMsg(null)} className="-mr-1 ml-2 rounded p-0.5 opacity-70 hover:opacity-100" aria-label="Dismiss">
+        <button type="button" onClick={() => setMsg(null)} className="-mr-1 ml-2 rounded p-0.5 opacity-70 hover:opacity-100" aria-label={t('Dismiss')}>
           <X className="size-4" />
         </button>
       </div>

@@ -19,11 +19,12 @@ import { adminOffice } from '@/lib/people/context';
 import { leagueSuspensions, leagueTeams, reviewQueue, teamAbbr } from '@/lib/people/discipline';
 import { STATE_LABEL } from '@/lib/people/suspensions';
 import { dismissPenalty, undoReview } from './actions';
+import { PendingSuspensions } from './PendingSuspensions';
 import { disciplineTabs } from './tabs';
 
 export const metadata: Metadata = { title: 'Discipline' };
 
-const STATE_TONE = { active: 'red', upcoming: 'amber', served: 'green', lifted: 'blue', rescinded: 'neutral' } as const;
+const STATE_TONE = { active: 'red', upcoming: 'amber', served: 'green', lifted: 'blue', rescinded: 'neutral', pending: 'purple' } as const;
 
 export default async function DisciplinePage({ params }: PageProps<'/office/[league]/discipline'>) {
   const o = await adminOffice((await params).league);
@@ -48,6 +49,8 @@ export default async function DisciplinePage({ params }: PageProps<'/office/[lea
   ]);
   const abbr = (id: number | null) => teamAbbr(id ? teamMap.get(id) : null);
   const current = all.filter(s => s.current);
+  // automatic suspensions waiting for the office, oldest first
+  const pending = all.filter(s => s.state === 'pending').sort((a, b) => a.id - b.id);
   const reportGames = open.length
     ? new Map((await db.select({ id: games.id, date: games.date, home: games.homeTeamId, away: games.awayTeamId }).from(games)
       .where(and(eq(games.leagueId, league.id), inArray(games.id, open.map(r => r.gameId))))).map(g => [g.id, g]))
@@ -67,7 +70,7 @@ export default async function DisciplinePage({ params }: PageProps<'/office/[lea
           </>
         )}
       />
-      <SectionTabs tabs={disciplineTabs(o.base, { review: queue.length, reports: open.length })} active="overview" />
+      <SectionTabs tabs={disciplineTabs(o.base, { review: queue.length, reports: open.length, pending: pending.length })} active="overview" />
 
       <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label="Serving now" value={current.filter(s => s.state === 'active').length} />
@@ -78,6 +81,7 @@ export default async function DisciplinePage({ params }: PageProps<'/office/[lea
 
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <div className="grid min-w-0 grid-cols-1 content-start gap-6">
+          <PendingSuspensions slug={league.slug} base={o.base} list={pending} abbr={id => abbr(id)} from="overview" />
           <Card>
             <CardHeader title="Waiting for review" subtitle={`Penalties of ${league.rules.reviewMinutes} minutes or more, the misconducts, and the lengths and infractions marked for review.`} />
             {queue.length === 0 ? (

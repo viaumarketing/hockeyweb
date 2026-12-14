@@ -1,5 +1,6 @@
 // The demo simulator's step: what a scorekeeper would do next in a demo game, as console commands.
-// Starts the game at puck drop, runs the clock, records shots, penalties and goals (power plays
+// Starts the game at puck drop, runs the clock, records shots (with where they came from, missed
+// and blocked ones too, when the league records shot locations), penalties and goals (power plays
 // and empty nets included), pulls a goalie late in a close game, plays intermissions, overtime and
 // shootouts, types in each player's numbers, then makes the game final with three stars and the
 // signed game sheet. Pure and seeded (the random numbers are given), so it is tested like the
@@ -8,6 +9,7 @@
 import { demoCounts } from '@/lib/hockey/demo-counts';
 import type { Command } from './commands';
 import { linkedExtras, shootoutTally } from './reducer';
+import { demoSpot } from './spots';
 import { currentGoalie, lastRealGoalie, suggestStrength } from './strength';
 import { periodLen, remainingMs } from './time';
 import type { RosterPlayer, Sheet, SheetEvent, SheetRules, Strength } from './types';
@@ -207,9 +209,16 @@ export function simulateStep(sheet: Sheet, rules: SheetRules, roster: RosterPlay
       const home = teamId === g.homeTeamId;
       const sk = skaters(teamId);
       if (!sk.length) continue;
-      // a shot (forwards shoot more)
+      // a shot (forwards shoot more); where the league records where shots come from, its spot, and
+      // now and then a shot that missed the net or was blocked
       if (r() < (28 / 3) * k * (home ? 1.06 : 0.96)) {
-        out.push({ type: 'shots.adjust', teamId, period: g.period, delta: 1, playerId: weighted(sk, p => (p.position === 'D' ? 0.55 : 1)).playerId });
+        const shooter = weighted(sk, p => (p.position === 'D' ? 0.55 : 1)).playerId;
+        if (rules.shotMap) out.push(spotAdd(teamId, 'shot', at, shooter));
+        else out.push({ type: 'shots.adjust', teamId, period: g.period, delta: 1, playerId: shooter });
+      }
+      if (rules.shotMap && r() < (28 / 3) * k * 0.65) {
+        const kind = r() < 0.6 ? 'miss' : 'block';
+        out.push(spotAdd(teamId, kind, at, weighted(sk, p => (p.position === 'D' ? (kind === 'block' ? 1.4 : 0.7) : 1)).playerId));
       }
       // a penalty: mostly minors from the league's own list
       if (r() < (4.5 / 3) * k) {
@@ -250,7 +259,16 @@ export function simulateStep(sheet: Sheet, rules: SheetRules, roster: RosterPlay
       onIceFor: onIce(sk, [scorer.playerId, a1?.playerId, a2?.playerId], forCount),
       onIceAgainst: onIce(skaters(other(teamId)), [], againstCount),
       addShot: true, shooterShot: true,
+      // where it was scored from (an empty net is scored from further out)
+      ...(rules.shotMap ? { spot: demoSpot(strength === 'EN' ? 'shot' : 'goal', r) } : {}),
     };
+  }
+
+  // a shot's spot on the ice; the shooter only once the team's lineup is on the sheet (a spot's
+  // shooter dresses)
+  function spotAdd(teamId: number, kind: 'shot' | 'miss' | 'block', elapsed: number, shooter: number): Extract<Command, { type: 'spot.add' }> {
+    const inLineup = sheet.lineup.some(l => l.teamId === teamId && l.playerId === shooter);
+    return { type: 'spot.add', teamId, period: g.period, elapsed, ...demoSpot(kind, r), kind, playerId: inLineup ? shooter : null };
   }
 
   // skaters on the ice: the players in on the goal, two defencemen, then forwards

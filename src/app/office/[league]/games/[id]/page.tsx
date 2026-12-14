@@ -11,11 +11,14 @@ import { BoxScore } from '@/components/office/BoxScore';
 import { GameForm } from '@/components/office/GameForm';
 import { DisciplineCard, RecapCard, ResultCard } from '@/components/office/GameOfficeCards';
 import { GameStatus } from '@/components/office/GameList';
+import { SpiideoGameNote } from '@/components/office/spiideo/SpiideoGameNote';
 import { ButtonLink } from '@/components/ui/Button';
 import { Card, CardBody, CardHeader } from '@/components/ui/Card';
 import { Notice } from '@/components/ui/Notice';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { SubmitButton } from '@/components/ui/SubmitButton';
+import { overlayAddress } from '@/components/video/score-bar/data';
+import { ScoreBarBox } from '@/components/video/score-bar/ScoreBarBox';
 import { canScoreGame } from '@/lib/auth/permissions';
 import { formatDay, formatTime, relativeTime } from '@/lib/dates';
 import { gameDetail, leagueTeams } from '@/lib/hockey/queries';
@@ -146,6 +149,8 @@ export default async function GamePage({ params }: PageProps<'/office/[league]/g
                     </dd>
                   </div>
                 )}
+                {/* streamed by a Spiideo camera: a line saying so, with its setup (src/components/office/spiideo) */}
+                <SpiideoGameNote league={o.league} game={g} viewer={o.viewer} />
                 {g.notes && (
                   <div className="sm:col-span-2">
                     <dt className="eyebrow">Notes</dt>
@@ -253,7 +258,9 @@ export default async function GamePage({ params }: PageProps<'/office/[league]/g
             <Card>
               <CardHeader
                 title="Officials"
-                action={<ButtonLink href={`${b}/officials/assign?from=${g.date}#game-${g.id}`} variant="ghost" size="xs" icon={<Whistle className="size-3.5" aria-hidden />}>Assign</ButtonLink>}
+                action={o.isAdmin
+                  ? <ButtonLink href={`${b}/officials/games/${g.id}`} variant="ghost" size="xs" icon={<Whistle className="size-3.5" aria-hidden />}>{crew.length ? 'Crew & pay' : 'Assign'}</ButtonLink>
+                  : <ButtonLink href={`${b}/officials/assign?from=${g.date}#game-${g.id}`} variant="ghost" size="xs" icon={<Whistle className="size-3.5" aria-hidden />}>Assign</ButtonLink>}
               />
               <CardBody>
                 {crew.length ? (
@@ -268,6 +275,11 @@ export default async function GamePage({ params }: PageProps<'/office/[league]/g
                 ) : <p className="text-sm text-slate-500">No officials assigned.</p>}
               </CardBody>
             </Card>
+          )}
+
+          {/* the overlay for the stream (src/components/video/score-bar) */}
+          {(g.status === 'scheduled' || g.status === 'live') && (
+            <ScoreBarBox address={overlayAddress(slug, g.id)} subtitle="This game’s score, clock and power plays, live over your video." />
           )}
 
           {o.isAdmin && changes.length > 0 && (

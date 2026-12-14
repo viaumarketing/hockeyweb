@@ -1,7 +1,8 @@
 // What the console checks before puck drop and before the game is made final: things the
 // scorekeeper may have missed (no goalie dressed, a goal without a scorer...). Warnings only: the
 // scorekeeper decides. Pure, so the console shows them at once and the tests run them freely.
-import type { ConsoleSuspension, RosterPlayer, Sheet, SheetRules } from './types';
+import { dressedProblems } from './limits';
+import type { ConsoleSubmission, ConsoleSuspension, RosterPlayer, Sheet, SheetLineupRules, SheetRules } from './types';
 
 export interface Check {
   /** warn: worth a look before going on | ok: all good */
@@ -24,13 +25,18 @@ export function dressedFor(sheet: Pick<Sheet, 'lineup'>, roster: RosterPlayer[],
   return roster.filter(r => r.teamId === teamId && r.status === 'active' && !r.suspended);
 }
 
-/** Before puck drop, for each team: a goalie, enough skaters, the starting goalie, who is suspended. */
+/**
+ * Before puck drop, for each team: a goalie, enough skaters, the starting goalie, who is suspended,
+ * the league's limits on the players dressed, and a lineup the team sent that isn't used yet.
+ */
 export function pregameChecks(
   sheet: Pick<Sheet, 'lineup' | 'game'>, roster: RosterPlayer[], teams: TeamLite[], starters: Record<number, number | null>,
   suspensions: ConsoleSuspension[], crew: { name: string }[],
+  more: { lineup?: SheetLineupRules; submissions?: ConsoleSubmission[] } = {},
 ): Check[] {
   const out: Check[] = [];
   for (const t of teams) {
+    const from = out.length;
     const dressed = dressedFor(sheet, roster, t.id);
     const goalies = dressed.filter(p => p.position === 'G');
     const skaters = dressed.length - goalies.length;
@@ -46,7 +52,10 @@ export function pregameChecks(
       const playing = s.playerId != null && sheet.lineup.some(l => l.playerId === s.playerId);
       out.push({ tone: 'warn', text: `${t.abbr}: ${s.who} is suspended (${s.note}: ${s.why})${playing ? ' but is in the lineup' : ''}.` });
     }
-    if (goalies.length && skaters >= 6 && starter && !out.some(c => c.text.startsWith(`${t.abbr}:`))) {
+    for (const p of dressedProblems(more.lineup, dressed)) out.push({ tone: 'warn', text: `${t.abbr}: ${p.message}.` });
+    const sent = more.submissions?.find(x => x.teamId === t.id && !x.appliedAt);
+    if (sent) out.push({ tone: 'warn', text: `${t.abbr} sent its lineup (${sent.by}). Look at it in the lineup below.` });
+    if (goalies.length && skaters >= 6 && starter && out.length === from) {
       out.push({ tone: 'ok', text: `${t.abbr}: ${skaters} skaters and ${goalies.length} ${goalies.length === 1 ? 'goalie' : 'goalies'} dressed.` });
     }
   }

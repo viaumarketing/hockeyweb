@@ -10,9 +10,12 @@ import { drafts, games, starPicks, teams, trades, tradeTeams, videoViews, waiver
 import { cached, scopes } from '@/lib/cache';
 import { addDays, todayIn } from '@/lib/dates';
 import type { League, SeasonRow } from '@/lib/leagues';
-import { openReportCount, reviewQueue } from '@/lib/people/discipline';
+import { openReportCount, pendingSuspensionCount, reviewQueue } from '@/lib/people/discipline';
 import type { ActionItem } from './dashboard';
+import { crewsWithAwayOfficial } from './officials';
 import { playoffState } from './playoffs';
+import { problemsByTeam } from './roster-limits';
+import { signupsToReview } from '@/lib/registration/counts';
 
 export interface Attention {
   /** trades every team accepted, waiting for the league */
@@ -35,6 +38,14 @@ export interface Attention {
   liveDraft: { id: number; name: string; slug: string } | null;
   /** people watching live video now */
   watching: number;
+  /** teams over one of the league's roster limits this season, with what they are over (roster-limits.ts) */
+  overRosterLimits: { teamId: number; name: string; abbr: string; problems: string[] }[];
+  /** automatic suspensions waiting for the office to confirm them (status pending) */
+  suspensionsToConfirm: number;
+  /** registrations sent (and paid) that the league hasn't decided on (src/lib/registration) */
+  registrationsToReview: number;
+  /** games of the next two weeks with an official on the crew who marked the day away (officials.ts) */
+  officialsAway: number;
 }
 
 const UNSIGNED_AFTER_DAYS = 7;
@@ -66,6 +77,18 @@ async function compute(league: League, season: SeasonRow | null, now: Date): Pro
     db.selectDistinct({ period: starPicks.period, start: starPicks.startsOn }).from(starPicks)
       .where(and(eq(starPicks.leagueId, league.id), isNull(starPicks.approvedAt), isNotNull(starPicks.playerId), gte(starPicks.endsOn, addDays(today, -60)))),
   ]);
+  // the roster limits and the automatic suspensions
+  const [overLimits, suspensionsToConfirm] = await Promise.all([
+    season ? problemsByTeam(league, season).catch(() => new Map<number, never[]>()) : new Map<number, never[]>(),
+    pendingSuspensionCount(league.id).catch(() => 0),
+  ]);
+  const overNames = overLimits.size
+    ? await db.select({ id: teams.id, city: teams.city, name: teams.name, abbr: teams.abbr }).from(teams)
+      .where(and(eq(teams.leagueId, league.id), inArray(teams.id, [...overLimits.keys()])))
+    : [];
+  const overRosterLimits = overNames.map(t => ({
+    teamId: t.id, name: `${t.city || ''} ${t.name}`.trim(), abbr: t.abbr || t.name, problems: (overLimits.get(t.id) ?? []).map(p => p.message),
+  })).sort((x, y) => x.name.localeCompare(y.name));
   const claimable: Record<number, number> = {};
   for (const w of open) {
     for (const t of teamRows) if (t.id !== w.teamId && !(w.claimed ?? []).includes(t.id)) claimable[t.id] = (claimable[t.id] ?? 0) + 1;
@@ -85,6 +108,10 @@ async function compute(league: League, season: SeasonRow | null, now: Date): Pro
     },
     liveDraft: live[0] ?? null,
     watching: watching[0]?.n ?? 0,
+    overRosterLimits,
+    suspensionsToConfirm,
+    registrationsToReview: await signupsToReview(league.id).catch(() => 0),
+    officialsAway: await crewsWithAwayOfficial(league.id, today).catch(() => 0),
   };
 }
 
@@ -110,8 +137,11 @@ export function officeBadges(a: Attention, who: Who): Record<string, string | nu
     if (a.nextRound) b.playoffs = '!';
     if (a.openReports + a.reviewPenalties) b.discipline = a.openReports + a.reviewPenalties;
     if (a.starsToApprove.week + a.starsToApprove.month) b.awards = a.starsToApprove.week + a.starsToApprove.month;
+    if (a.suspensionsToConfirm) b.discipline = Number(b.discipline ?? 0) + a.suspensionsToConfirm;
+    if (a.registrationsToReview) b.registration = a.registrationsToReview;
   }
   if ((who.isAdmin || who.isScorekeeper) && a.unsignedSheets) b.games = a.unsignedSheets;
+  if ((who.isAdmin || who.isScorekeeper) && a.officialsAway) b.officials = a.officialsAway;
   if (a.liveDraft) b.drafts = 'Live';
   return b;
 }
@@ -150,12 +180,32 @@ export function attentionItems(a: Attention, who: Who, base: string): ActionItem
     items.push({ key: 'unsigned', tone: 'warning', count: a.unsignedSheets, href: `${base}/games?status=unsigned`,
       title: `${plural(a.unsignedSheets, 'game sheet')} not signed`, detail: `Final for more than ${UNSIGNED_AFTER_DAYS} days and still waiting for the sign-off.` });
   }
+  if ((who.isAdmin || who.isScorekeeper) && a.officialsAway) {
+    items.push({ key: 'officials-away', tone: 'warning', count: a.officialsAway, href: `${base}/officials/availability`,
+      title: `${plural(a.officialsAway, 'crew')} with an official who’s away`, detail: 'In the next two weeks, an official on these crews marked the day as one they can’t work: find a replacement.' });
+  }
   for (const period of ['week', 'month'] as const) {
     const n = a.starsToApprove[period];
     if (!who.isAdmin || !n) continue;
     items.push({ key: `stars-${period}`, tone: 'info', count: n, href: `${base}/awards/stars${period === 'month' ? '?period=month' : ''}`,
       title: n === 1 ? `Players of the ${period} to approve` : `Players of the ${period} to approve: ${n} ${period}s`,
       detail: 'The stats picked them: check them, swap any you like, and approve them for the site.' });
+  }
+  if (who.isAdmin && a.suspensionsToConfirm) {
+    items.push({ key: 'auto-suspensions', tone: 'warning', count: a.suspensionsToConfirm, href: `${base}/discipline/suspensions`,
+      title: 'Automatic suspensions to confirm', detail: 'A rule suspended these players: confirm or dismiss each one. Until then they may play.' });
+  }
+  if (who.isAdmin && a.registrationsToReview) {
+    items.push({ key: 'registrations', tone: 'warning', count: a.registrationsToReview, href: `${base}/registration`,
+      title: 'Registrations to review', detail: 'People registered on the website: approve each one, put them on the waiting list, or decline.' });
+  }
+  // a team manager: their own teams
+  const overTeams = who.isAdmin ? a.overRosterLimits : a.overRosterLimits.filter(t => who.teamIds.includes(t.teamId));
+  if (overTeams.length) {
+    items.push({ key: 'roster-limits', tone: 'warning', count: overTeams.length,
+      href: overTeams.length === 1 ? `${base}/teams/${overTeams[0].teamId}/roster` : `${base}/teams`,
+      title: 'Teams over a roster limit',
+      detail: overTeams.map(t => `${t.abbr}: ${t.problems.join(', ')}`).join(' · ') });
   }
   if (a.liveDraft) {
     items.push({ key: 'draft', tone: 'info', count: 1, href: `${base}/drafts`, title: `${a.liveDraft.name} is live`, detail: 'The draft is on now.' });

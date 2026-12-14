@@ -11,7 +11,8 @@ import { invalidateLeague } from '@/lib/cache';
 import { f, parseForm, withFlash, type FormState } from '@/lib/forms';
 import { actorFor, office, officeAdmin, requireTeam, toId } from '@/lib/office/context';
 import { failed, field } from '@/lib/office/form';
-import { saveImage, UploadError } from '@/lib/storage';
+import { deleteObject, saveImage, UploadError } from '@/lib/storage';
+import { storeHeadshot } from '@/lib/site/photos';
 import { cleanUrl, slugify } from '@/lib/text';
 import { teamLimitProblem } from '@/lib/billing/standing';
 
@@ -176,7 +177,20 @@ const staffSchema = z.object({
   role: f.required('A role', 60),
   email: z.union([z.literal(''), f.email()]).optional().transform(v => v || null),
   phone: f.optional(40),
+  bio: f.optional(1000).transform(v => (v ? v.replace(/\r\n?/g, '\n') : null)),
 });
+
+/** A head shot no other staff member uses any more: out of the file store. */
+async function dropHeadshot(leagueId: number, key: string | null | undefined): Promise<void> {
+  if (!key) return;
+  const [still] = await db.select({ id: staff.id }).from(staff).where(and(eq(staff.leagueId, leagueId), eq(staff.photoKey, key))).limit(1);
+  if (still) return;
+  try {
+    await deleteObject(key);
+  } catch (err) {
+    console.warn(`[staff] ${key} stays in storage:`, (err as Error).message);
+  }
+}
 
 export async function addStaff(slug: string, teamId: number, _prev: FormState, fd: FormData): Promise<FormState> {
   const o = await office(slug);
@@ -185,29 +199,61 @@ export async function addStaff(slug: string, teamId: number, _prev: FormState, f
   if (!r.ok) return r.state;
   const [team] = await db.select({ id: teams.id }).from(teams).where(and(eq(teams.id, teamId), eq(teams.leagueId, o.league.id))).limit(1);
   if (!team) return failed(fd, 'That team is gone.');
+  let photoKey: string | null = null;
+  try {
+    photoKey = await storeHeadshot(o.league.id, fileOf(fd, 'photo'));
+  } catch (e) {
+    if (e instanceof UploadError) return failed(fd, e.message, { photo: e.message });
+    throw e;
+  }
   const [{ n }] = await db.select({ n: count() }).from(staff).where(eq(staff.teamId, team.id));
   await withActor(await actorFor(o, `teams/${team.id}`), async tx => {
-    await tx.insert(staff).values({ leagueId: o.league.id, teamId: team.id, ...r.data, sortOrder: Number(n) });
+    await tx.insert(staff).values({ leagueId: o.league.id, teamId: team.id, ...r.data, photoKey, sortOrder: Number(n) });
   });
   invalidateLeague(o.league.id);
   redirect(withFlash(`${o.base}/teams/${team.id}#staff`, { ok: `${r.data.name} added to the staff.` }));
 }
 
+/** An uploaded file of a form, or null when none was chosen. */
+function fileOf(fd: FormData, name: string): File | null {
+  const v = fd.get(name);
+  return v && typeof v !== 'string' && v.size > 0 ? v : null;
+}
+
 export async function saveStaff(slug: string, teamId: number, staffId: number, fd: FormData): Promise<void> {
   const o = await office(slug);
   requireTeam(o, teamId);
+  const back = `${o.base}/teams/${teamId}#staff`;
   const name = field(fd, 'name', 80);
   const role = field(fd, 'role', 60);
   const email = field(fd, 'email', 254).toLowerCase();
-  if (!name || !role) redirect(withFlash(`${o.base}/teams/${teamId}#staff`, { err: 'A staff member needs a name and a role.' }));
-  if (email && !z.email().safeParse(email).success) redirect(withFlash(`${o.base}/teams/${teamId}#staff`, { err: `“${email}” isn’t an email address.` }));
+  if (!name || !role) redirect(withFlash(back, { err: 'A staff member needs a name and a role.' }));
+  if (email && !z.email().safeParse(email).success) redirect(withFlash(back, { err: `“${email}” isn’t an email address.` }));
+  const [was] = await db.select({ id: staff.id, photoKey: staff.photoKey }).from(staff)
+    .where(and(eq(staff.id, staffId), eq(staff.teamId, teamId), eq(staff.leagueId, o.league.id))).limit(1);
+  if (!was) redirect(withFlash(back, { err: 'That staff member is gone.' }));
+  const bioRaw = String(fd.get('bio') ?? '').replace(/\r\n?/g, '\n').trim();
+  if (bioRaw.length > 1000) redirect(withFlash(back, { err: `${name}’s bio is too long: keep it under 1,000 characters.` }));
+  // the head shot: a new one, none, or the one they had
+  let photoKey = was.photoKey;
+  try {
+    const upload = await storeHeadshot(o.league.id, fileOf(fd, 'photo'));
+    if (upload) photoKey = upload;
+    else if (field(fd, 'removePhoto', 3) === 'on') photoKey = null;
+  } catch (e) {
+    if (e instanceof UploadError) redirect(withFlash(back, { err: `${name}’s photo: ${e.message}` }));
+    throw e;
+  }
   const order = Number.parseInt(field(fd, 'sortOrder', 4), 10);
   await withActor(await actorFor(o, `teams/${teamId}`), async tx => {
-    await tx.update(staff).set({ name, role, email: email || null, phone: field(fd, 'phone', 40) || null, sortOrder: Number.isFinite(order) ? order : 0 })
-      .where(and(eq(staff.id, staffId), eq(staff.teamId, teamId), eq(staff.leagueId, o.league.id)));
+    await tx.update(staff).set({
+      name, role, email: email || null, phone: field(fd, 'phone', 40) || null, sortOrder: Number.isFinite(order) ? order : 0,
+      bio: bioRaw || null, photoKey,
+    }).where(and(eq(staff.id, was.id), eq(staff.teamId, teamId), eq(staff.leagueId, o.league.id)));
   });
+  if (was.photoKey && was.photoKey !== photoKey) await dropHeadshot(o.league.id, was.photoKey);
   invalidateLeague(o.league.id);
-  redirect(withFlash(`${o.base}/teams/${teamId}#staff`, { ok: `${name} saved.` }));
+  redirect(withFlash(back, { ok: `${name} saved.` }));
 }
 
 export async function deleteStaff(slug: string, teamId: number, staffId: number): Promise<void> {
@@ -218,6 +264,7 @@ export async function deleteStaff(slug: string, teamId: number, staffId: number)
   await withActor(await actorFor(o, `teams/${teamId}`), async tx => {
     await tx.delete(staff).where(eq(staff.id, s.id));
   });
+  await dropHeadshot(o.league.id, s.photoKey);
   invalidateLeague(o.league.id);
   redirect(withFlash(`${o.base}/teams/${teamId}#staff`, { ok: `${s.name} removed from the staff.` }));
 }

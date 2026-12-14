@@ -81,17 +81,18 @@ export interface Names {
 // ---- What is where ----
 
 export const AREAS = {
-  games: { label: 'Games and scores', tables: ['games', 'game_events', 'goal_on_ice', 'game_shots', 'game_lineups', 'game_player_stats', 'game_officials', 'game_signoffs', 'officials'] },
+  games: { label: 'Games and scores', tables: ['games', 'game_events', 'goal_on_ice', 'game_shots', 'game_lineups', 'game_player_stats', 'game_officials', 'game_signoffs', 'officials', 'official_blackouts', 'lineup_submissions'] },
   rosters: { label: 'Rosters and players', tables: ['roster_entries', 'roster_moves', 'players', 'staff', 'rookie_seasons'] },
-  discipline: { label: 'Discipline', tables: ['suspensions', 'penalty_reviews', 'incident_reports'] },
+  discipline: { label: 'Discipline', tables: ['suspensions', 'suspension_rules', 'penalty_reviews', 'incident_reports'] },
   movement: { label: 'Trades, waivers, lists and drafts', tables: ['trades', 'trade_items', 'waivers', 'waiver_claims', 'player_lists', 'list_entries', 'drafts', 'draft_picks'] },
   league: { label: 'Teams, seasons and schedule', tables: ['teams', 'seasons', 'divisions', 'season_teams', 'venues', 'home_dates', 'playoff_teams', 'playoff_series'] },
-  content: { label: 'News, sponsors and media', tables: ['news', 'sponsors', 'media_files'] },
-  awards: { label: 'Awards', tables: ['awards', 'award_types', 'star_picks'] },
+  content: { label: 'News, pages, photos and sponsors', tables: ['news', 'sponsors', 'media_files', 'site_pages', 'site_links', 'photo_albums', 'photos', 'social_accounts'] },
+  awards: { label: 'Awards and fan voting', tables: ['awards', 'award_types', 'star_picks', 'ballots', 'ballot_candidates'] },
   settings: { label: 'Settings and rules', tables: ['leagues', 'league_domains', 'penalty_classes', 'penalty_types', 'penalty_links'] },
   staff: { label: 'Office staff and accounts', tables: ['league_members', 'users'] },
   video: { label: 'Cameras and video', tables: ['cameras', 'videos'] },
   store: { label: 'Passes and packages', tables: ['packages', 'package_leagues', 'package_prices', 'purchases', 'promo_codes'] },
+  registration: { label: 'Registration', tables: ['registration_forms', 'registrations'] },
 } as const;
 export type AreaKey = keyof typeof AREAS;
 export const isArea = (k: unknown): k is AreaKey => typeof k === 'string' && Object.hasOwn(AREAS, k);
@@ -101,7 +102,7 @@ export const HISTORY_TABLES = new Set<string>(Object.values(AREAS).flatMap(a => 
 
 const ROLE_NAMES: Record<string, string> = {
   admin: 'League admin', editor: 'Editor', scorekeeper: 'Scorekeeper', team: 'Team manager',
-  'platform-admin': 'Platform staff', owner: 'Platform staff', fan: '',
+  'platform-admin': 'Platform staff', owner: 'Platform staff', fan: '', official: 'Official', signup: '',
 };
 export const roleName = (r: string | null | undefined) => (r ? ROLE_NAMES[r] ?? r : '');
 
@@ -110,15 +111,21 @@ const SECTIONS: Record<string, string> = {
   news: 'News', sponsors: 'Sponsors', media: 'Media library', discipline: 'Discipline', movement: 'Trades, waivers & lists',
   awards: 'Awards & records', games: 'Games & scoring', schedule: 'Schedule builder', officials: 'Officials',
   seasons: 'Seasons & divisions', teams: 'Teams', players: 'Players & rosters', venues: 'Venues', playoffs: 'Playoffs',
-  video: 'Cameras & video', store: 'Passes & packages', reports: 'Reports',
+  video: 'Cameras & video', store: 'Passes & packages', reports: 'Reports', lineups: 'Lineups', registration: 'Registration',
+  pages: 'Pages & menu', photos: 'Photos', 'fan voting': 'Fan voting', voting: 'Fan voting', 'social media': 'Social media', social: 'Social media', 'player stats': 'Player stats', 'shot locations': 'Player stats',
+  'penalty lengths': 'Penalties', infractions: 'Penalties', 'connected penalties': 'Penalties', 'penalty rules': 'Penalties',
 };
 
 /** Where a save was made, from audit_log.via ("office: news/15", "console", "invitation"). */
 export function whereFrom(via: string | null | undefined): string {
   const v = String(via || '').trim();
   if (!v) return '';
-  const office = /^office:\s*([a-z-]+)/i.exec(v);
-  if (office) return SECTIONS[office[1].toLowerCase()] || humanize(office[1]);
+  const office = /^office:\s*([a-z][a-z -]*?)\s*(?:\/|$)/i.exec(v) || /^office:\s*([a-z-]+)/i.exec(v);
+  if (office) {
+    const where = office[1].toLowerCase();
+    return SECTIONS[where] || SECTIONS[where.split(/[ -]/)[0]] || humanize(office[1]);
+  }
+  if (/^my officiating/i.test(v)) return 'their officials’ page';
   if (/^(console|scoring)/i.test(v)) return 'the scorekeeping console';
   if (/^invitation/i.test(v)) return 'an invitation';
   if (/^import/i.test(v)) return 'a file import';
@@ -144,7 +151,9 @@ const REF: Record<string, string> = {
   trade_id: 'trades', event_id: 'game_events', waiver_id: 'waivers', claim_id: 'waiver_claims', entry_id: 'list_entries',
   pick_id: 'draft_picks',
   user_id: 'users', created_by: 'users', decided_by: 'users', made_by: 'users', placed_by: 'users', ended_by: 'users',
-  added_by: 'users', official_by: 'users', uploaded_by: 'users',
+  added_by: 'users', official_by: 'users', uploaded_by: 'users', submitted_by: 'users', applied_by: 'users',
+  paid_by: 'users', reviewed_by: 'users', updated_by: 'users', rule_id: 'suspension_rules', form_id: 'registration_forms',
+  album_id: 'photo_albums', cover_photo_id: 'photos', ballot_id: 'ballots', connected_by: 'users',
 };
 export const refTable = (col: string): string | null => REF[col] ?? null;
 
@@ -154,15 +163,19 @@ const HIDE = new Set([
   'stripe_product_id', 'stripe_mode', 'stripe_customer_id', 'stripe_checkout_id', 'stripe_subscription_id',
   'stripe_payment_intent_id', 'stripe_coupon_id', 'stripe_promotion_code_id', 'old_inputs', 'ingest', 'state_at',
   'checked_at', 'signature', 'totp_last_step', 'alert_prefs', 'clock_mode', 'times_redeemed', 'key', 'content_type',
-  'size', 'source', 'uploaded_by', 'added_by', 'placed_by', 'made_by', 'kind_label',
+  'size', 'source', 'uploaded_by', 'added_by', 'placed_by', 'made_by', 'kind_label', 'updated_by', 'thumb_key',
+  'width', 'height',
 ]);
+/** Hidden columns a table does show: a camera's source is what sends its picture. */
+const TABLE_SHOW: Record<string, string[]> = { cameras: ['source'] };
+const hiddenCol = (table: string, col: string) => (HIDE.has(col) && !TABLE_SHOW[table]?.includes(col)) || !!TABLE_HIDE[table]?.includes(col);
 /** The columns a table's own lines already say. */
 const TABLE_HIDE: Record<string, string[]> = {
   news: ['kind', 'game_id'],
   media_files: ['league_id'],
   game_events: ['game_id', 'type', 'league_id', 'linked_to_id'],
   rookie_seasons: ['player_id', 'season_id'],
-  suspensions: ['person_type', 'season_id', 'staff_id', 'event_id', 'player_id'],
+  suspensions: ['person_type', 'season_id', 'staff_id', 'event_id', 'player_id', 'rule_id'],
   league_members: ['user_id'],
   roster_entries: ['player_id', 'season_id'],
   game_lineups: ['game_id', 'team_id', 'player_id'],
@@ -173,6 +186,17 @@ const TABLE_HIDE: Record<string, string[]> = {
   trades: ['executed'],
   penalty_reviews: ['event_id', 'decided_by', 'decided_at'],
   incident_reports: ['decided_by', 'decided_at'],
+  suspension_rules: ['active'],
+  official_blackouts: ['official_id'],
+  game_officials: ['paid_by'],
+  lineup_submissions: ['game_id', 'team_id', 'players', 'submitted_by', 'applied_by'],
+  registration_forms: ['questions', 'waivers', 'currency', 'slug'],
+  // personal and medical details stay out of the history
+  registrations: ['answers', 'waivers', 'email', 'user_id', 'purchase_id', 'reviewed_by', 'reviewed_at', 'birthdate', 'currency', 'form_id', 'first_name', 'last_name', 'position'],
+  photos: ['album_id'],
+  ballots: ['groups', 'slug'],
+  ballot_candidates: ['ballot_id', 'group_id', 'player_id'],
+  social_accounts: ['token', 'refresh_token', 'expires_at', 'last_error', 'external_id', 'posts', 'network'],
 };
 
 const LABELS: Record<string, string> = {
@@ -216,6 +240,10 @@ const LABELS: Record<string, string> = {
   totp_enabled_at: 'Two-step sign-in', current_team: 'Current team', overall: 'Overall pick', pick: 'Pick',
   original_team_id: 'Original team', skipped: 'Skipped', effective_date: 'Effective', price_id: 'Price', package_id: 'Package',
   cancel_at_period_end: 'Ends at the end of the period', canceled_at: 'Cancelled', current_period_end: 'Paid until',
+  is_import: 'Import player', fee: 'Fee', expenses: 'Expenses', paid_at: 'Paid', starts_on: 'First day', ends_on: 'Last day',
+  title_fr: 'French title', body_fr: 'French text', menu: 'In the menu', label_fr: 'French label', taken_on: 'Date',
+  cover_photo_id: 'Cover photo', caption: 'Caption', photographer: 'Photographer', submitted_at: 'Sent',
+  applied_at: 'Used by the scorekeeper', rule_id: 'Automatic rule',
 };
 const TABLE_LABELS: Record<string, Record<string, string>> = {
   leagues: { name: 'League name', status: 'Status' },
@@ -230,13 +258,32 @@ const TABLE_LABELS: Record<string, Record<string, string>> = {
   roster_moves: { kind: 'Move' },
   waivers: { status: 'Status' },
   purchases: { amount: 'Amount', label: 'What' },
+  suspension_rules: { name: 'Name', penalty_class_id: 'Penalty length', count: 'Penalties that trigger it', kind: 'Length', games: 'Games', step_up: 'More games each time after', review: 'The office confirms first' },
+  lineup_submissions: { note: 'Note for the scorekeeper' },
+  registration_forms: { title: 'Title', intro: 'Introduction', capacity: 'Spots', opens_at: 'Opens', closes_at: 'Closes', auto_approve: 'Approves sign-ups by itself', season_id: 'Season', team_id: 'Team' },
+  registrations: { team_id: 'Placed on', player_id: 'Player', paid_at: 'Paid', note: 'Office note', amount: 'Fee' },
+  site_pages: { title: 'Title', status: 'Status', team_id: 'Site' },
+  site_links: { label: 'Label', team_id: 'Site' },
+  photo_albums: { title: 'Title', status: 'Status', team_id: 'Team', game_id: 'Game', published_at: 'Published' },
+  ballots: { title: 'Title', intro: 'Introduction', listed: 'Only listed players', daily: 'Fans vote once a day', results: 'Results shown', opens_at: 'Opens', closes_at: 'Closes', status: 'Status', season_id: 'Season' },
+  staff: { photo_key: 'Photo', bio: 'Bio' },
+  cameras: { source: 'What sends the picture' },
 };
 const label = (table: string, col: string) => TABLE_LABELS[table]?.[col] || LABELS[col] || humanize(col);
 
 const WORDS: Record<string, Record<string, string>> = {
   'games.status': { scheduled: 'scheduled', live: 'being played', final: 'final', postponed: 'postponed', cancelled: 'cancelled' },
   'news.status': { draft: 'a draft', published: 'published' },
-  'suspensions.status': { active: 'in effect', lifted: 'lifted', rescinded: 'rescinded' },
+  'suspensions.status': { active: 'in effect', lifted: 'lifted', rescinded: 'rescinded', pending: 'waiting for the office' },
+  'suspension_rules.kind': { games: 'a number of games', indefinite: 'indefinite' },
+  'registrations.status': { pending_payment: 'not paid', submitted: 'to review', approved: 'approved', waitlist: 'on the waiting list', rejected: 'declined', cancelled: 'cancelled' },
+  'registration_forms.status': { draft: 'a draft', open: 'open', closed: 'closed' },
+  'registration_forms.kind': { season: 'season registration', tryout: 'tryout', camp: 'camp', other: 'registration' },
+  'site_pages.status': { draft: 'a draft', published: 'published' },
+  'photo_albums.status': { draft: 'a draft', published: 'published' },
+  'ballots.status': { draft: 'a draft', open: 'open', closed: 'closed' },
+  'ballots.results': { live: 'while voting is open', after: 'once voting closes', office: 'only to the office' },
+  'cameras.source': { spiideo: 'a Spiideo camera', encoder: 'streaming software or a hardware encoder', phone: 'a phone', other: 'something else' },
   'suspensions.kind': { games: 'a number of games', date: 'until a date', indefinite: 'indefinite' },
   'suspensions.person_type': { player: 'player', staff: 'team staff', other: 'someone else' },
   'roster_entries.status': Object.fromEntries(Object.entries(ROSTER_STATUS_LABEL).map(([k, v]) => [k, v.toLowerCase()])),
@@ -262,8 +309,11 @@ const WORDS: Record<string, Record<string, string>> = {
   scope: { selected: 'the chosen leagues', all: 'every league' },
 };
 
-const LONG_TEXT = new Set(['about', 'body', 'bio', 'description', 'tickets_info', 'notes', 'note', 'decision_note', 'end_note', 'league_note', 'summary', 'reason']);
-const MONEY = new Set(['amount', 'amount_off']);
+/** An empty value in words, where "none" would read oddly. */
+const EMPTY_WORDS: Record<string, string> = { 'cameras.source': 'not said' };
+
+const LONG_TEXT = new Set(['about', 'body', 'bio', 'description', 'tickets_info', 'notes', 'note', 'decision_note', 'end_note', 'league_note', 'summary', 'reason', 'intro', 'body_fr']);
+const MONEY = new Set(['amount', 'amount_off', 'fee', 'expenses']);
 const COLOR = /_colou?r$/;
 const CUT = 2000;
 
@@ -318,13 +368,15 @@ function nameOf(N: Names, table: string, id: unknown): string {
     case 'suspensions': { const s = N.get(table, id); return s ? `${str(s.person_name)}’s suspension` : 'a suspension since deleted'; }
     case 'package_prices': return str(N.get(table, id)?.label) || 'a price since deleted';
     case 'waivers': return full(N.get(table, id)) || 'a waiver since ended';
+    case 'registration_forms': case 'photo_albums': case 'ballots': return str(N.get(table, id)?.title) || 'one since deleted';
+    case 'photos': { const p = N.get(table, id); return p ? (p.caption ? `the photo “${short(str(p.caption), 60)}”` : 'a photo') : 'a photo since deleted'; }
     default: return str(N.get(table, id)?.name) || 'one since deleted';
   }
 }
 
 /** One value as words: "Jordan Smith", "Sat, Dec 5, 2026", "power play", "yes". */
 export function valueText(table: string, col: string, v: unknown, N: Names, row?: Data | null): string {
-  if (empty(v)) return 'none';
+  if (empty(v)) return EMPTY_WORDS[`${table}.${col}`] ?? 'none';
   const ref = REF[col];
   if (ref) return nameOf(N, ref, v);
   if (typeof v === 'boolean') return v ? 'yes' : 'no';
@@ -358,11 +410,21 @@ const SETTING_LABELS: Record<string, string> = {
   'video.gamePass.amount': 'Single-game pass price', 'video.gamePass.currency': 'Single-game pass currency',
   apGameLimit: 'Affiliate player game limit', reviewMinutes: 'Penalty minutes that need a review',
   'recaps.mode': 'Game recaps', 'recaps.writer': 'Recaps written by', defaultGameTime: 'Usual puck drop',
+  'roster.maxPlayers': 'Most players on a roster', 'roster.maxGoalies': 'Most goalies on a roster',
+  'roster.maxOverage': 'Most overage players', 'roster.overageAge': 'Overage from age', 'roster.maxImports': 'Most import players',
+  'roster.maxDressedSkaters': 'Most skaters dressed', 'roster.maxDressedGoalies': 'Most goalies dressed',
+  'roster.enforce': 'Over a roster limit', 'lineups.teams': 'Teams send their lineups before games',
+  'lineups.lockMinutes': 'Lineups lock (minutes before the start)', shotMap: 'Shot locations',
+  'officiating.currency': 'Officials’ pay currency', 'languages.default': 'Website language',
+  'languages.switcher': 'Visitors can switch between English and French', 'fanVote.game': 'Fans vote for the player of the game',
+  'fanVote.hours': 'Fan voting stays open (hours after the game)',
 };
 const SETTING_WORDS: Record<string, Record<string, string>> = {
   'video.access': { free: 'everyone', account: 'anyone signed in', package: 'pass and package holders' },
   'recaps.mode': { draft: 'written as drafts', publish: 'published right away', off: 'not written' },
   'recaps.writer': { template: 'the built-in writer', claude: 'Claude' },
+  'roster.enforce': { warn: 'warn', block: 'don’t allow it' },
+  'languages.default': { en: 'English', fr: 'French' },
 };
 
 function flatten(o: unknown, prefix = '', out: Record<string, unknown> = {}): Record<string, unknown> {
@@ -377,6 +439,7 @@ function settingText(path: string, v: unknown, settings: Data | null): string {
   if (path === 'tiebreakers' && Array.isArray(v)) return v.map(k => TIEBREAKER_BY_KEY.get(String(k))?.label || String(k)).join(', ');
   if (SETTING_WORDS[path]?.[str(v)]) return SETTING_WORDS[path][str(v)];
   if (path === 'video.gamePass.amount') return formatMoney(Number(v), str(flatten(settings)['video.gamePass.currency']) || 'cad');
+  if (path.startsWith('officiating.fees.')) return formatMoney(Number(v), str(flatten(settings)['officiating.currency']) || 'cad');
   if (path === 'defaultGameTime') return formatTime(str(v));
   if (typeof v === 'boolean') return v ? 'on' : 'off';
   if (Array.isArray(v)) return short(v.map(str).join(', '));
@@ -391,13 +454,17 @@ export function settingsDetails(oldS: unknown, newS: unknown): Detail[] {
     const from = path in o ? o[path] : defaults[path];
     const to = path in n ? n[path] : defaults[path];
     if (same(from, to)) continue;
-    const name = SETTING_LABELS[path] || (path.startsWith('waivers.') ? `Waivers: ${humanize(path.slice(8)).toLowerCase()}` : humanize(path.replace(/\./g, ' ')));
+    const fee = /^officiating\.fees\.([^.]+)\.([^.]+)$/.exec(path);
+    const name = SETTING_LABELS[path]
+      || (fee ? `${humanize(fee[1])} fee, ${WORDS.game_type[fee[2]] || fee[2]}` : '')
+      || (path.startsWith('waivers.') ? `Waivers: ${humanize(path.slice(8)).toLowerCase()}` : humanize(path.replace(/\./g, ' ')));
     out.push({ label: name, from: settingText(path, from, oldS as Data), to: settingText(path, to, newS as Data) });
   }
   return out;
 }
 
 const SOCIAL: Record<string, string> = { facebook: 'Facebook', instagram: 'Instagram', x: 'X', youtube: 'YouTube', tiktok: 'TikTok' };
+const POST_KINDS: Record<string, string> = { finals: 'final scores', recaps: 'recaps', news: 'news', stars: 'players of the week' };
 
 /** "Label: from → to" for one column (a JSON column can give several). */
 function detailsOf(table: string, col: string, from: unknown, to: unknown, op: Op, N: Names, row: Data): Detail[] {
@@ -443,7 +510,7 @@ export function details(c: Change, N: Names, leave: string[] = []): Detail[] {
   const row = { ...o, ...n };
   const out: Detail[] = [];
   for (const col of Object.keys(n)) {
-    if (leave.includes(col) || HIDE.has(col) || TABLE_HIDE[c.table]?.includes(col)) continue;
+    if (leave.includes(col) || hiddenCol(c.table, col)) continue;
     if (c.op === 'update' && same(o[col], n[col])) continue;
     if (c.op === 'insert' && QUIET_ZERO.has(col) && Number(n[col]) === 0) continue;
     out.push(...detailsOf(c.table, col, o[col], n[col], c.op, N, row));
@@ -499,6 +566,10 @@ const NOUNS: Record<string, [string, string]> = {
   promo_codes: ['promo code', 'promo codes'], playoff_series: ['playoff series', 'playoff series'], staff: ['staff member', 'staff'],
   news: ['story', 'stories'], media_files: ['image', 'images'], home_dates: ['home date', 'home dates'],
   league_domains: ['web address', 'web addresses'], players: ['player', 'players'],
+  suspension_rules: ['automatic suspension rule', 'automatic suspension rules'], site_pages: ['page', 'pages'],
+  site_links: ['menu link', 'menu links'], photo_albums: ['photo album', 'photo albums'], photos: ['photo', 'photos'],
+  ballots: ['ballot', 'ballots'], ballot_candidates: ['listed player', 'listed players'],
+  registration_forms: ['registration form', 'registration forms'],
 };
 function subjectName(table: string, w: Data, N: Names): string {
   switch (table) {
@@ -526,7 +597,7 @@ function lineFor(c: Change, N: Names): Built | null {
     if (was[k] == null && v != null && c.table !== 'games' && c.table !== 'players' && c.table !== 'teams' && c.table !== 'seasons') was[k] = v;
   }
   const changed = (k: string) => c.op === 'update' && k in n && !same(o[k], n[k]);
-  const keys = c.op === 'update' ? Object.keys(n).filter(k => !same(o[k], n[k]) && !HIDE.has(k)) : [];
+  const keys = c.op === 'update' ? Object.keys(n).filter(k => !same(o[k], n[k]) && !(HIDE.has(k) && !TABLE_SHOW[c.table]?.includes(k))) : [];
   const only = (...ks: string[]) => keys.length > 0 && keys.every(k => ks.includes(k));
   const verb = VERB[c.op];
   const b = N.base;
@@ -627,11 +698,21 @@ function lineFor(c: Change, N: Names): Built | null {
       break;
     }
     case 'game_officials': {
-      const who = full(N.get('officials', was.official_id)) || 'an official since deleted';
+      // an update keeps only what changed: the official is named by the row id ("game:official")
+      const officialId = was.official_id ?? /^\d+:(\d+)$/.exec(str(c.rowId))?.[1];
+      const who = full(N.get('officials', officialId)) || 'an official since deleted';
       const g = gameText(N, c.gameId);
       L.href = gameHref(c.gameId);
-      L.text = c.op === 'insert' ? `Put ${who} on the crew for ${g}${was.role ? ` (${str(was.role)})` : ''}` : c.op === 'delete' ? `Took ${who} off the crew for ${g}` : `Changed ${who}’s place on the crew for ${g}`;
-      if (c.op === 'update') L.details = details(c, N, ['official_id']);
+      if (c.op === 'update' && changed('paid_at')) {
+        L.text = n.paid_at ? `Marked ${who} paid for ${g}` : `Took back ${who}’s payment for ${g}`;
+        L.details = details(c, N, ['official_id', 'paid_at']);
+      } else if (c.op === 'update' && only('fee', 'expenses')) {
+        L.text = `Changed what ${g} pays ${who}`;
+        L.details = details(c, N, ['official_id']);
+      } else {
+        L.text = c.op === 'insert' ? `Put ${who} on the crew for ${g}${was.role ? ` (${str(was.role)})` : ''}` : c.op === 'delete' ? `Took ${who} off the crew for ${g}` : `Changed ${who}’s place on the crew for ${g}`;
+        if (c.op === 'update') L.details = details(c, N, ['official_id']);
+      }
       break;
     }
     case 'game_signoffs': {
@@ -685,6 +766,7 @@ function lineFor(c: Change, N: Names): Built | null {
     case 'players': {
       const p = c.op === 'update' ? full(was) || playerText(N, c.rowId) : full(was);
       L.href = cur ? `${b}/history?player=${c.rowId}` : null;
+      if (c.op === 'update' && only('is_import')) { L.text = n.is_import ? `Marked ${p} as an import player` : `${p} is no longer an import player`; break; }
       L.text = c.op === 'insert' ? `Added the player ${p}` : c.op === 'delete' ? `Deleted the player ${p}` : `Changed ${p}’s profile`;
       L.details = details(c, N, c.op === 'insert' ? ['first_name', 'last_name'] : []);
       break;
@@ -693,10 +775,15 @@ function lineFor(c: Change, N: Names): Built | null {
       const who = str(was.person_name) || (was.player_id != null ? playerText(N, was.player_id) : 'someone');
       const team = was.team_id != null ? ` (${abbrText(N, was.team_id)})` : '';
       L.href = cur ? `${b}/discipline/suspensions/${c.rowId}` : null;
-      if (c.op === 'insert') {
+      if (c.op === 'insert' && was.rule_id != null) {
+        L.text = `A rule suspended ${who}${team} ${suspensionLength(was)} (“${nameOf(N, 'suspension_rules', was.rule_id)}”)${was.status === 'pending' ? ', waiting for the office' : ''}`;
+        L.details = details(c, N).filter(d => ['Starts', 'Game'].includes(d.label));
+      } else if (c.op === 'insert') {
         L.text = `Suspended ${who}${team} ${suspensionLength(was)}${was.infraction ? `: ${str(was.infraction)}` : ''}`;
         L.details = details(c, N).filter(d => ['Starts', 'Game', 'Shown on the website', 'Games served elsewhere'].includes(d.label));
       } else if (c.op === 'delete') L.text = `Deleted ${who}’s suspension (${suspensionLength(was)}${was.infraction ? `, ${str(was.infraction)}` : ''})`;
+      else if (changed('status') && o.status === 'pending' && n.status === 'active') { L.text = `Confirmed ${who}’s automatic suspension${team}`; L.details = details(c, N, ['status', 'public']); }
+      else if (changed('status') && o.status === 'pending' && n.status === 'rescinded') { L.text = `Dismissed ${who}’s automatic suspension${team}`; L.details = details(c, N, ['status', 'ended_at', 'public']); }
       else if (changed('status') && (n.status === 'lifted' || n.status === 'rescinded')) { L.text = `${n.status === 'lifted' ? 'Lifted' : 'Rescinded'} ${who}’s suspension`; L.details = details(c, N, ['status', 'ended_at']); }
       else if (changed('status') && n.status === 'active') { L.text = `Put ${who}’s suspension back in effect`; L.details = details(c, N, ['status', 'ended_at', 'end_note']); }
       else { L.text = `Changed ${who}’s suspension`; L.details = details(c, N); }
@@ -773,7 +860,19 @@ function lineFor(c: Change, N: Names): Built | null {
     case 'leagues': {
       L.href = `${b}/settings`;
       if (c.op !== 'update') { L.text = `${c.op === 'insert' ? 'Created' : 'Deleted'} the league ${str(was.name)}`; break; }
-      if (only('settings')) { L.text = 'Changed the league’s rules'; L.href = `${b}/rules`; }
+      if (only('settings')) {
+        const before = (o.settings || {}) as Data, after = (n.settings || {}) as Data;
+        const parts = [...new Set([...Object.keys(before), ...Object.keys(after)])].filter(k => !same(before[k], after[k]));
+        const fan = (after.fanVote || {}) as Data;
+        const one = parts.length === 1 ? parts[0] : null;
+        [L.text, L.href] = one === 'officiating' ? ['Changed the officials’ fees', `${b}/officials/pay`]
+          : one === 'roster' ? ['Changed the roster limits', `${b}/rules`]
+          : one === 'lineups' ? ['Changed how teams send their lineups', `${b}/lineups`]
+          : one === 'shotMap' ? [after.shotMap ? 'Turned on shot locations' : 'Turned off shot locations', `${b}/rules/stats`]
+          : one === 'languages' ? ['Changed the website’s languages', `${b}/settings/branding`]
+          : one === 'fanVote' ? [fan.game ? `Turned the fans’ player of the game on (open ${plural(Number(fan.hours ?? 24), 'hour')} after each game)` : 'Turned the fans’ player of the game off', `${b}/voting`]
+          : ['Changed the league’s rules', `${b}/rules`];
+      }
       else if (only('primary_color', 'secondary_color', 'logo_key')) { L.text = 'Changed the league’s colours and logo'; L.href = `${b}/settings/branding`; }
       else if (changed('status')) L.text = n.status === 'archived' ? 'Archived the league' : `Changed the league’s status to ${valueText('leagues', 'status', n.status, N)}`;
       else L.text = 'Changed the league’s details';
@@ -920,6 +1019,181 @@ function lineFor(c: Change, N: Names): Built | null {
       if (c.op === 'update' && !only('hidden')) L.details = details(c, N);
       break;
     }
+    case 'lineup_submissions': {
+      const team = teamText(N, was.team_id), g = gameText(N, was.game_id);
+      const ids = (v: unknown) => (Array.isArray(v) ? v.map(p => Number((p as Data)?.playerId)).filter(x => x > 0) : []);
+      L.href = gameHref(was.game_id);
+      L.teamId = was.team_id == null ? null : Number(was.team_id);
+      if (c.op === 'insert') {
+        L.text = `Sent the ${team} lineup for ${g}`;
+        L.details = [{ label: 'Players', to: plural(ids(n.players).length, 'player') }, ...details(c, N, ['submitted_at'])];
+      } else if (c.op === 'delete') L.text = `Removed the ${team} lineup for ${g}`;
+      else if (only('applied_at', 'applied_by')) {
+        L.text = n.applied_at ? `Put the ${team} lineup on the game sheet of ${g}` : `The ${team} lineup is no longer marked used for ${g}`;
+      } else {
+        L.text = `Sent the ${team} lineup again for ${g}`;
+        const before = ids(o.players), after = ids(n.players);
+        const added = after.filter(x => !before.includes(x)), out = before.filter(x => !after.includes(x));
+        if (added.length) L.details.push({ label: 'Added', to: listOf(added.map(x => playerText(N, x))) });
+        if (out.length) L.details.push({ label: 'Taken out', to: listOf(out.map(x => playerText(N, x))) });
+        if (changed('players') && !added.length && !out.length) L.details.push({ label: 'Players', to: 'numbers, letters or the starting goalie changed' });
+        L.details.push(...details(c, N, ['submitted_at', 'applied_at']));
+      }
+      break;
+    }
+    case 'suspension_rules': {
+      const t = `the automatic suspension rule “${short(str(was.name), 80)}”`;
+      L.href = `${b}/discipline/rules`;
+      if (c.op === 'insert') { L.text = `Added ${t}`; L.details = details(c, N, ['name']); }
+      else if (c.op === 'delete') L.text = `Deleted ${t}`;
+      else if (only('active')) L.text = `${n.active ? 'Turned on' : 'Turned off'} ${t}`;
+      else { L.text = `Changed ${t}`; L.details = details(c, N); }
+      break;
+    }
+    case 'officials': {
+      const who = full(was) || 'an official since deleted';
+      L.href = `${b}/officials`;
+      if (c.op === 'update' && only('user_id')) {
+        L.text = n.user_id == null ? `Unlinked ${who}’s account` : /^invitation/i.test(str(c.via)) ? `${who} linked their account` : `Linked ${who} to the account of ${userText(N, n.user_id)}`;
+        break;
+      }
+      L.text = `${verb} the official ${who}`;
+      L.details = details(c, N, c.op === 'insert' ? ['first_name', 'last_name'] : []);
+      break;
+    }
+    case 'official_blackouts': {
+      const who = full(N.get('officials', was.official_id)) || 'an official since deleted';
+      const first = str(was.starts_on), last = str(was.ends_on);
+      const days = first && last && first !== last ? `from ${formatDay(first, 'medium')} to ${formatDay(last, 'medium')}` : `on ${formatDay(first || last, 'medium')}`;
+      const self = /^my officiating/i.test(str(c.via));
+      L.href = `${b}/officials/availability`;
+      if (c.op === 'insert') L.text = `${self ? `${who} marked themselves away` : `Marked ${who} away`} ${days}${was.note ? ` (${short(str(was.note), 80)})` : ''}`;
+      else if (c.op === 'delete') L.text = self ? `${who} took back their days away (${days})` : `Took ${who}’s days away off (${days})`;
+      else { L.text = `Changed ${who}’s days away (${days})`; L.details = details(c, N); }
+      break;
+    }
+    case 'registration_forms': {
+      const t = `the registration form “${short(str(was.title), 80)}”`;
+      const count = (v: unknown, one: string) => plural(Array.isArray(v) ? v.length : 0, one);
+      L.href = cur ? `${b}/registration/${c.rowId}` : `${b}/registration`;
+      if (c.op === 'insert') { L.text = `Made ${t}`; L.details = details(c, N, ['title', 'status']); }
+      else if (c.op === 'delete') L.text = `Deleted ${t}`;
+      else if (only('status')) L.text = n.status === 'open' ? `Opened ${t}` : n.status === 'closed' ? `Closed ${t}` : `Moved ${t} back to a draft`;
+      else { L.text = `Changed ${t}`; L.details = details(c, N); }
+      for (const [col, one] of [['questions', 'question'], ['waivers', 'waiver']] as const) {
+        if (c.op === 'insert' ? Array.isArray(n[col]) && (n[col] as unknown[]).length > 0 : changed(col)) {
+          L.details.push({ label: humanize(col), ...(c.op === 'insert' ? {} : { from: count(o[col], one) }), to: count(n[col], one) });
+          if (c.op === 'update' && count(o[col], one) === count(n[col], one)) L.details[L.details.length - 1].to += ' (edited)';
+        }
+      }
+      break;
+    }
+    case 'registrations': {
+      const form = str(N.get('registration_forms', was.form_id)?.title);
+      const who = `${full(was) || 'someone'}${form ? ` (${short(form, 60)})` : ''}`;
+      L.href = cur && was.form_id != null ? `${b}/registration/${str(was.form_id)}/${c.rowId}` : `${b}/registration`;
+      L.playerId = (n.player_id ?? was.player_id) == null ? null : Number(n.player_id ?? was.player_id);
+      if (c.op === 'insert') L.text = `Registered ${who}`;
+      else if (c.op === 'delete') L.text = `Deleted the registration of ${who}`;
+      else if (changed('status')) {
+        L.text = ({
+          approved: `Approved the registration of ${who}`, waitlist: `Put the registration of ${who} on the waiting list`,
+          rejected: `Declined the registration of ${who}`, cancelled: `Cancelled the registration of ${who}`,
+          submitted: `The registration of ${who} is ready to review`, pending_payment: `The registration of ${who} is waiting for payment`,
+        } as Record<string, string>)[str(n.status)] || `Changed the registration of ${who}`;
+        L.details = details(c, N, ['status']);
+      } else { L.text = `Changed the registration of ${who}`; L.details = details(c, N); }
+      break;
+    }
+    case 'site_pages': {
+      const t = `the page “${short(str(was.title), 80)}”${was.team_id != null ? ` (${abbrText(N, was.team_id)} site)` : ''}`;
+      L.href = cur ? `${b}/pages/${c.rowId}` : `${b}/pages`;
+      if (c.op === 'insert') {
+        L.text = `Made ${t}${was.status === 'published' ? ' and published it' : ' (a draft)'}`;
+        L.details = details(c, N, ['title', 'slug', 'status', 'body', 'body_fr', 'team_id']);
+      } else if (c.op === 'delete') L.text = `Deleted ${t}`;
+      else if (only('status')) L.text = n.status === 'published' ? `Published ${t}` : `Took ${t} off the site (back to a draft)`;
+      else if (only('menu')) L.text = n.menu ? `Put ${t} in the menu` : `Took ${t} out of the menu`;
+      else { L.text = `Edited ${t}`; L.details = details(c, N); }
+      break;
+    }
+    case 'site_links': {
+      const t = `the menu link “${short(str(was.label), 60)}”${was.team_id != null ? ` (${abbrText(N, was.team_id)} site)` : ''}`;
+      L.href = `${b}/pages${was.team_id != null ? `?site=${str(was.team_id)}` : ''}`;
+      if (c.op === 'insert') L.text = `Added ${t} (${short(str(was.url), 80)})`;
+      else if (c.op === 'delete') L.text = `Removed ${t}`;
+      else { L.text = `Changed ${t}`; L.details = details(c, N); }
+      break;
+    }
+    case 'photo_albums': {
+      const t = `the photo album “${short(str(was.title), 80)}”`;
+      L.href = cur ? `${b}/photos/${c.rowId}` : `${b}/photos`;
+      if (c.op === 'insert') { L.text = `Made ${t}`; L.details = details(c, N, ['title', 'slug', 'status', 'published_at']); }
+      else if (c.op === 'delete') L.text = `Deleted ${t} and its photos`;
+      else if (changed('status')) { L.text = n.status === 'published' ? `Published ${t}` : `Took ${t} off the site (back to a draft)`; L.details = details(c, N, ['status', 'published_at']); }
+      else if (only('cover_photo_id')) L.text = `Chose a new cover for ${t}`;
+      else { L.text = `Changed ${t}`; L.details = details(c, N); }
+      break;
+    }
+    case 'photos': {
+      const album = N.get('photo_albums', was.album_id);
+      const where = album ? `“${short(str(album.title), 60)}”` : 'an album since deleted';
+      L.href = album ? `${b}/photos/${str(was.album_id)}` : `${b}/photos`;
+      if (c.op === 'update') {
+        L.text = only('caption') ? `Changed a photo’s caption in ${where}` : `Changed a photo in ${where}`;
+        L.details = details(c, N);
+      } else {
+        // one line for the photos of one album uploaded or deleted in the same save (see linesFor)
+        L.group = `photos:${str(was.album_id)}:${c.op}`;
+        L.names = [str(was.caption)];
+        L.text = where;
+      }
+      break;
+    }
+    case 'ballots': {
+      const t = `the ballot “${short(str(was.title), 80)}”`;
+      const groups = (v: unknown) => plural(Array.isArray(v) ? v.length : 0, 'group');
+      L.href = cur ? `${b}/voting/${c.rowId}` : `${b}/voting`;
+      if (c.op === 'insert') {
+        L.text = `Created ${t}`;
+        L.details = [...details(c, N, ['title', 'status']), { label: 'Groups', to: groups(n.groups) }];
+      } else if (c.op === 'delete') L.text = `Deleted ${t} and its votes`;
+      else {
+        if (changed('status')) L.text = n.status === 'open' ? `Opened ${t}` : n.status === 'closed' ? `Closed ${t}` : `Moved ${t} back to a draft`;
+        else L.text = `Changed ${t}`;
+        L.details = details(c, N, ['status']);
+        if (changed('groups')) L.details.push({ label: 'Groups', from: groups(o.groups), to: groups(n.groups) + (groups(o.groups) === groups(n.groups) ? ' (edited)' : '') });
+      }
+      break;
+    }
+    case 'ballot_candidates': {
+      const ballot = N.get('ballots', was.ballot_id);
+      const list = Array.isArray(ballot?.groups) ? (ballot.groups as Data[]) : [];
+      const group = str(list.find(g => str(g.id) === str(was.group_id))?.label) || 'a group';
+      L.href = ballot ? `${b}/voting/${str(was.ballot_id)}` : `${b}/voting`;
+      L.group = `cand:${str(was.ballot_id)}:${str(was.group_id)}:${c.op}`;
+      L.names = [playerText(N, was.player_id)];
+      L.text = `${group} on ${ballot ? `“${short(str(ballot.title), 60)}”` : 'a ballot since deleted'}`;
+      break;
+    }
+    case 'social_accounts': {
+      const net = SOCIAL[str(was.network)] || (was.network === 'webhook' ? 'Webhook' : humanize(str(was.network)));
+      const t = `${net}: ${short(str(was.name), 60)}`;
+      L.href = `${b}/social`;
+      if (c.op === 'insert') L.text = `Connected the social media account ${t}`;
+      else if (c.op === 'delete') L.text = `Disconnected the social media account ${t}`;
+      else if (only('posts')) {
+        L.text = `Changed what ${t} posts`;
+        const kinds = (v: unknown) => {
+          const k = (v || {}) as Data;
+          const on = (['finals', 'recaps', 'news', 'stars'] as const).filter(x => k[x]).map(x => POST_KINDS[x]);
+          return on.length ? listOf(on) : 'nothing';
+        };
+        L.details = [{ label: 'Posts', from: kinds(o.posts), to: kinds(n.posts) }];
+      } else if (changed('status') && n.status === 'active') { L.text = `Reconnected the social media account ${t}`; L.details = details(c, N, ['status', 'connected_by']); }
+      else { L.text = `Changed the social media account ${t}`; L.details = details(c, N, ['connected_by']); }
+      break;
+    }
     default: {
       const noun = NOUNS[c.table]?.[0] || humanize(c.table).toLowerCase();
       const name = subjectName(c.table, was, N);
@@ -959,10 +1233,23 @@ export function linesFor(changes: Change[], N: Names): Line[] {
     if (L.sortOnly) {
       const nouns = NOUNS[L.table]?.[1] || humanize(L.table).toLowerCase();
       L.text = `Changed the order of the ${nouns}`;
-      L.href = ({ sponsors: `${N.base}/sponsors`, penalty_classes: `${N.base}/rules/penalties` } as Record<string, string>)[L.table] ?? null;
+      L.href = ({
+        sponsors: `${N.base}/sponsors`, penalty_classes: `${N.base}/rules/penalties`, suspension_rules: `${N.base}/discipline/rules`,
+        site_pages: `${N.base}/pages`, site_links: `${N.base}/pages`, photos: `${N.base}/photos`, ballot_candidates: `${N.base}/voting`,
+      } as Record<string, string>)[L.table] ?? null;
     }
     if (L.table === 'game_lineups' && L.op !== 'update') {
       L.text = L.op === 'insert' ? `Added ${listOf(L.names || [])} to ${L.text}` : `Took ${listOf(L.names || [])} out of ${L.text}`;
+    }
+    // the photos of an album deleted in the same save, the players of a ballot deleted with it: part of it
+    if (L.table === 'photos' && L.op === 'delete' && has(x => x.table === 'photo_albums' && x.op === 'delete')) continue;
+    if (L.table === 'ballot_candidates' && L.op === 'delete' && has(x => x.table === 'ballots' && x.op === 'delete')) continue;
+    if (L.table === 'photos' && L.op !== 'update' && !L.sortOnly) {
+      const k = (L.names || []).length;
+      L.text = L.op === 'insert' ? `Uploaded ${plural(k, 'photo')} to ${L.text}` : `Deleted ${plural(k, 'photo')} from ${L.text}`;
+    }
+    if (L.table === 'ballot_candidates' && !L.sortOnly) {
+      L.text = L.op === 'insert' ? `Listed ${listOf(L.names || [])} in ${L.text}` : L.op === 'delete' ? `Took ${listOf(L.names || [])} off ${L.text}` : `Changed ${listOf(L.names || [])} in ${L.text}`;
     }
     // the players on the ice for a goal added or changed in the same save: part of the goal
     if (L.table === 'goal_on_ice' && has(x => x.table === 'game_events' && x.eventId === L.eventId)) continue;
@@ -1028,10 +1315,13 @@ export function refsOf(rows: Data[], table?: string): Array<[string, number]> {
   return out;
 }
 
+/** Tables whose row id is not their own id (a key made of other columns). */
+const NOT_BY_ID = new Set(['game_officials', 'ballot_candidates', 'lineup_submissions', 'game_lineups', 'game_shots', 'game_player_stats', 'goal_on_ice', 'game_signoffs']);
+
 /** The ids a change mentions, its own row included. */
 export function changeRefs(c: Change): Array<[string, number]> {
   const out = refsOf([c.old || {}, c.new || {}]);
-  if (c.rowId && /^\d+$/.test(c.rowId)) out.push([c.table === 'penalty_reviews' ? 'game_events' : c.table, Number(c.rowId)]);
+  if (c.rowId && /^\d+$/.test(c.rowId) && !NOT_BY_ID.has(c.table)) out.push([c.table === 'penalty_reviews' ? 'game_events' : c.table, Number(c.rowId)]);
   if (c.gameId) out.push(['games', c.gameId]);
   if (c.playerId) out.push(['players', c.playerId]);
   if (c.teamId) out.push(['teams', c.teamId]);
@@ -1039,6 +1329,15 @@ export function changeRefs(c: Change): Array<[string, number]> {
   if (c.table === 'goal_on_ice') {
     const ev = Number(String(c.rowId || '').split(':')[0]);
     if (ev) out.push(['game_events', ev]);
+  }
+  if (c.table === 'game_officials') {
+    const off = /^\d+:(\d+)$/.exec(String(c.rowId || ''))?.[1];
+    if (off) out.push(['officials', Number(off)]);
+  }
+  if (c.table === 'lineup_submissions') {
+    for (const list of [c.old?.players, c.new?.players]) {
+      if (Array.isArray(list)) for (const p of list) { const id = Number((p as Data)?.playerId); if (id > 0) out.push(['players', id]); }
+    }
   }
   return out;
 }

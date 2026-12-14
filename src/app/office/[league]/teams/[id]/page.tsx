@@ -5,17 +5,21 @@ import { db } from '@/db';
 import { staff, teams, venues } from '@/db/schema';
 import { TeamLogo } from '@/components/hockey/TeamLogo';
 import { ActionForm } from '@/components/office/ActionForm';
-import { TextField } from '@/components/office/fields';
+import { TextAreaField, TextField } from '@/components/office/fields';
 import { TeamForm } from '@/components/office/TeamForm';
 import { Card, CardBody, CardHeader } from '@/components/ui/Card';
-import { Input } from '@/components/ui/Field';
+import { Avatar } from '@/components/ui/Avatar';
+import { Field, Input, Textarea } from '@/components/ui/Field';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { SubmitButton } from '@/components/ui/SubmitButton';
 import { TabLinks } from '@/components/ui/Tabs';
 import { office, requireTeam, toId } from '@/lib/office/context';
+import { HEADSHOT_MAX_BYTES, PHOTO_ACCEPT } from '@/lib/site/photo-rules';
 import { addStaff, deleteStaff, deleteTeam, saveStaff, updateTeam } from '../actions';
 
 export const metadata = { title: 'Team' };
+
+const fileInput = 'block w-full text-xs text-slate-600 file:mr-2 file:rounded-md file:border-0 file:bg-slate-100 file:px-2.5 file:py-1.5 file:text-xs file:font-semibold file:text-slate-700 hover:file:bg-slate-200';
 
 export default async function TeamPage({ params }: PageProps<'/office/[league]/teams/[id]'>) {
   const { league: slug, id } = await params;
@@ -52,20 +56,41 @@ export default async function TeamPage({ params }: PageProps<'/office/[league]/t
 
       <section id="staff" className="mt-6 scroll-mt-6">
         <Card>
-          <CardHeader title="Staff" subtitle="Coaches and managers, shown on the team’s page and offered when a game sheet is signed." />
+          <CardHeader title="Staff" subtitle="Coaches and managers, shown with their photo and bio on the team’s page and website, and offered when a game sheet is signed. Contact details stay in the office." />
           {staffRows.length > 0 && (
             <ul className="divide-y divide-slate-100">
               {staffRows.map(s => (
                 <li key={s.id}>
-                  <form action={saveStaff.bind(null, slug, team.id, s.id)} className="grid grid-cols-2 items-center gap-2 px-5 py-3 md:grid-cols-[1.2fr_1fr_1.2fr_1fr_4rem_auto]">
-                    <Input name="name" defaultValue={s.name} aria-label="Name" required maxLength={80} className="col-span-2 md:col-span-1" />
-                    <Input name="role" defaultValue={s.role} aria-label="Role" required maxLength={60} />
-                    <Input name="email" type="email" defaultValue={s.email ?? ''} aria-label="Email" placeholder="Email" />
-                    <Input name="phone" type="tel" defaultValue={s.phone ?? ''} aria-label="Phone" placeholder="Phone" maxLength={40} />
-                    <Input name="sortOrder" type="number" defaultValue={s.sortOrder} aria-label="Order" />
-                    <div className="flex justify-end gap-1.5">
-                      <SubmitButton size="sm" variant="secondary">Save</SubmitButton>
-                      <SubmitButton size="sm" variant="ghost" formAction={deleteStaff.bind(null, slug, team.id, s.id)} confirm={`Remove ${s.name} from the staff?`} aria-label={`Remove ${s.name}`} icon={<Trash2 className="size-4" />} />
+                  <form action={saveStaff.bind(null, slug, team.id, s.id)} className="space-y-3 px-5 py-4">
+                    <div className="grid grid-cols-2 items-center gap-2 md:grid-cols-[1.2fr_1fr_1.2fr_1fr_4rem_auto]">
+                      <Input name="name" defaultValue={s.name} aria-label="Name" required maxLength={80} className="col-span-2 md:col-span-1" />
+                      <Input name="role" defaultValue={s.role} aria-label="Role" required maxLength={60} />
+                      <Input name="email" type="email" defaultValue={s.email ?? ''} aria-label="Email" placeholder="Email" />
+                      <Input name="phone" type="tel" defaultValue={s.phone ?? ''} aria-label="Phone" placeholder="Phone" maxLength={40} />
+                      <Input name="sortOrder" type="number" defaultValue={s.sortOrder} aria-label="Order" />
+                      <div className="flex justify-end gap-1.5">
+                        <SubmitButton size="sm" variant="secondary">Save</SubmitButton>
+                        <SubmitButton size="sm" variant="ghost" formAction={deleteStaff.bind(null, slug, team.id, s.id)} confirm={`Remove ${s.name} from the staff?`} aria-label={`Remove ${s.name}`} icon={<Trash2 className="size-4" />} />
+                      </div>
+                    </div>
+                    <div className="grid gap-3 md:grid-cols-[minmax(0,20rem)_1fr] md:items-start">
+                      <div className="flex items-center gap-3">
+                        <Avatar name={s.name} photoKey={s.photoKey} size={48} />
+                        <div className="min-w-0 space-y-1">
+                          <label htmlFor={`staff-photo-${s.id}`} className="block text-xs font-medium text-slate-700">{s.photoKey ? 'Replace the photo' : 'Photo'}</label>
+                          <input id={`staff-photo-${s.id}`} name="photo" type="file" accept={PHOTO_ACCEPT} className={fileInput} />
+                          {s.photoKey && (
+                            <label className="flex items-center gap-1.5 text-xs text-slate-600">
+                              <input type="checkbox" name="removePhoto" className="size-3.5 accent-[var(--brand)]" /> Remove the photo
+                            </label>
+                          )}
+                        </div>
+                      </div>
+                      <div>
+                        <label htmlFor={`staff-bio-${s.id}`} className="mb-1 block text-xs font-medium text-slate-700">Bio</label>
+                        <Textarea id={`staff-bio-${s.id}`} name="bio" rows={2} maxLength={1000} defaultValue={s.bio ?? ''} className="min-h-0"
+                          placeholder="A few lines for the team’s page and website: experience, years with the team." />
+                      </div>
                     </div>
                   </form>
                 </li>
@@ -74,12 +99,20 @@ export default async function TeamPage({ params }: PageProps<'/office/[league]/t
           )}
           <div className="border-t border-slate-100 bg-slate-50/50 px-5 py-4">
             <ActionForm action={addStaff.bind(null, slug, team.id)} className="!space-y-0">
-              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[1.2fr_1fr_1.2fr_1fr_auto] lg:items-end">
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 <TextField name="name" label="Name" maxLength={80} />
                 <TextField name="role" label="Role" placeholder="Head coach" maxLength={60} />
                 <TextField name="email" label="Email" type="email" />
                 <TextField name="phone" label="Phone" type="tel" maxLength={40} />
-                <SubmitButton variant="secondary" icon={<Plus className="size-4" />}>Add</SubmitButton>
+              </div>
+              <div className="mt-3 grid gap-3 md:grid-cols-[minmax(0,20rem)_1fr] md:items-start">
+                <Field label="Photo" htmlFor="new-staff-photo" hint={`A head shot: JPEG, PNG or WebP, up to ${HEADSHOT_MAX_BYTES / 1024 / 1024} MB.`}>
+                  <input id="new-staff-photo" name="photo" type="file" accept={PHOTO_ACCEPT} className={fileInput} />
+                </Field>
+                <TextAreaField name="bio" label="Bio" rows={2} maxLength={1000} className="[&_textarea]:min-h-0" />
+              </div>
+              <div className="mt-3 flex justify-end">
+                <SubmitButton variant="secondary" icon={<Plus className="size-4" />}>Add to the staff</SubmitButton>
               </div>
             </ActionForm>
           </div>

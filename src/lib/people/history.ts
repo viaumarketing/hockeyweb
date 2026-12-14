@@ -78,6 +78,9 @@ const COLS: Record<string, string[]> = {
   list_entries: ['id', 'first_name', 'last_name', 'player_id', 'team_id', 'list_id'],
   waivers: ['id', 'first_name', 'last_name', 'player_id', 'team_id'], trades: ['id', 'status', 'proposed_by_team_id'],
   purchases: ['id', 'label', 'email', 'source'],
+  suspension_rules: ['id', 'name'], registration_forms: ['id', 'title'], registrations: ['id', 'first_name', 'last_name', 'form_id'],
+  site_pages: ['id', 'title', 'team_id'], site_links: ['id', 'label', 'team_id'], photo_albums: ['id', 'title'],
+  photos: ['id', 'caption', 'album_id'], ballots: ['id', 'title', 'groups'], official_blackouts: ['id', 'official_id', 'starts_on', 'ends_on'],
   // no league_id of their own: named by id
   users: ['id', 'name'], packages: ['id', 'name'], package_prices: ['id', 'label'],
   draft_picks: ['id', 'draft_id', 'round', 'pick', 'team_id'], trade_items: ['id', 'trade_id'], waiver_claims: ['id', 'waiver_id', 'team_id'],

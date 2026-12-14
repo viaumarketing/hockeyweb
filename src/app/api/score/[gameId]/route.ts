@@ -46,7 +46,10 @@ export async function POST(req: NextRequest, ctx: RouteContext<'/api/score/[game
   }
   try {
     const out = await runCommand({ gameId: id, requestId: parsed.data.requestId, command: parsed.data.command, viewer, ip: await clientIp() });
-    return json({ ok: true, repeat: out.repeat, createdId: out.createdId, sheet: out.sheet, roster: out.roster, reports: out.reports, serverNow: Date.now() });
+    return json({
+      ok: true, repeat: out.repeat, createdId: out.createdId, sheet: out.sheet, roster: out.roster, reports: out.reports,
+      submissions: out.submissions ?? null, serverNow: Date.now(),
+    });
   } catch (err) {
     if (err instanceof CommandError) return json({ error: err.message }, err.status);
     console.error('[score] command failed:', err);

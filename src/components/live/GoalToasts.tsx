@@ -5,6 +5,8 @@
 import Link from 'next/link';
 import { useCallback, useRef, useState } from 'react';
 import { X } from 'lucide-react';
+import { useT } from '@/lib/i18n/client';
+import { periodText, strengthText } from '@/lib/i18n/hockey';
 import { useLive } from './useLive';
 
 interface Toast { key: string; gameId: number; title: string; line: string; score: string }
@@ -14,11 +16,12 @@ interface State { id: number; status: string; home: Side; away: Side; lastGoal: 
 const SHOW_MS = 9000;
 
 export function GoalToasts({ leagueId, gameBase }: { leagueId: number; gameBase: string }) {
+  const t = useT();
   const [toasts, setToasts] = useState<Toast[]>([]);
   const known = useRef(new Map<number, number>());
   const told = useRef(new Set<number>());
 
-  const drop = useCallback((key: string) => setToasts(list => list.filter(t => t.key !== key)), []);
+  const drop = useCallback((key: string) => setToasts(list => list.filter(x => x.key !== key)), []);
 
   const onEvent = useCallback((event: string, data: Record<string, unknown>) => {
     if (event !== 'game') return;
@@ -39,27 +42,27 @@ export function GoalToasts({ leagueId, gameBase }: { leagueId: number; gameBase:
         const key = `${g.id}`;
         setToasts(list => [...list.slice(-2), {
           key, gameId: s.id,
-          title: `Goal${g.team ? `, ${g.team}` : ''}!`,
-          line: [g.scorer, g.strength, `${g.period} ${g.time}`].filter(Boolean).join(' · '),
+          title: g.team ? t('Goal, {team}!', { team: g.team }) : t('Goal!'),
+          line: [g.scorer, strengthText(t, g.strength), `${periodText(t, g.period)} ${g.time}`].filter(Boolean).join(' · '),
           score: `${s.away.abbr} ${s.away.score} – ${s.home.score} ${s.home.abbr}`,
         }]);
         setTimeout(() => drop(key), SHOW_MS);
       })
       .catch(() => {});
-  }, [drop]);
+  }, [drop, t]);
 
   useLive([`league:${leagueId}`], onEvent);
 
   return (
     <div aria-live="polite" className="pointer-events-none fixed inset-x-0 bottom-4 z-50 flex flex-col items-center gap-2 px-4 sm:inset-x-auto sm:right-4 sm:items-end">
-      {toasts.map(t => (
-        <div key={t.key} className="pointer-events-auto flex w-full max-w-sm items-start gap-3 rounded-xl bg-slate-900 px-4 py-3 text-white shadow-lg motion-safe:animate-fade-in">
-          <Link href={`${gameBase}${t.gameId}`} className="min-w-0 flex-1" onClick={() => drop(t.key)}>
-            <p className="font-display text-lg font-extrabold uppercase leading-tight text-accent">{t.title}</p>
-            {t.line && <p className="truncate text-sm">{t.line}</p>}
-            <p className="text-sm font-semibold tabular-nums opacity-90">{t.score}</p>
+      {toasts.map(x => (
+        <div key={x.key} className="pointer-events-auto flex w-full max-w-sm items-start gap-3 rounded-xl bg-slate-900 px-4 py-3 text-white shadow-lg motion-safe:animate-fade-in">
+          <Link href={`${gameBase}${x.gameId}`} className="min-w-0 flex-1" onClick={() => drop(x.key)}>
+            <p className="font-display text-lg font-extrabold uppercase leading-tight text-accent">{x.title}</p>
+            {x.line && <p className="truncate text-sm">{x.line}</p>}
+            <p className="text-sm font-semibold tabular-nums opacity-90">{x.score}</p>
           </Link>
-          <button type="button" onClick={() => drop(t.key)} aria-label="Close" className="rounded p-1 opacity-70 hover:bg-white/10 hover:opacity-100"><X className="size-4" aria-hidden /></button>
+          <button type="button" onClick={() => drop(x.key)} aria-label={t('Close')} className="rounded p-1 opacity-70 hover:bg-white/10 hover:opacity-100"><X className="size-4" aria-hidden /></button>
         </div>
       ))}
     </div>

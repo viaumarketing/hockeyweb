@@ -24,13 +24,13 @@ const signers: SimOptions['signers'] = {
 };
 
 /** Step a game until it is final (or maxSteps), applying every command like the server does. */
-function playOut(start: Sheet, o: { seed: number; speed?: number; maxSteps?: number; gameType?: string; withSigners?: boolean }) {
+function playOut(start: Sheet, o: { seed: number; speed?: number; maxSteps?: number; gameType?: string; withSigners?: boolean; shotMap?: boolean }) {
   const random = seeded(o.seed);
   let s = start;
   let now = 5_000_000;
   let changedAt = now;
   const sent: Command[] = [];
-  const r = { ...rules, shootout: o.gameType !== 'playoff' };
+  const r = { ...rules, shootout: o.gameType !== 'playoff', ...(o.shotMap ? { shotMap: true } : {}) };
   for (let i = 0; i < (o.maxSteps ?? 2000) && s.game.status !== 'final'; i++) {
     const cmds = simulateStep(s, r, roster(), {
       now, random, tickSec: 5, speed: o.speed ?? 60, changedAt, startsAt: now - 1000, signers: o.withSigners ? signers : undefined,
@@ -86,6 +86,28 @@ describe('the demo simulator', () => {
       expect(g.attendance).toBeGreaterThan(0);
       expect(s.signoffs.map(x => x.side).sort()).toEqual(['away', 'home', 'referee']);
       expect(g.officialAt).not.toBeNull();
+    }
+  });
+
+  it('logs where the shots come from in a league that records shot locations', () => {
+    for (const seed of [11, 12, 13]) {
+      const start = play(sheet(), [{ type: 'game.start' }], context(5_000_000, { rules: { ...rules, shotMap: true } }));
+      const { sheet: s, sent } = playOut(start, { seed, shotMap: true });
+      expect(s.game.status).toBe('final');
+      // the shots come as spots, never twice
+      expect(sent.some(c => c.type === 'shots.adjust')).toBe(false);
+      const spots = s.spots ?? [];
+      const goals = s.events.filter(e => e.type === 'goal');
+      expect(spots.filter(x => x.kind === 'goal').map(x => x.eventId).sort()).toEqual(goals.map(e => e.id).sort());
+      // each period's shots are its spots on goal and its goals
+      for (const row of s.shots) {
+        const onGoal = spots.filter(x => x.teamId === row.teamId && x.period === row.period && (x.kind === 'shot' || x.kind === 'goal')).length;
+        expect(onGoal).toBe(row.shots);
+      }
+      expect(spots.some(x => x.kind === 'miss')).toBe(true);
+      expect(spots.some(x => x.kind === 'block')).toBe(true);
+      // a spot's shooter dresses for the team
+      for (const x of spots.filter(y => y.playerId)) expect(s.lineup.some(l => l.teamId === x.teamId && l.playerId === x.playerId)).toBe(true);
     }
   });
 

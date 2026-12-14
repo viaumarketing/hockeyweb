@@ -3,9 +3,13 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { TeamSiteRoster } from '@/components/site/teamsite/TeamSitePages';
+import { siteT } from '@/lib/i18n/server';
 import { siteOr404 } from '@/lib/site/params';
 
-export const metadata: Metadata = { title: 'Roster' };
+export async function generateMetadata({ params }: PageProps<'/[league]/roster'>): Promise<Metadata> {
+  const site = await siteOr404((await params).league);
+  return { title: (await siteT(site.league))('Roster') };
+}
 
 export default async function RosterPage({ params, searchParams }: PageProps<'/[league]/roster'>) {
   const site = await siteOr404((await params).league);

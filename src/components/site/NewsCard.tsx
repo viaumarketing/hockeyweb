@@ -3,7 +3,9 @@
 import Link from 'next/link';
 import { TeamLogo } from '@/components/hockey/TeamLogo';
 import { cx } from '@/lib/cx';
-import { relativeTime } from '@/lib/dates';
+import type { Translator } from '@/lib/i18n';
+import { agoText } from '@/lib/site/i18n';
+import { siteText } from '@/lib/site/language';
 import type { NewsItem } from '@/lib/site/news';
 import { isScorePicture, storyImage } from '@/lib/site/story-image';
 
@@ -32,18 +34,19 @@ function Rink({ big }: { big?: boolean }) {
   );
 }
 
-function Meta({ item, onDark }: { item: NewsItem; onDark?: boolean }) {
+async function Meta({ item, onDark, t: given }: { item: NewsItem; onDark?: boolean; t?: Translator }) {
+  const t = await siteText(given);
   return (
     <p className={cx('flex flex-wrap items-center gap-x-3 gap-y-1 text-[0.8125rem]', onDark ? 'text-white/80' : 'text-slate-500')}>
-      {item.kind === 'recap' && <span className="rounded-sm bg-accent px-1.5 py-px text-xs font-bold text-accent-contrast">Recap</span>}
+      {item.kind === 'recap' && <span className="rounded-sm bg-accent px-1.5 py-px text-xs font-bold text-accent-contrast">{t('Recap')}</span>}
       {item.team && <span className={cx('font-semibold', onDark ? 'text-white' : 'text-slate-700')}>{item.team.city} {item.team.name}</span>}
-      {item.publishedAt && <time dateTime={item.publishedAt.toISOString()}>{relativeTime(item.publishedAt)}</time>}
+      {item.publishedAt && <time dateTime={item.publishedAt.toISOString()}>{agoText(t, item.publishedAt)}</time>}
     </p>
   );
 }
 
 /** The lead story: its photo large with the headline set over it, or the headline on the league's colour. */
-export function NewsFeature({ item, href }: { item: NewsItem; href: string }) {
+export function NewsFeature({ item, href, t }: { item: NewsItem; href: string; t?: Translator }) {
   const url = storyImage(item);
   // a recap's score picture carries the score: the headline goes under it, not over it
   const score = isScorePicture(item);
@@ -66,7 +69,7 @@ export function NewsFeature({ item, href }: { item: NewsItem; href: string }) {
         </div>
       )}
       <div className={cx(score ? 'relative p-5 sm:p-8' : 'absolute inset-x-0 bottom-0 p-5 sm:p-8', url && !score && 'bg-gradient-to-t from-black/90 via-black/55 to-transparent pt-24')}>
-        <Meta item={item} onDark />
+        <Meta item={item} onDark t={t} />
         <h3 className="mt-2 max-w-3xl text-[1.75rem] leading-[1.05] font-extrabold font-stretch-semi-condensed text-balance group-hover:underline sm:text-[2.5rem]">{item.title}</h3>
         {item.summary && <p className="mt-3 line-clamp-2 hidden max-w-2xl text-white/85 sm:block">{item.summary}</p>}
       </div>
@@ -75,7 +78,7 @@ export function NewsFeature({ item, href }: { item: NewsItem; href: string }) {
 }
 
 /** A story with its photo above the headline. */
-export function NewsTile({ item, href }: { item: NewsItem; href: string }) {
+export function NewsTile({ item, href, t }: { item: NewsItem; href: string; t?: Translator }) {
   return (
     <Link href={href} className="group flex flex-col">
       <div className="aspect-[16/9] overflow-hidden rounded-card bg-slate-100">
@@ -83,14 +86,14 @@ export function NewsTile({ item, href }: { item: NewsItem; href: string }) {
       </div>
       <div className="pt-3">
         <h3 className="line-clamp-3 text-lg leading-snug font-bold font-stretch-semi-condensed text-slate-900 group-hover:underline">{item.title}</h3>
-        <div className="mt-1.5"><Meta item={item} /></div>
+        <div className="mt-1.5"><Meta item={item} t={t} /></div>
       </div>
     </Link>
   );
 }
 
 /** A story as a row: a small photo, the headline and when. */
-export function NewsRow({ item, href }: { item: NewsItem; href: string }) {
+export function NewsRow({ item, href, t }: { item: NewsItem; href: string; t?: Translator }) {
   return (
     <Link href={href} className="group flex gap-3.5 py-3">
       <div className="aspect-[3/2] w-24 shrink-0 overflow-hidden rounded-sm bg-slate-100">
@@ -98,7 +101,7 @@ export function NewsRow({ item, href }: { item: NewsItem; href: string }) {
       </div>
       <div className="min-w-0">
         <h3 className="line-clamp-2 text-[0.9375rem] leading-snug font-bold text-slate-900 group-hover:underline">{item.title}</h3>
-        <div className="mt-1"><Meta item={item} /></div>
+        <div className="mt-1"><Meta item={item} t={t} /></div>
       </div>
     </Link>
   );

@@ -18,6 +18,7 @@ import { claudeReady, claudeRecap } from './claude';
 import { recapFacts } from './facts';
 import { type RecapFacts, writeRecap as writeTemplate } from './write';
 import { leagueHas } from '@/lib/billing/standing';
+import { recapPublished } from '@/lib/social/hooks';
 
 export type { RecapFacts } from './write';
 export { writeTemplate };
@@ -139,6 +140,8 @@ async function save(gameId: number, p: Prepared, text: { title: string; summary:
   });
   // the league's pages that list news
   invalidate(scopes.league(p.league.id), scopes.game(gameId));
+  // published at once: the league's social media accounts that post recaps post it (src/lib/social)
+  if (outcome === 'written' && publish) await recapPublished(gameId);
   return outcome;
 }
 

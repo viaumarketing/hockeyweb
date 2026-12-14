@@ -4,6 +4,7 @@
 import { useRouter } from 'next/navigation';
 import { useRef, useTransition } from 'react';
 import { Loader2 } from 'lucide-react';
+import { useT } from '@/lib/i18n/client';
 
 const select = 'h-10 min-w-0 flex-1 rounded-lg border-0 bg-white/10 pl-3 pr-8 text-sm font-medium text-white ring-1 ring-inset ring-white/15 focus:ring-2 focus:ring-white/60 sm:flex-none [&>option]:text-slate-900';
 
@@ -14,6 +15,7 @@ export function ReplayFilters({ action, teams, months, team, month }: {
   team: string;
   month: string;
 }) {
+  const tr = useT();
   const router = useRouter();
   const form = useRef<HTMLFormElement>(null);
   const [pending, start] = useTransition();
@@ -38,24 +40,24 @@ export function ReplayFilters({ action, teams, months, team, month }: {
       }}
       className="flex w-full items-center gap-2 sm:w-auto"
     >
-      <label htmlFor="replay-team" className="sr-only">Team</label>
+      <label htmlFor="replay-team" className="sr-only">{tr('Team')}</label>
       <select id="replay-team" name="team" defaultValue={team} onChange={go} className={select}>
-        <option value="">All teams</option>
+        <option value="">{tr('All teams')}</option>
         {teams.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
       </select>
       {months.length > 1 && (
         <>
-          <label htmlFor="replay-month" className="sr-only">Month</label>
+          <label htmlFor="replay-month" className="sr-only">{tr('Month')}</label>
           <select id="replay-month" name="month" defaultValue={month} onChange={go} className={select}>
-            <option value="">Any month</option>
+            <option value="">{tr('Any month')}</option>
             {months.map(m => <option key={m.value} value={m.value}>{m.label}</option>)}
           </select>
         </>
       )}
       <noscript>
-        <button type="submit" className="h-10 rounded-lg bg-white px-4 text-sm font-semibold text-slate-900">Show</button>
+        <button type="submit" className="h-10 rounded-lg bg-white px-4 text-sm font-semibold text-slate-900">{tr('Show')}</button>
       </noscript>
-      {pending && <Loader2 className="size-4 animate-spin text-white/70" aria-label="Loading" />}
+      {pending && <Loader2 className="size-4 animate-spin text-white/70" aria-label={tr('Loading')} />}
     </form>
   );
 }

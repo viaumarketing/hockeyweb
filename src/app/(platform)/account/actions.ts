@@ -1,5 +1,8 @@
 'use server';
+import { eq } from 'drizzle-orm';
 import { redirect } from 'next/navigation';
+import { db } from '@/db';
+import { users } from '@/db/schema';
 import { cancelEmailChange } from '@/lib/accounts/email-change';
 import { sendEmailChangeConfirm, sendEmailTaken, sendVerifyEmail } from '@/lib/accounts/emails';
 import { within } from '@/lib/accounts/limits';
@@ -7,6 +10,7 @@ import { isTimeZone } from '@/lib/accounts/zones';
 import { checkCurrentPassword, setAvatar, updateProfile, userByEmail, userById } from '@/lib/accounts/users';
 import { clientIp, requireViewer } from '@/lib/auth/viewer';
 import { type FormState, withFlash } from '@/lib/forms';
+import { isLocale } from '@/lib/i18n';
 import { deleteObject, saveImage, sniffImage, UploadError } from '@/lib/storage';
 import { isEmail, normalizeEmail } from '@/lib/text';
 
@@ -19,6 +23,20 @@ export async function saveProfileAction(fd: FormData): Promise<void> {
   if (tz && !isTimeZone(tz)) redirect(withFlash('/account', { err: 'Pick a time zone from the list.' }));
   await updateProfile(v.id, { name: name || null, timezone: tz || null });
   redirect(withFlash('/account', { ok: 'Your profile is saved.' }));
+}
+
+/** The language of the league emails this person gets: English, French, or (empty) each league's own. */
+export async function saveEmailLanguageAction(fd: FormData): Promise<void> {
+  const v = await requireViewer('/account');
+  const raw = String(fd.get('locale') || '');
+  if (raw && !isLocale(raw)) redirect(withFlash('/account', { err: 'Pick a language from the list.' }));
+  const locale = isLocale(raw) ? raw : null;
+  await db.update(users).set({ locale }).where(eq(users.id, v.id));
+  redirect(withFlash('/account', {
+    ok: locale === 'fr' ? 'League emails now come to you in French.'
+      : locale === 'en' ? 'League emails now come to you in English.'
+      : 'League emails now come to you in each league’s own language.',
+  }));
 }
 
 export async function uploadAvatarAction(fd: FormData): Promise<void> {

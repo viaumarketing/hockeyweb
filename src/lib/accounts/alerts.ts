@@ -9,10 +9,13 @@ import { alertsSent, gameEvents, games, leagues, players, teamFollows, teams, us
 import type { AlertPrefs, LeagueSettings } from '@/db/schema/types';
 import { fanAlertSettings, GAMEDAY_UNTIL } from './alert-settings';
 import { hmac, safeEqual } from '@/lib/auth/tokens';
-import { addDays, formatDay, formatTime, localParts, todayIn } from '@/lib/dates';
+import { addDays, localParts, todayIn } from '@/lib/dates';
 import { env } from '@/lib/env';
+import { intlLocale, translator, type Locale, type Translator } from '@/lib/i18n';
+import { mailLocale } from '@/lib/i18n/server';
 import { leagueAbsoluteUrl } from '@/lib/leagues';
 import { mailConfigured, sendMail, type MessageParts } from '@/lib/mail';
+import { dayText, timeText } from '@/lib/site/i18n';
 import { scorePicture } from '@/lib/site/story-image';
 import { teamName } from '@/lib/text';
 import { platformKey } from './keys';
@@ -149,12 +152,14 @@ interface Fan {
   email: string;
   name: string | null;
   timezone: string | null;
+  /** the language of their emails (users.locale); none: each league's own */
+  locale: string | null;
 }
 
 /** Followers of these teams who turned this email on (confirmed addresses, accounts in use). */
 async function followersWanting(teamIds: number[], pref: EmailPref): Promise<Fan[]> {
   if (!teamIds.length) return [];
-  const rows = await db.selectDistinct({ id: users.id, email: users.email, name: users.name, timezone: users.timezone })
+  const rows = await db.selectDistinct({ id: users.id, email: users.email, name: users.name, timezone: users.timezone, locale: users.locale })
     .from(users).innerJoin(teamFollows, eq(teamFollows.userId, users.id))
     .where(and(
       inArray(teamFollows.teamId, teamIds), isNull(users.disabledAt), isNotNull(users.emailVerifiedAt),
@@ -163,11 +168,11 @@ async function followersWanting(teamIds: number[], pref: EmailPref): Promise<Fan
   return rows.filter(r => deliverable(r.email));
 }
 
-async function sendAlert(fan: Fan, kind: EmailAlertKind, m: { subject: string; heading: string; lines: string[]; sections?: { title: string; items: string[] }[]; button?: { label: string; url: string }; image?: MessageParts['image']; leagueId?: number | null }) {
+async function sendAlert(fan: Fan, kind: EmailAlertKind, m: { subject: string; heading: string; lines: string[]; sections?: { title: string; items: string[] }[]; button?: { label: string; url: string }; image?: MessageParts['image']; leagueId?: number | null; locale?: Locale }) {
   await sendMail({
     to: fan.email, userId: fan.id, kind: `alert-${kind}`, leagueId: m.leagueId ?? null,
     subject: m.subject, heading: m.heading, lines: m.lines, sections: m.sections, button: m.button, image: m.image,
-    unsubscribe: unsubscribeUrl(await unsubscribeToken(fan.id, kind)),
+    unsubscribe: unsubscribeUrl(await unsubscribeToken(fan.id, kind)), locale: m.locale ?? null,
   });
 }
 
@@ -200,20 +205,19 @@ export function scoreLine(home: { name: string }, away: { name: string }, hs: nu
   return hs > as ? `${home.name} ${hs}, ${away.name} ${as}` : `${away.name} ${as}, ${home.name} ${hs}`;
 }
 
-/** The final score, who scored ("STA: Smith 2, Jones") and who won it after regulation. */
-export async function finalStory(x: GameInfo): Promise<{ title: string; lines: string[]; scorers: string[] }> {
+/** The final score, who scored ("STA: Smith 2, Jones") and who won it after regulation, in t's language (English by default). */
+export async function finalStory(x: GameInfo, t: Translator = translator('en')): Promise<{ title: string; lines: string[]; scorers: string[] }> {
   const g = x.g;
   const goals = await db.select({ teamId: gameEvents.teamId, last: players.lastName }).from(gameEvents)
     .leftJoin(players, eq(players.id, gameEvents.playerId))
     .where(and(eq(gameEvents.gameId, g.id), eq(gameEvents.type, 'goal')))
     .orderBy(asc(gameEvents.period), asc(gameEvents.elapsed), asc(gameEvents.id));
-  const tag = g.finalType === 'OT' || g.finalType === 'SO' ? ` (${g.finalType})` : '';
   const lines: string[] = [];
   if (g.finalType === 'OT' && goals.length && goals[goals.length - 1].last) {
-    lines.push(`${goals[goals.length - 1].last} won it in overtime.`);
+    lines.push(t('{player} won it in overtime.', { player: goals[goals.length - 1].last! }));
   } else if (g.finalType === 'SO') {
     const w = g.soWinnerTeamId === x.home.id ? x.home : g.soWinnerTeamId === x.away.id ? x.away : null;
-    if (w) lines.push(`The ${w.name} won the shootout.`);
+    if (w) lines.push(t('The {team} won the shootout.', { team: w.name }));
   }
   const byTeam = (t: TeamBits) => {
     const n = new Map<string, number>();
@@ -221,7 +225,9 @@ export async function finalStory(x: GameInfo): Promise<{ title: string; lines: s
     return n.size ? `${t.abbr}: ${[...n].map(([k, c]) => (c > 1 ? `${k} ${c}` : k)).join(', ')}` : null;
   };
   const scorers = [byTeam(x.away), byTeam(x.home)].filter((s): s is string => !!s);
-  return { title: `Final${tag}: ${scoreLine(x.home, x.away, g.homeScore, g.awayScore)}`, lines, scorers };
+  const score = scoreLine(x.home, x.away, g.homeScore, g.awayScore);
+  const title = g.finalType === 'OT' ? t('Final (OT): {score}', { score }) : g.finalType === 'SO' ? t('Final (SO): {score}', { score }) : t('Final: {score}', { score });
+  return { title, lines, scorers };
 }
 
 /** Today in the league, or yesterday (a late game ends after midnight). */
@@ -240,20 +246,29 @@ export async function sendFinalEmails(gameId: number, now = Date.now()): Promise
   if (!x || x.g.status !== 'final' || !nearToday(x.g.date, x.league.timezone, now, 1, 0)) return { sent: 0 };
   const fans = await followersWanting([x.home.id, x.away.id], 'emailFinals');
   if (!fans.length) return { sent: 0 };
-  const f = await finalStory(x);
+  // each fan in their language (theirs, else the league's)
+  const stories = new Map<Locale, Awaited<ReturnType<typeof finalStory>>>();
+  const storyIn = async (l: Locale) => stories.get(l) ?? stories.set(l, await finalStory(x, translator(l))).get(l)!;
   const url = await leagueAbsoluteUrl(x.league, `/games/${x.g.id}`);
   // the score picture the game's link shows, under the heading (served from the platform's own address)
   const picture = `${env.appUrl}${scorePicture(x.g.id, { version: x.g.version })}`;
   let sent = 0;
   for (const fan of fans) {
+    const locale = mailLocale(fan.locale, x.league.settings);
+    const t = translator(locale);
+    const f = await storyIn(locale);
     const key = `final:${x.g.id}:u${fan.id}`;
     if (!(await claimAlert(key, { kind: 'email-final', leagueId: x.league.id, gameId: x.g.id, title: f.title }))) continue;
     try {
       await sendAlert(fan, 'finals', {
-        leagueId: x.league.id, subject: f.title, heading: f.title,
+        leagueId: x.league.id, subject: f.title, heading: f.title, locale,
         image: { url: picture, alt: f.title, width: 1200, height: 630 },
-        lines: [`${teamName(x.away)} at ${teamName(x.home)}, ${formatDay(x.g.date, 'long')}.`, ...f.lines, ...(f.scorers.length ? [`Goals: ${f.scorers.join(' · ')}`] : [])],
-        button: { label: 'See the box score', url },
+        lines: [
+          t('{away} at {home}, {date}.', { away: teamName(x.away), home: teamName(x.home), date: dayText(t, x.g.date, 'long') }),
+          ...f.lines,
+          ...(f.scorers.length ? [t('Goals: {list}', { list: f.scorers.join(' · ') })] : []),
+        ],
+        button: { label: t('See the box score'), url },
       });
       sent++;
     } catch (err) {
@@ -270,18 +285,22 @@ export async function sendChangeEmails(gameId: number, status: 'postponed' | 'ca
   if (!x || x.g.status !== status || !nearToday(x.g.date, x.league.timezone, now, 0, 2)) return { sent: 0 };
   const fans = await followersWanting([x.home.id, x.away.id], 'emailChanges');
   if (!fans.length) return { sent: 0 };
-  const when = `${formatDay(x.g.date, 'long')}${x.g.time ? ` at ${formatTime(x.g.time)}` : ''}`;
-  const title = `${status === 'postponed' ? 'Postponed' : 'Cancelled'}: ${x.away.name} at ${x.home.name}`;
-  const line = status === 'postponed'
-    ? `The game on ${when}${x.venue ? ` at ${x.venue}` : ''} is postponed. The new date will be on the schedule.`
-    : `The game on ${when}${x.venue ? ` at ${x.venue}` : ''} won't be played.`;
   const url = await leagueAbsoluteUrl(x.league, `/games/${x.g.id}`);
   let sent = 0;
   for (const fan of fans) {
+    const locale = mailLocale(fan.locale, x.league.settings);
+    const t = translator(locale);
+    const day = dayText(t, x.g.date, 'long');
+    const when = x.g.time ? t('{day} at {time}', { day, time: timeText(t, x.g.time) }) : day;
+    const vars = { when, venue: x.venue ?? '', away: x.away.name, home: x.home.name };
+    const title = status === 'postponed' ? t('Postponed: {away} at {home}', vars) : t('Cancelled: {away} at {home}', vars);
+    const line = status === 'postponed'
+      ? (x.venue ? t('The game on {when} at {venue} is postponed. The new date will be on the schedule.', vars) : t('The game on {when} is postponed. The new date will be on the schedule.', vars))
+      : (x.venue ? t("The game on {when} at {venue} won't be played.", vars) : t("The game on {when} won't be played.", vars));
     const key = `${status}:${x.g.id}:u${fan.id}`;
     if (!(await claimAlert(key, { kind: 'email-change', leagueId: x.league.id, gameId: x.g.id, title }))) continue;
     try {
-      await sendAlert(fan, 'changes', { leagueId: x.league.id, subject: title, heading: title, lines: [line], button: { label: 'See the schedule', url } });
+      await sendAlert(fan, 'changes', { leagueId: x.league.id, subject: title, heading: title, lines: [line], button: { label: t('See the schedule'), url }, locale });
       sent++;
     } catch (err) {
       await releaseAlert(key);
@@ -291,9 +310,9 @@ export async function sendChangeEmails(gameId: number, status: 'postponed' | 'ca
   return { sent };
 }
 
-function zoneAbbr(tz: string, at: number): string {
+function zoneAbbr(tz: string, at: number, locale: Locale = 'en'): string {
   try {
-    return new Intl.DateTimeFormat('en-US', { timeZone: tz, timeZoneName: 'short' }).formatToParts(new Date(at)).find(p => p.type === 'timeZoneName')?.value || '';
+    return new Intl.DateTimeFormat(locale === 'fr' ? intlLocale(locale) : 'en-US', { timeZone: tz, timeZoneName: 'short' }).formatToParts(new Date(at)).find(p => p.type === 'timeZoneName')?.value || '';
   } catch {
     return '';
   }
@@ -307,7 +326,7 @@ function zoneAbbr(tz: string, at: number): string {
  */
 export async function sendGameDayEmails(now = Date.now()): Promise<{ sent: number }> {
   const fans = await db.select({
-    id: users.id, email: users.email, name: users.name, timezone: users.timezone, teamId: teamFollows.teamId, leagueId: teamFollows.leagueId,
+    id: users.id, email: users.email, name: users.name, timezone: users.timezone, locale: users.locale, teamId: teamFollows.teamId, leagueId: teamFollows.leagueId,
   }).from(users).innerJoin(teamFollows, eq(teamFollows.userId, users.id))
     .where(and(isNull(users.disabledAt), isNotNull(users.emailVerifiedAt), sql`(${users.alertPrefs}->>'emailGameDay')::boolean is true`));
   if (!fans.length) return { sent: 0 };
@@ -341,7 +360,7 @@ export async function sendGameDayEmails(now = Date.now()): Promise<{ sent: numbe
   for (const f of fans) {
     const mine = byTeam.get(f.teamId);
     if (!mine || !deliverable(f.email)) continue;
-    const p = people.get(f.id) ?? { fan: { id: f.id, email: f.email, name: f.name, timezone: f.timezone }, games: new Map() };
+    const p = people.get(f.id) ?? { fan: { id: f.id, email: f.email, name: f.name, timezone: f.timezone, locale: f.locale }, games: new Map() };
     for (const g of mine) p.games.set(g.id, g);
     people.set(f.id, p);
   }
@@ -362,26 +381,29 @@ export async function sendGameDayEmails(now = Date.now()): Promise<{ sent: numbe
   for (const d of due) {
     if (done.has(d.key)) continue;
     const oneLeague = new Set(d.list.map(g => g.leagueId)).size === 1;
+    // their language (theirs, else the league of their first game)
+    const locale = mailLocale(d.fan.locale, leagueOf.get(d.list[0].leagueId)!.settings);
+    const t = translator(locale);
     const line = (g: (typeof upcoming)[number]) => {
       const l = leagueOf.get(g.leagueId)!;
       const home = tm.get(g.homeTeamId), away = tm.get(g.awayTeamId);
-      const abbr = d.tz !== l.timezone ? ` ${zoneAbbr(l.timezone, now)}` : '';
+      const abbr = d.tz !== l.timezone ? ` ${zoneAbbr(l.timezone, now, locale)}` : '';
       const where = g.venueName || (g.venueId ? vn.get(g.venueId) : null);
-      return `${formatTime(g.time)}${g.time ? abbr : ''}: ${teamName(away)} at ${teamName(home)}${where ? `, ${where}` : ''}${oneLeague ? '' : ` (${l.shortName || l.name})`}`;
+      return `${timeText(t, g.time)}${g.time ? abbr : ''}: ${t('{away} at {home}', { away: teamName(away), home: teamName(home) })}${where ? `, ${where}` : ''}${oneLeague ? '' : ` (${l.shortName || l.name})`}`;
     };
     const one = d.list.length === 1 ? d.list[0] : null;
     const subject = one
-      ? `Game day: ${tm.get(one.awayTeamId)?.name} at ${tm.get(one.homeTeamId)?.name}, ${formatTime(one.time)}`
-      : `Game day: ${d.list.length} games today`;
+      ? t('Game day: {away} at {home}, {time}', { away: String(tm.get(one.awayTeamId)?.name), home: String(tm.get(one.homeTeamId)?.name), time: timeText(t, one.time) })
+      : t('Game day: {n} games today', { n: d.list.length });
     if (!(await claimAlert(d.key, { kind: 'email-gameday', leagueId: oneLeague ? d.list[0].leagueId : null, gameId: one?.id ?? null, title: subject }))) continue;
     try {
       const button = one
-        ? { label: 'See the game', url: await leagueAbsoluteUrl(leagueOf.get(one.leagueId)!, `/games/${one.id}`) }
-        : { label: 'Open My Hockey', url: `${env.appUrl}/my` };
+        ? { label: t('See the game'), url: await leagueAbsoluteUrl(leagueOf.get(one.leagueId)!, `/games/${one.id}`) }
+        : { label: t('Open My Hockey'), url: `${env.appUrl}/my` };
       await sendAlert(d.fan, 'gameday', {
-        leagueId: oneLeague ? d.list[0].leagueId : null, subject, heading: 'Game day!',
-        lines: [`${formatDay(d.list[0].date, 'long')}`],
-        sections: [{ title: one ? 'Your game' : 'Your games', items: d.list.map(line) }],
+        leagueId: oneLeague ? d.list[0].leagueId : null, subject, heading: t('Game day!'), locale,
+        lines: [dayText(t, d.list[0].date, 'long')],
+        sections: [{ title: one ? t('Your game') : t('Your games'), items: d.list.map(line) }],
         button,
       });
       sent++;

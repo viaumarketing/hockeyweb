@@ -119,8 +119,10 @@ export async function reviewQueue(league: League, days = 60): Promise<ReviewItem
     .where(and(
       eq(gameEvents.leagueId, league.id), eq(gameEvents.type, 'penalty'), gte(games.date, since), inArray(games.status, ['live', 'final']),
       sql`not exists (select 1 from penalty_reviews r where r.event_id = ${gameEvents.id})`,
+      // handled: a suspension for this penalty (an automatic one too, even dismissed), or one the office
+      // gave the player for this game (an automatic one is for its own penalty only)
       sql`not exists (select 1 from suspensions s where s.league_id = ${league.id} and (s.event_id = ${gameEvents.id}
-        or (s.game_id = ${gameEvents.gameId} and ${gameEvents.playerId} is not null and s.player_id = ${gameEvents.playerId})))`,
+        or (s.rule_id is null and s.game_id = ${gameEvents.gameId} and ${gameEvents.playerId} is not null and s.player_id = ${gameEvents.playerId})))`,
     ))
     .orderBy(desc(games.date), desc(games.time), desc(gameEvents.period), desc(gameEvents.elapsed));
   const rules = await penaltyRules(league.id);
@@ -162,6 +164,13 @@ export async function teamManagers(leagueId: number, teamId: number) {
   return db.selectDistinct({ id: users.id, email: users.email, name: users.name })
     .from(leagueMembers).innerJoin(users, eq(users.id, leagueMembers.userId))
     .where(and(eq(leagueMembers.leagueId, leagueId), eq(leagueMembers.role, 'team'), eq(leagueMembers.teamId, teamId), isNull(users.disabledAt)));
+}
+
+/** Automatic suspensions waiting for the office to confirm them (the dashboard and the discipline menu). */
+export async function pendingSuspensionCount(leagueId: number): Promise<number> {
+  const [r] = await db.select({ n: sql<number>`count(*)`.mapWith(Number) }).from(suspensions)
+    .where(and(eq(suspensions.leagueId, leagueId), eq(suspensions.status, 'pending')));
+  return r?.n ?? 0;
 }
 
 export async function openReportCount(leagueId: number): Promise<number> {

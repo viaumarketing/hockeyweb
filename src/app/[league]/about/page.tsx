@@ -12,20 +12,23 @@ import { Stat } from '@/components/ui/Stat';
 import { TeamSiteAbout } from '@/components/site/teamsite/TeamSitePages';
 import { fixed } from '@/lib/hockey/format';
 import { seasonTeamList } from '@/lib/hockey/queries';
+import { num } from '@/lib/i18n';
+import { gameFormatText, pointSystemText } from '@/lib/i18n/hockey';
+import { siteT } from '@/lib/i18n/server';
 import { getCurrentSeason, href } from '@/lib/leagues';
 import { plainText, renderMarkdown } from '@/lib/markdown';
 import { aboutData } from '@/lib/site/about';
 import { mapUrl } from '@/lib/site/links';
 import { siteOr404 } from '@/lib/site/params';
-import { gameFormat, pointSystem } from '@/lib/site/rules';
 import { mediaUrl } from '@/lib/storage-url';
-import { cleanUrl, plural } from '@/lib/text';
+import { cleanUrl } from '@/lib/text';
 
 export async function generateMetadata({ params }: PageProps<'/[league]/about'>): Promise<Metadata> {
   const { league } = await siteOr404((await params).league);
+  const t = await siteT(league);
   return {
-    title: 'About',
-    description: league.tagline || plainText(league.about, 160) || `About the ${league.name}: its teams, rinks and how the league works.`,
+    title: t('About'),
+    description: league.tagline || plainText(league.about, 160) || t('About the {league}: its teams, rinks and how the league works.', { league: league.name }),
   };
 }
 
@@ -33,28 +36,32 @@ export default async function AboutPage({ params }: PageProps<'/[league]/about'>
   const site = await siteOr404((await params).league);
   if (site.teamId) return <TeamSiteAbout site={site} />;
   const { league } = site;
+  const t = await siteT(league);
   const season = await getCurrentSeason(league.id);
   const [data, teams] = await Promise.all([aboutData(league.id, season?.id ?? null), season ? seasonTeamList(league.id, season.id) : Promise.resolve([])]);
   const rinkOf = new Map(data.rinks.flatMap(r => r.teams.map(t => [t.id, r] as const)));
   // the season's teams by division, conference by conference
   const divisions = new Map<string, { name: string; conference: string | null; sort: number; teams: typeof teams }>();
-  for (const t of teams.filter(x => x.active)) {
-    const key = t.divisionName ?? '';
-    if (!divisions.has(key)) divisions.set(key, { name: t.divisionName ?? 'Teams', conference: t.conference, sort: t.divisionSort, teams: [] });
-    divisions.get(key)!.teams.push(t);
+  for (const x of teams.filter(y => y.active)) {
+    const key = x.divisionName ?? '';
+    if (!divisions.has(key)) divisions.set(key, { name: x.divisionName ?? t('Teams'), conference: x.conference, sort: x.divisionSort, teams: [] });
+    divisions.get(key)!.teams.push(x);
   }
   const groups = [...divisions.values()].sort((a, b) => (a.conference ?? '').localeCompare(b.conference ?? '') || a.sort - b.sort || a.name.localeCompare(b.name));
   const social = Object.entries(league.social || {}).filter(([, v]) => !!cleanUrl(v)) as [string, string][];
   const website = cleanUrl(league.websiteUrl);
   const s = data.season;
+  const who = { league: league.name, level: league.level ?? '', region: league.region ?? '' };
   const intro = [
-    `The ${league.name}${league.level ? ` is a ${league.level} league` : ' is a hockey league'}${league.region ? ` in ${league.region}` : ''}.`,
-    s && s.teams ? `${plural(s.teams, 'team')} play${s.teams === 1 ? 's' : ''} in the ${season!.name} season.` : '',
+    league.level
+      ? league.region ? t('The {league} is a {level} league in {region}.', who) : t('The {league} is a {level} league.', who)
+      : league.region ? t('The {league} is a hockey league in {region}.', who) : t('The {league} is a hockey league.', who),
+    s && s.teams ? t.n(s.teams, '{n} team plays in the {season} season.', '{n} teams play in the {season} season.', { season: season!.name }) : '',
   ].filter(Boolean).join(' ');
 
   return (
     <Page>
-      <PageHeader eyebrow={league.name} title="About the league" subtitle={league.tagline} />
+      <PageHeader eyebrow={league.name} title={t('About the league')} subtitle={league.tagline} />
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
         <div className="min-w-0 space-y-8">
           <Card>
@@ -67,32 +74,32 @@ export default async function AboutPage({ params }: PageProps<'/[league]/about'>
 
           {s && s.games > 0 && (
             <section aria-labelledby="numbers">
-              <SectionTitle id="numbers" title={`${season!.name} in numbers`} />
+              <SectionTitle id="numbers" title={t('{season} in numbers', { season: season!.name })} />
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                <Stat label="Teams" value={s.teams} />
-                <Stat label="Games played" value={s.played} hint={`of ${s.games} scheduled`} />
-                <Stat label="Goals" value={s.goals} />
-                <Stat label="Goals a game" value={s.played ? fixed(s.goals / s.played, 2) : '–'} />
+                <Stat label={t('Teams')} value={s.teams} />
+                <Stat label={t('Games played')} value={s.played} hint={t('of {n} scheduled', { n: s.games })} />
+                <Stat label={t('Goals')} value={s.goals} />
+                <Stat label={t('Goals a game')} value={s.played ? num(t.locale, fixed(s.goals / s.played, 2)) : '–'} />
               </div>
             </section>
           )}
 
           {groups.length > 0 && (
             <section aria-labelledby="teams">
-              <SectionTitle id="teams" title="The teams" action={<Link href={href(site, '/teams')} className="link">All teams</Link>} />
+              <SectionTitle id="teams" title={t('The teams')} action={<Link href={href(site, '/teams')} className="link">{t('All teams')}</Link>} />
               <div className="grid gap-4 md:grid-cols-2">
                 {groups.map(g => (
                   <Card key={g.name}>
-                    <CardHeader title={g.name} subtitle={g.conference ? `${g.conference} Conference` : undefined} />
+                    <CardHeader title={g.name} subtitle={g.conference ? t('{name} Conference', { name: g.conference }) : undefined} />
                     <ul className="divide-y divide-slate-100">
-                      {g.teams.map(t => {
-                        const rink = rinkOf.get(t.id);
+                      {g.teams.map(x => {
+                        const rink = rinkOf.get(x.id);
                         return (
-                          <li key={t.id}>
-                            <Link href={href(site, `/teams/${t.slug}`)} className="flex items-center gap-3 px-5 py-3 hover:bg-slate-50">
-                              <TeamLogo team={t} size={32} />
+                          <li key={x.id}>
+                            <Link href={href(site, `/teams/${x.slug}`)} className="flex items-center gap-3 px-5 py-3 hover:bg-slate-50">
+                              <TeamLogo team={x} size={32} />
                               <span className="min-w-0 flex-1">
-                                <span className="block truncate font-semibold text-slate-900">{t.city} {t.name}</span>
+                                <span className="block truncate font-semibold text-slate-900">{x.city} {x.name}</span>
                                 {rink && <span className="block truncate text-xs text-slate-500">{rink.name}{rink.city ? `, ${rink.city}` : ''}</span>}
                               </span>
                             </Link>
@@ -108,7 +115,7 @@ export default async function AboutPage({ params }: PageProps<'/[league]/about'>
 
           {data.rinks.length > 0 && (
             <section aria-labelledby="rinks">
-              <SectionTitle id="rinks" title="Rinks" />
+              <SectionTitle id="rinks" title={t('Rinks')} />
               <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
                 {data.rinks.map(r => (
                   <Card key={r.id} className="flex gap-3 p-4">
@@ -118,15 +125,15 @@ export default async function AboutPage({ params }: PageProps<'/[league]/about'>
                       {(r.address || r.city) && <p className="text-slate-600">{[r.address, r.city].filter(Boolean).join(', ')}</p>}
                       {r.teams.length > 0 && (
                         <p className="mt-2 flex flex-wrap items-center gap-1.5 text-slate-600">
-                          <span className="sr-only">Home of</span>
-                          {r.teams.map(t => (
-                            <Link key={t.id} href={href(site, `/teams/${t.slug}`)} className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 py-0.5 pl-0.5 pr-2.5 text-xs font-medium text-slate-700 hover:bg-slate-200">
-                              <TeamLogo team={t} size={18} />{t.name}
+                          <span className="sr-only">{t('Home of')}</span>
+                          {r.teams.map(x => (
+                            <Link key={x.id} href={href(site, `/teams/${x.slug}`)} className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 py-0.5 pl-0.5 pr-2.5 text-xs font-medium text-slate-700 hover:bg-slate-200">
+                              <TeamLogo team={x} size={18} />{x.name}
                             </Link>
                           ))}
                         </p>
                       )}
-                      <a className="link mt-2 inline-block" target="_blank" rel="noopener noreferrer" href={mapUrl(r.name, r.address, r.city)}>Map and directions</a>
+                      <a className="link mt-2 inline-block" target="_blank" rel="noopener noreferrer" href={mapUrl(r.name, r.address, r.city)}>{t('Map and directions')}</a>
                     </div>
                   </Card>
                 ))}
@@ -138,7 +145,7 @@ export default async function AboutPage({ params }: PageProps<'/[league]/about'>
         <aside className="space-y-6">
           {(league.contactEmail || league.contactPhone || league.mailingAddress || website || social.length > 0) && (
             <Card>
-              <CardHeader title="Contact the league" />
+              <CardHeader title={t('Contact the league')} />
               <CardBody className="space-y-3 text-sm">
                 {league.contactEmail && (
                   <a href={`mailto:${league.contactEmail}`} className="flex items-center gap-2.5 font-medium text-slate-800 hover:text-brand">
@@ -174,24 +181,24 @@ export default async function AboutPage({ params }: PageProps<'/[league]/about'>
           )}
 
           <Card>
-            <CardHeader title="How it works" />
+            <CardHeader title={t('How it works')} />
             <CardBody className="space-y-4 text-sm text-slate-700">
               <dl className="divide-y divide-slate-100 rounded-lg border border-slate-100">
-                {pointSystem(league.rules.points, league.rules.periods).map(r => (
+                {pointSystemText(t, league.rules.points, league.rules.periods).map(r => (
                   <div key={r.label} className="flex justify-between px-3 py-2">
                     <dt>{r.label}</dt>
                     <dd className="font-semibold tabular-nums text-slate-900">{r.value}</dd>
                   </div>
                 ))}
               </dl>
-              {gameFormat(league.rules.periods).map(t => <p key={t}>{t}</p>)}
-              <p><Link href={href(site, '/standings')} className="link">How ties in the standings are broken</Link></p>
+              {gameFormatText(t, league.rules.periods).map(x => <p key={x}>{x}</p>)}
+              <p><Link href={href(site, '/standings')} className="link">{t('How ties in the standings are broken')}</Link></p>
             </CardBody>
           </Card>
 
           {data.sponsors.length > 0 && (
             <Card>
-              <CardHeader title="Partners" />
+              <CardHeader title={t('Partners')} />
               <ul className="grid grid-cols-2 gap-px bg-slate-100">
                 {data.sponsors.map(sp => {
                   const logo = mediaUrl(sp.logoKey);

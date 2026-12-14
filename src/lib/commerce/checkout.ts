@@ -280,6 +280,8 @@ export async function completeDemoCheckout(purchaseId: number, viewer: Viewer): 
   if (!row) return { ok: true, purchase: (await purchaseById(p.id))! };
   if (charge > 0) await recordPayment({ purchase: row, kind: 'charge', amount: charge, currency: row.currency, description: `${row.label} (demo)` });
   await countPromoUse(row.promoCode);
+  // a registration fee: the sign-up goes to the league (src/lib/registration)
+  if (row.kind === 'registration') await (await import('@/lib/registration/payments')).registrationPaid(row.id).catch(err => console.error('[store] registration:', (err as Error).message));
   await sendPurchaseEmail(row.id).catch(err => console.error('[store] receipt:', (err as Error).message));
   return { ok: true, purchase: row };
 }
@@ -296,4 +298,67 @@ export async function packageForPurchase(p: Pick<PurchaseRow, 'packageId'>): Pro
   if (!p.packageId) return null;
   const [row] = await db.select({ slug: packages.slug, name: packages.name }).from(packages).where(eq(packages.id, p.packageId)).limit(1);
   return row ?? null;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Registration fees: a league's registration form with a fee (src/lib/registration). The purchase
+// unlocks nothing (access.ts leaves it out); once paid, the sign-up goes to the league.
+
+export interface RegistrationCheckout {
+  viewer: Viewer;
+  leagueId: number;
+  /** what it is sold as: "Spring prospects camp · Alex Example" */
+  label: string;
+  /** a line under it on Stripe's page */
+  description: string;
+  amount: number;
+  currency: string;
+  registrationId: number;
+  /** the sign-up's page, on the platform's address: Stripe sends the person back there */
+  returnPath: string;
+  /** the demo checkout's page, used where no Stripe key is set */
+  demoPath: string;
+}
+
+/** Start paying a registration fee: a pending purchase of kind registration, then Stripe's checkout page (or the demo's). */
+export async function startRegistrationCheckout(o: RegistrationCheckout): Promise<{ url: string; purchaseId: number } | { error: string }> {
+  const stop = await canStart(o.viewer);
+  if (stop) return { error: stop };
+  if (!(await leagueSells(o.leagueId))) return { error: "This league can't take payments online right now. Contact the league to pay another way." };
+  const [p] = await db.insert(purchases).values({
+    userId: o.viewer.id, email: o.viewer.email, kind: 'registration', status: 'pending', source: demoPayments() ? 'demo' : 'stripe',
+    leagueId: o.leagueId, label: o.label.slice(0, 200), amount: o.amount, currency: o.currency,
+    stripeMode: demoPayments() ? null : stripeMode(),
+  }).returning();
+  if (demoPayments()) return { url: o.demoPath, purchaseId: p.id };
+  try {
+    const customer = await customerFor(o.viewer.id);
+    const meta = {
+      app: 'hockeyweb', purchaseId: String(p.id), kind: 'registration', userId: String(o.viewer.id), leagueId: String(o.leagueId),
+      registrationId: String(o.registrationId), label: o.label.slice(0, 450),
+    };
+    const back = `${env.appUrl}${o.returnPath}${o.returnPath.includes('?') ? '&' : '?'}`;
+    const session = await client().checkout.sessions.create({
+      mode: 'payment',
+      customer,
+      client_reference_id: String(o.viewer.id),
+      line_items: [{
+        quantity: 1,
+        price_data: { currency: o.currency, unit_amount: o.amount, product_data: { name: o.label.slice(0, 250), description: o.description.slice(0, 500) } },
+      }],
+      metadata: meta,
+      payment_intent_data: { metadata: meta, description: o.label.slice(0, 500) },
+      // the form keeps the person's spot while they pay (src/lib/registration/rules.ts: HOLD_MS)
+      expires_at: Math.floor(Date.now() / 1000) + 31 * 60,
+      success_url: `${back}session_id={CHECKOUT_SESSION_ID}`,
+      cancel_url: `${back}cancelled=1`,
+    }, { idempotencyKey: `checkout-${p.id}` });
+    await db.update(purchases).set({ stripeCheckoutId: session.id, stripeCustomerId: customer }).where(eq(purchases.id, p.id));
+    if (!session.url) throw new PaymentError('Stripe did not send back a checkout page');
+    return { url: session.url, purchaseId: p.id };
+  } catch (err) {
+    console.error('[store] registration checkout:', (err as Error).message);
+    await db.delete(purchases).where(and(eq(purchases.id, p.id), eq(purchases.status, 'pending')));
+    return { error: "Checkout isn't working right now. Try again in a few minutes." };
+  }
 }

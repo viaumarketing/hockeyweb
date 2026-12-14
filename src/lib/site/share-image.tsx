@@ -1,14 +1,17 @@
 // The picture of a game for sharing: what a link to the game shows on Facebook, X, iMessage or
 // Slack, and the score picture a league posts on Instagram (square). Drawn with next/og from the
-// game sheet: both teams in their colours, the score or the puck drop, and where and when.
+// game sheet: both teams in their colours, the score or the puck drop, and where and when, in the
+// league's language.
 import 'server-only';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { ImageResponse } from 'next/og';
-import { todayIn, formatDay, formatTime } from '@/lib/dates';
-import { periodLabel } from '@/lib/hockey/format';
+import { todayIn } from '@/lib/dates';
 import { gameDetail, getGame, type GameRow, type TeamLite } from '@/lib/hockey/queries';
+import { translator, type Translator } from '@/lib/i18n';
+import { leagueLocale } from '@/lib/i18n/server';
 import { getLeagueById, leagueAbsoluteUrl, type League } from '@/lib/leagues';
+import { dayText, finalText, periodText, timeText } from '@/lib/site/i18n';
 import { getObjectBuffer, sniffImage } from '@/lib/storage';
 
 export const WIDE = { width: 1200, height: 630 } as const;
@@ -122,26 +125,27 @@ function scorersOf(d: NonNullable<Awaited<ReturnType<typeof gameDetail>>>, teamI
   return names.length > 3 ? `${names.slice(0, 3).join(', ')} …` : names.join(', ');
 }
 
-const finalLabel = (g: Pick<GameRow, 'finalType'>) => (g.finalType === 'OT' ? 'Final/OT' : g.finalType === 'SO' ? 'Final/SO' : 'Final');
+const en = translator('en');
 
-/** What the picture says about the game, also used for its alt text. */
-export function shareStatus(g: GameRow, league: Pick<League, 'timezone' | 'rules'>): { label: string; tone: 'final' | 'live' | 'upcoming' | 'off' } {
-  if (g.status === 'final') return { label: finalLabel(g), tone: 'final' };
+/** What the picture says about the game, also used for its alt text (in t's language: English by default). */
+export function shareStatus(g: GameRow, league: Pick<League, 'timezone' | 'rules'>, t: Translator = en): { label: string; tone: 'final' | 'live' | 'upcoming' | 'off' } {
+  if (g.status === 'final') return { label: finalText(t, g.finalType === 'OT' || g.finalType === 'SO' ? g.finalType : null), tone: 'final' };
   if (g.status === 'live') {
-    const p = periodLabel(g.period, league.rules.periods.count);
-    return { label: `Live${p ? ` · ${p}${g.intermission ? ' int.' : ''}` : ''}`, tone: 'live' };
+    const p = periodText(t, g.period, league.rules.periods.count);
+    return { label: `${t('Live')}${p ? ` · ${p}${g.intermission ? ` ${t('int.|intermission')}` : ''}` : ''}`, tone: 'live' };
   }
-  if (g.status === 'postponed') return { label: 'Postponed', tone: 'off' };
-  if (g.status === 'cancelled') return { label: 'Cancelled', tone: 'off' };
-  return { label: g.date === todayIn(league.timezone) ? 'Game day' : formatDay(g.date, 'short'), tone: 'upcoming' };
+  if (g.status === 'postponed') return { label: t('Postponed'), tone: 'off' };
+  if (g.status === 'cancelled') return { label: t('Cancelled'), tone: 'off' };
+  return { label: g.date === todayIn(league.timezone) ? t('Game day') : dayText(t, g.date, 'short'), tone: 'upcoming' };
 }
 
-export function shareAlt(g: GameRow, league: Pick<League, 'name' | 'timezone' | 'rules'>, away: TeamLite, home: TeamLite): string {
+export function shareAlt(g: GameRow, league: Pick<League, 'name' | 'timezone' | 'rules'>, away: TeamLite, home: TeamLite, t: Translator = en): string {
   const A = `${away.city ? `${away.city} ` : ''}${away.name}`;
   const H = `${home.city ? `${home.city} ` : ''}${home.name}`;
-  const st = shareStatus(g, league);
+  const st = shareStatus(g, league, t);
   if (g.status === 'final' || g.status === 'live') return `${st.label}: ${A} ${g.awayScore}, ${H} ${g.homeScore} (${league.name})`;
-  return `${A} at ${H}, ${formatDay(g.date, 'long')}${g.time ? ` at ${formatTime(g.time)}` : ''} (${league.name})`;
+  const vars = { away: A, home: H, date: dayText(t, g.date, 'long'), time: timeText(t, g.time), league: league.name };
+  return g.time ? t('{away} at {home}, {date} at {time} ({league})', vars) : t('{away} at {home}, {date} ({league})', vars);
 }
 
 const PILL: Record<'final' | 'live' | 'upcoming' | 'off', { bg: string; fg: string }> = {
@@ -162,6 +166,7 @@ export async function gameShareImage(gameId: number, opts: { square?: boolean; v
   if (!league || league.status !== 'active') return null;
   const d = await gameDetail(league, g.id);
   if (!d) return null;
+  const t = translator(leagueLocale(league.settings));
 
   const played = g.status === 'final' || g.status === 'live';
   const [awayLogo, homeLogo, site, fontData] = await Promise.all([
@@ -169,14 +174,14 @@ export async function gameShareImage(gameId: number, opts: { square?: boolean; v
   ]);
   const away: Side = { team: d.away, logo: awayLogo, score: g.awayScore, won: g.status === 'final' && g.awayScore > g.homeScore, scorers: played ? scorersOf(d, g.awayTeamId) : '' };
   const home: Side = { team: d.home, logo: homeLogo, score: g.homeScore, won: g.status === 'final' && g.homeScore > g.awayScore, scorers: played ? scorersOf(d, g.homeTeamId) : '' };
-  const st = shareStatus(g, league);
+  const st = shareStatus(g, league, t);
   const dims = opts.square ? SQUARE : WIDE;
   const sq = !!opts.square;
   const awayBg = deep(hex(d.away.primaryColor, '#334155'));
   const homeBg = deep(hex(d.home.primaryColor, '#334155'));
   const venue = g.venueName || null;
-  const where = [formatDay(g.date, 'medium'), venue].filter(Boolean).join(' · ');
-  const leagueLine = `${league.shortName || league.name}${g.gameType === 'playoff' ? ' · Playoffs' : ''}`;
+  const where = [dayText(t, g.date, 'medium'), venue].filter(Boolean).join(' · ');
+  const leagueLine = `${league.shortName || league.name}${g.gameType === 'playoff' ? ` · ${t('Playoffs')}` : ''}`;
   const brand = site.replace(/^https?:\/\//, '');
   const stars = sq && g.status === 'final' ? d.stars.filter((s): s is NonNullable<typeof s> => !!s) : [];
   const logo = sq ? 210 : 176;
@@ -192,7 +197,7 @@ export async function gameShareImage(gameId: number, opts: { square?: boolean; v
   ) : g.status === 'scheduled' ? (
     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
       <div style={{ display: 'flex', fontSize: 40, fontWeight: 700, letterSpacing: 4, opacity: 0.6 }}>VS</div>
-      <div style={{ display: 'flex', fontSize: g.time ? 104 : 72, fontWeight: 800, lineHeight: 1.05 }}>{g.time ? formatTime(g.time) : 'Time TBA'}</div>
+      <div style={{ display: 'flex', fontSize: g.time ? 104 : 72, fontWeight: 800, lineHeight: 1.05 }}>{g.time ? timeText(t, g.time) : t('Time TBA')}</div>
     </div>
   ) : (
     <div style={{ display: 'flex', fontSize: 44, fontWeight: 700, letterSpacing: 4, opacity: 0.6 }}>VS</div>

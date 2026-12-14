@@ -4,14 +4,18 @@ import Link from 'next/link';
 import { TeamLogo } from '@/components/hockey/TeamLogo';
 import { Avatar } from '@/components/ui/Avatar';
 import { cx } from '@/lib/cx';
+import type { Translator } from '@/lib/i18n';
+import { siteT } from '@/lib/i18n/server';
 import { href, type Site } from '@/lib/leagues';
-import { slotTitle, starShort, starStats, type StarPeriod } from '@/lib/people/star-rules';
+import type { StarPeriod } from '@/lib/people/star-rules';
 import type { ShownPick } from '@/lib/people/stars';
+import { starShortIn, starStatsIn, starTitle } from '@/lib/site/star-text';
 
 const accent = (p: ShownPick) => p.team?.primaryColor || 'var(--brand)';
 
-export function StarCard({ site, pick, period, compact }: { site: Site; pick: ShownPick; period: StarPeriod; compact?: boolean }) {
-  const stats = starStats(pick.line);
+export async function StarCard({ site, pick, period, compact, t: given }: { site: Site; pick: ShownPick; period: StarPeriod; compact?: boolean; t?: Translator }) {
+  const t = given ?? await siteT(site.league);
+  const stats = starStatsIn(t, pick.line);
   const playerHref = href(site, `/players/${pick.playerId}`);
   const team = pick.team;
   if (compact) {
@@ -20,11 +24,11 @@ export function StarCard({ site, pick, period, compact }: { site: Site; pick: Sh
         <span aria-hidden className="absolute inset-y-0 left-0 w-1" style={{ background: accent(pick) }} />
         <Avatar name={pick.name} photoKey={pick.photoKey} size={48} />
         <div className="min-w-0 flex-1">
-          <p className="font-display text-xs leading-none font-bold text-slate-500 uppercase">{slotTitle(pick.slot, period)}</p>
+          <p className="font-display text-xs leading-none font-bold text-slate-500 uppercase">{starTitle(t, pick.slot, period)}</p>
           <Link href={playerHref} className="mt-1 block truncate font-semibold text-slate-900 hover:text-brand hover:underline">{pick.name}</Link>
           <p className="mt-0.5 flex items-center gap-1.5 truncate text-xs text-slate-600">
             {team && <TeamLogo team={team} size={14} />}
-            <span className="truncate">{starShort(pick.line)}</span>
+            <span className="truncate">{starShortIn(t, pick.line)}</span>
           </p>
         </div>
       </article>
@@ -34,7 +38,7 @@ export function StarCard({ site, pick, period, compact }: { site: Site; pick: Sh
     <article className="flex flex-col overflow-hidden rounded-card border border-line bg-white">
       <div aria-hidden className="h-1.5" style={{ background: accent(pick) }} />
       <div className="flex flex-1 flex-col p-5">
-        <h3 className="font-display text-base leading-none font-extrabold text-slate-500 uppercase">{slotTitle(pick.slot, period)}</h3>
+        <h3 className="font-display text-base leading-none font-extrabold text-slate-500 uppercase">{starTitle(t, pick.slot, period)}</h3>
         <div className="mt-4 flex items-center gap-4">
           <Avatar name={pick.name} photoKey={pick.photoKey} size={72} />
           <div className="min-w-0">
@@ -42,7 +46,7 @@ export function StarCard({ site, pick, period, compact }: { site: Site; pick: Sh
               <span className="block text-base font-bold text-slate-600">{pick.firstName}</span>
               {pick.lastName}
             </Link>
-            <p className="mt-1 text-sm text-slate-600">{pick.number ? `#${pick.number} ` : ''}{pick.position}</p>
+            <p className="mt-1 text-sm text-slate-600">{pick.number ? `#${pick.number} ` : ''}{pick.position ? t(`${pick.position}|position`) : pick.position}</p>
           </div>
         </div>
         {team && (

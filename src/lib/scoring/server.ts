@@ -4,13 +4,13 @@
 // the console ran to show the change at once) and only what changed is saved, with the game's
 // version bumped. After the commit, live pages, caches and the modules that act on game events
 // (alerts, recaps) hear about it.
-import { and, asc, eq, inArray, isNotNull, lt, ne, notInArray, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, isNull, lt, ne, notInArray, sql } from 'drizzle-orm';
 import { db, type Executor } from '@/db';
 import { type Actor, inTx, withActor } from '@/db/actor';
 import {
   consoleRequests, gameEvents, gameLineups, gameOfficials, gamePlayerStats, games, gameShots, gameSignoffs, goalOnIce,
-  leagues, officials, penaltyClasses, penaltyLinks, penaltyTypes, players, rosterEntries, rosterMoves, seasons, shootoutAttempts, staff,
-  teams, venues,
+  leagues, lineupSubmissions, officials, penaltyClasses, penaltyLinks, penaltyTypes, players, rosterEntries, rosterMoves, seasons,
+  shootoutAttempts, shotLocations, staff, teams, users, venues,
 } from '@/db/schema';
 import {
   canScoreGame, displayName, isLeagueAdmin, isLeagueStaff, isPlatformAdmin, managedTeamIds, roleLabel, rolesIn, type Viewer,
@@ -19,6 +19,7 @@ import { invalidate, invalidateLeague, scopes } from '@/lib/cache';
 import { todayIn } from '@/lib/dates';
 import { emitGameEvent } from '@/lib/game-events';
 import { apGamesPlayed } from '@/lib/hockey/ap-games';
+import { seasonStartYear } from '@/lib/hockey/roster-rules';
 import { type ResolvedSettings, resolveSettings } from '@/lib/hockey/settings';
 import { TRACKED_INPUTS, type TrackedInput, trackedInputs } from '@/lib/hockey/stat-catalog';
 import { publishGame } from '@/lib/live/publish';
@@ -27,10 +28,12 @@ import { fold, playerSearchName } from '@/lib/text';
 import type { Command, CommandOf } from './commands';
 import { suspendedForGame, suspensionsInGame } from './hooks';
 import { applyCommand, CommandError, cleanNumber } from './reducer';
+import { lineupLock, lineupSettings } from './submissions';
 import { periodLengths } from './time';
-import type {
-  ChangeKind, ConsoleReport, ConsoleState, ConsoleTeam, Effect, FinalType, LineupRow, OnIceRow, PlayerStatRow, RosterPlayer, Sheet,
-  SheetEvent, SheetGame, SheetRules, ShootoutRow, ShotRow, SignoffRow, SignSide,
+import {
+  type ChangeKind, type ConsoleReport, type ConsoleState, type ConsoleSubmission, type ConsoleTeam, type Effect, type FinalType,
+  type LineupRow, type OnIceRow, type PlayerStatRow, type RosterPlayer, type Sheet, type SheetEvent, type SheetGame, type SheetRules,
+  type ShootoutRow, type ShotRow, type ShotSpot, type SignoffRow, type SignSide, SPOT_KINDS, type SpotKind,
 } from './types';
 
 export type GameRow = typeof games.$inferSelect;
@@ -140,7 +143,7 @@ export async function loadSheet(ex: Executor, gameId: number, lock = false): Pro
   const q = ex.select().from(games).where(eq(games.id, gameId)).limit(1);
   const [row] = lock ? await q.for('update') : await q;
   if (!row) return null;
-  const [ev, oi, sh, lu, ps, so, sg] = await gather(ex,
+  const [ev, oi, sh, lu, ps, so, sg, sp] = await gather(ex,
     () => ex.select().from(gameEvents)
       .where(and(eq(gameEvents.gameId, gameId), inArray(gameEvents.type, [...EVENT_TYPES])))
       .orderBy(asc(gameEvents.period), asc(gameEvents.elapsed), asc(gameEvents.id)),
@@ -159,6 +162,10 @@ export async function loadSheet(ex: Executor, gameId: number, lock = false): Pro
     () => ex.select().from(shootoutAttempts).where(eq(shootoutAttempts.gameId, gameId))
       .orderBy(asc(shootoutAttempts.round), asc(shootoutAttempts.id)),
     () => ex.select().from(gameSignoffs).where(eq(gameSignoffs.gameId, gameId)),
+    () => ex.select({
+      id: shotLocations.id, teamId: shotLocations.teamId, playerId: shotLocations.playerId, eventId: shotLocations.eventId,
+      period: shotLocations.period, elapsed: shotLocations.elapsed, x: shotLocations.x, y: shotLocations.y, kind: shotLocations.kind,
+    }).from(shotLocations).where(eq(shotLocations.gameId, gameId)).orderBy(asc(shotLocations.id)),
   );
   const sheet: Sheet = {
     game: toSheetGame(row),
@@ -187,17 +194,27 @@ export async function loadSheet(ex: Executor, gameId: number, lock = false): Pro
     signoffs: sg
       .filter(s => s.side === 'away' || s.side === 'home' || s.side === 'referee')
       .map((s): SignoffRow => ({ side: s.side as SignSide, name: s.name, title: s.title, signature: s.signature, signedAt: s.signedAt.getTime() })),
+    spots: sp
+      .filter(s => (SPOT_KINDS as string[]).includes(s.kind))
+      .map((s): ShotSpot => ({ ...s, kind: s.kind as SpotKind })),
   };
   return { row, sheet };
 }
 
-/** The game's rules for the console: period lengths, shootout, the league's penalties. */
-export async function loadRules(ex: Executor, row: Pick<GameRow, 'leagueId' | 'gameType'>, settings?: ResolvedSettings): Promise<{ rules: SheetRules; settings: ResolvedSettings }> {
-  let st = settings;
-  if (!st) {
-    const [lg] = await ex.select({ settings: leagues.settings }).from(leagues).where(eq(leagues.id, row.leagueId)).limit(1);
-    st = resolveSettings(lg?.settings);
-  }
+/**
+ * The game's rules for the console: period lengths, shootout, the league's penalties, its roster
+ * limits on the players dressed (with the season, for overage players) and whether it records where
+ * shots come from.
+ */
+export async function loadRules(
+  ex: Executor, row: Pick<GameRow, 'leagueId' | 'gameType'> & { seasonId?: number }, settings?: ResolvedSettings,
+): Promise<{ rules: SheetRules; settings: ResolvedSettings }> {
+  // settings.shotMap isn't part of the resolved settings: read from the league's own
+  const [lg] = await ex.select({ settings: leagues.settings }).from(leagues).where(eq(leagues.id, row.leagueId)).limit(1);
+  const st = settings ?? resolveSettings(lg?.settings);
+  const [season] = row.seasonId
+    ? await ex.select({ name: seasons.name, startDate: seasons.startDate }).from(seasons).where(eq(seasons.id, row.seasonId)).limit(1)
+    : [];
   const [classes, types, links] = await gather(ex,
     () => ex.select().from(penaltyClasses).where(eq(penaltyClasses.leagueId, row.leagueId)).orderBy(asc(penaltyClasses.minutes), asc(penaltyClasses.id)),
     () => ex.select({ id: penaltyTypes.id, name: penaltyTypes.name, classId: penaltyTypes.classId, active: penaltyTypes.active })
@@ -223,6 +240,8 @@ export async function loadRules(ex: Executor, row: Pick<GameRow, 'leagueId' | 'g
         addClassId: l.addClassId,
         addInfraction: l.addTypeId ? typeName.get(l.addTypeId) ?? null : null,
       })),
+      lineup: { limits: st.roster, startYear: seasonStartYear(season ?? {}) },
+      shotMap: lg?.settings?.shotMap === true,
     },
   };
 }
@@ -239,6 +258,7 @@ export async function loadRoster(ex: Executor, row: GameRow, sheet: Sheet, suspe
   const rows = await ex.select({
     playerId: rosterEntries.playerId, teamId: rosterEntries.teamId, number: rosterEntries.number, status: rosterEntries.status,
     letter: rosterEntries.letter, firstName: players.firstName, lastName: players.lastName, position: players.position,
+    birthdate: players.birthdate, isImport: players.isImport,
   }).from(rosterEntries).innerJoin(players, eq(players.id, rosterEntries.playerId))
     .where(and(eq(rosterEntries.seasonId, row.seasonId), inArray(rosterEntries.teamId, [H, A])));
   const out: RosterPlayer[] = rows.map(r => ({ ...r, suspended: suspended.has(r.playerId) || r.status === 'suspended' }));
@@ -256,12 +276,15 @@ export async function loadRoster(ex: Executor, row: GameRow, sheet: Sheet, suspe
     note(s.goalieId, s.teamId === H ? A : H);
   }
   if (extra.size) {
-    const ps = await ex.select({ id: players.id, firstName: players.firstName, lastName: players.lastName, position: players.position })
-      .from(players).where(inArray(players.id, [...extra.keys()]));
+    const ps = await ex.select({
+      id: players.id, firstName: players.firstName, lastName: players.lastName, position: players.position,
+      birthdate: players.birthdate, isImport: players.isImport,
+    }).from(players).where(inArray(players.id, [...extra.keys()]));
     for (const p of ps) {
       out.push({
         playerId: p.id, teamId: extra.get(p.id)!, firstName: p.firstName, lastName: p.lastName,
         number: sheet.lineup.find(l => l.playerId === p.id)?.number ?? null, position: p.position, status: 'off', letter: null, suspended: false,
+        birthdate: p.birthdate, isImport: p.isImport,
       });
     }
   }
@@ -317,6 +340,7 @@ const EVENT_FIELDS = [
   'type', 'teamId', 'period', 'elapsed', 'playerId', 'assist1Id', 'assist2Id', 'strength', 'penaltyClassId', 'infraction', 'pim',
   'servedById', 'note',
 ] as const;
+const SPOT_FIELDS = ['teamId', 'playerId', 'eventId', 'period', 'elapsed', 'x', 'y', 'kind'] as const;
 
 function eventValues(e: SheetEvent, real: (id: number) => number | null) {
   return {
@@ -466,6 +490,27 @@ async function persistDiff(tx: Executor, row: GameRow, b: Sheet, a: Sheet, userI
     }
   }
 
+  // where shots came from (after the events: a goal's spot needs its goal's saved id; deleting a
+  // goal already took its spot with it)
+  const spBefore = new Map((b.spots ?? []).map(r => [r.id, r]));
+  const spAfter = new Set((a.spots ?? []).map(r => r.id));
+  const spGone = (b.spots ?? []).filter(r => r.id > 0 && !spAfter.has(r.id)).map(r => r.id);
+  if (spGone.length) await tx.delete(shotLocations).where(and(eq(shotLocations.gameId, gameId), inArray(shotLocations.id, spGone)));
+  for (const r of a.spots ?? []) {
+    const eventId = r.eventId == null ? null : real(r.eventId);
+    if (r.eventId != null && !eventId) continue;
+    const vals = { teamId: r.teamId, playerId: r.playerId, eventId, period: r.period, elapsed: r.elapsed, x: r.x, y: r.y, kind: r.kind };
+    if (r.id < 0) {
+      const [x] = await tx.insert(shotLocations).values({ ...vals, leagueId: row.leagueId, gameId, createdBy: userId }).returning({ id: shotLocations.id });
+      ids.set(r.id, x.id);
+      continue;
+    }
+    const was = spBefore.get(r.id);
+    if (was && SPOT_FIELDS.some(k => was[k] !== r[k])) {
+      await tx.update(shotLocations).set(vals).where(and(eq(shotLocations.id, r.id), eq(shotLocations.gameId, gameId)));
+    }
+  }
+
   // signatures
   const sgBefore = new Map(b.signoffs.map(r => [r.side, r]));
   const sgAfter = new Map(a.signoffs.map(r => [r.side, r]));
@@ -490,6 +535,7 @@ function withSavedIds(s: Sheet, real: (id: number) => number | null): Sheet {
     events: s.events.map(e => ({ ...e, id: real(e.id) ?? e.id, linkedToId: e.linkedToId == null ? null : real(e.linkedToId) ?? e.linkedToId })),
     onIce: s.onIce.map(o => ({ ...o, eventId: real(o.eventId) ?? o.eventId })),
     shootout: s.shootout.map(x => ({ ...x, id: real(x.id) ?? x.id })),
+    spots: s.spots?.map(x => ({ ...x, id: real(x.id) ?? x.id, eventId: x.eventId == null ? null : real(x.eventId) ?? x.eventId })),
   };
 }
 
@@ -590,7 +636,7 @@ export interface RunOptions {
 export interface RunOutcome {
   /** the request was saved before: nothing changed now */
   repeat: boolean;
-  /** the event or shootout attempt the command made (the player, for roster.add) */
+  /** the event, shootout attempt or shot's spot the command made (the player, for roster.add) */
   createdId: number | null;
   sheet: Sheet;
   /** the rosters, when the command changed them */
@@ -599,6 +645,8 @@ export interface RunOutcome {
   effects: Effect[];
   /** after an incident report: the reports this person sees about the game */
   reports: ConsoleReport[] | null;
+  /** after a team's lineup was used: the lineups the teams sent, as this person sees them */
+  submissions?: ConsoleSubmission[] | null;
 }
 
 /** Why the league's plan stops the console (sign-up not finished, or the plan ended past its grace period). */
@@ -668,6 +716,14 @@ export async function runCommand(o: RunOptions): Promise<RunOutcome> {
     const res = applyCommand(sheet, cmd, { ...ctx, now: o.now ?? Date.now(), newId: () => --tmp });
     const ids = await persistDiff(tx, row, sheet, res.sheet, o.viewer?.id ?? null);
     const real = (id: number) => (id < 0 ? ids.get(id) ?? null : id);
+    // the lineup a team sent, put on the game sheet: marked as used (the one sent at that time:
+    // a lineup sent again since stays for the scorekeeper to look at)
+    if (cmd.type === 'lineup.set' && cmd.submitted) {
+      await tx.update(lineupSubmissions).set({ appliedAt: new Date(), appliedBy: o.viewer?.id ?? null }).where(and(
+        eq(lineupSubmissions.gameId, row.id), eq(lineupSubmissions.teamId, cmd.teamId), isNull(lineupSubmissions.appliedAt),
+        sql`abs(extract(epoch from ${lineupSubmissions.submittedAt}) * 1000 - ${cmd.submitted}) < 1`,
+      ));
+    }
     const createdId = rosterChanged && cmd.type === 'lineup.add' ? cmd.playerId : res.createdId == null ? null : real(res.createdId);
     await tx.update(consoleRequests).set({ eventId: createdId })
       .where(and(eq(consoleRequests.gameId, row.id), eq(consoleRequests.requestId, o.requestId)));
@@ -697,13 +753,57 @@ export async function runCommand(o: RunOptions): Promise<RunOutcome> {
       results: out.before.status === 'final' || out.sheet.game.status === 'final' || !!out.roster, actorId: o.viewer?.id ?? null,
     });
   }
-  return { repeat: out.repeat, createdId: out.createdId, sheet: out.sheet, roster: out.roster, change: out.change, effects: out.effects, reports: null };
+  const used = o.command.type === 'lineup.set' && !!o.command.submitted;
+  const submissions = used ? await consoleSubmissions(db, out.row, o.viewer) : null;
+  return { repeat: out.repeat, createdId: out.createdId, sheet: out.sheet, roster: out.roster, change: out.change, effects: out.effects, reports: null, submissions };
 }
 
 /** The reports about a game this person sees at the console: all of them for the league office and scorekeepers, their own for a team manager. */
 function reportsSeenBy(v: Viewer, row: GameRow): Promise<ConsoleReport[]> {
   const all = isLeagueAdmin(v, row.leagueId) || rolesIn(v, row.leagueId).includes('scorekeeper');
   return reportsForGame(db, row.id, all ? undefined : v.id);
+}
+
+/** People's names by user id ("Cole Coach"). */
+export async function userNames(ex: Executor, ids: (number | null | undefined)[]): Promise<Map<number, string>> {
+  const want = [...new Set(ids.filter((x): x is number => !!x))];
+  if (!want.length) return new Map();
+  const rows = await ex.select({ id: users.id, name: users.name, email: users.email }).from(users).where(inArray(users.id, want));
+  return new Map(rows.map(r => [r.id, displayName(r)]));
+}
+
+/**
+ * The lineups the teams sent for this game (Office → Lineups), as this person sees them at the
+ * console: the league office, scorekeepers and league staff see both; a team manager sees their own
+ * team's, and the other team's once it is locked (the other team can't change it any more).
+ */
+export async function consoleSubmissions(ex: Executor, row: GameRow, viewer: Viewer | null, tz?: string, now = Date.now()): Promise<ConsoleSubmission[]> {
+  const rows = await ex.select().from(lineupSubmissions).where(eq(lineupSubmissions.gameId, row.id)).orderBy(asc(lineupSubmissions.teamId));
+  if (!rows.length) return [];
+  const all = !viewer || isLeagueAdmin(viewer, row.leagueId) || rolesIn(viewer, row.leagueId).some(r => r !== 'team');
+  const mine = viewer ? managedTeamIds(viewer, row.leagueId) : [];
+  let visible = rows;
+  if (!all) {
+    const [lg] = await ex.select({ settings: leagues.settings, timezone: leagues.timezone }).from(leagues).where(eq(leagues.id, row.leagueId)).limit(1);
+    const { lockMinutes } = lineupSettings(lg?.settings?.lineups);
+    const today = todayIn(tz ?? lg?.timezone ?? 'America/Toronto');
+    const game = { status: row.status, startsAt: row.time && row.startsAt ? row.startsAt.getTime() : null, dayPassed: String(row.date) < today };
+    visible = rows.filter(r => mine.includes(r.teamId) || lineupLock(game, r.appliedAt?.getTime() ?? null, lockMinutes, now).locked);
+  }
+  const names = await userNames(ex, visible.flatMap(r => [r.submittedBy, r.appliedBy]));
+  return visible
+    .filter(r => r.teamId === row.homeTeamId || r.teamId === row.awayTeamId)
+    .map((r): ConsoleSubmission => ({
+      teamId: r.teamId,
+      players: (r.players ?? []).filter(p => p && Number.isInteger(p.playerId)).map(p => ({
+        playerId: p.playerId, number: p.number ?? null, starter: !!p.starter, letter: p.letter === 'C' || p.letter === 'A' ? p.letter : null,
+      })),
+      note: r.note,
+      by: (r.submittedBy && names.get(r.submittedBy)) || 'the team manager',
+      at: r.submittedAt.getTime(),
+      appliedAt: r.appliedAt ? r.appliedAt.getTime() : null,
+      appliedBy: r.appliedAt ? (r.appliedBy && names.get(r.appliedBy)) || 'the scorekeeper' : null,
+    }));
 }
 
 /** After the commit: the live pages, the caches and the game-event listeners. */
@@ -781,6 +881,7 @@ async function buildState(row: GameRow, sheet: Sheet, viewer: Viewer, mode: 'ful
   const apGames: Record<number, number> = {};
   for (const r of ctx.roster) if (r.status === 'ap') apGames[r.playerId] = ap.get(`${r.teamId}:${r.playerId}`) ?? 0;
   const tz = league?.timezone || 'America/Toronto';
+  const submissions = await consoleSubmissions(db, row, viewer, tz);
   return {
     sheet,
     rules: ctx.rules,
@@ -812,6 +913,7 @@ async function buildState(row: GameRow, sheet: Sheet, viewer: Viewer, mode: 'ful
     reportLock: canReportGame(viewer, row) ? reportLockFor({ status: row.status, date: String(row.date) }, office, todayIn(tz)) : "Your account can't send a report about this game.",
     apGames,
     apLimit: ctx.settings.apGameLimit,
+    submissions,
     serverNow: Date.now(),
   };
 }

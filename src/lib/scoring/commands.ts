@@ -17,6 +17,9 @@ const onIce = z.array(id).max(6);
 const number = z.string().trim().max(4).nullable();
 /** a count typed in for one player in one game (hits, faceoffs won, ...) */
 const tally = z.number().int().min(0).max(99).nullable().optional();
+/** a point on the half of the ice the shooting team attacks (see ShotSpot in types.ts) */
+const coord = z.number().int().min(0, 'Tap a spot on the ice').max(1000, 'Tap a spot on the ice');
+const spot = z.object({ x: coord, y: coord });
 
 export const CLOCK_ACTIONS = ['start', 'stop', 'set', 'resume', 'end-period', 'next-period', 'prev-period'] as const;
 export type ClockAction = (typeof CLOCK_ACTIONS)[number];
@@ -54,6 +57,8 @@ export const CommandSchema = z.discriminatedUnion('type', [
     /** and as the scorer's shot, when this device keeps shooters' shots */
     shooterShot: z.boolean().optional(),
     note,
+    /** where it was scored from, for a league that records shot locations */
+    spot: spot.optional(),
   }),
   z.object({
     type: z.literal('penalty.add'), teamId: id, period, elapsed, playerId: optPlayer,
@@ -66,14 +71,30 @@ export const CommandSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('event.update'), eventId: rowId, patch: eventPatch,
     onIceFor: onIce.optional(), onIceAgainst: onIce.optional(), extras,
+    /** a goal's spot moved, or taken off (null); left out: unchanged */
+    spot: spot.nullable().optional(),
   }),
   z.object({ type: z.literal('event.delete'), eventId: rowId }),
   z.object({ type: z.literal('shots.adjust'), teamId: id, period, delta: z.number().int().min(-5).max(5), playerId: optPlayer }),
   z.object({ type: z.literal('shots.set'), teamId: id, period, shots: z.number().int().min(0).max(200) }),
+  /**
+   * A shot logged on the rink: where it came from, the shooter if known, and what became of it.
+   * One on goal counts in the team's shots for the period (and the shooter's), like shots.adjust.
+   * A goal's spot comes with the goal (goal.add, event.update), not this.
+   */
+  z.object({
+    type: z.literal('spot.add'), teamId: id, period, elapsed: elapsed.nullable().optional(),
+    x: coord, y: coord, kind: z.enum(['shot', 'miss', 'block']), playerId: optPlayer,
+  }),
+  z.object({ type: z.literal('spot.delete'), spotId: rowId }),
   /** who dresses for a team, with the numbers they wear */
   z.object({
     type: z.literal('lineup.set'), teamId: id,
     players: z.array(z.object({ playerId: id, number })).max(40),
+    /** the starting goalie, one of the players (left out: unchanged) */
+    starterId: id.nullable().optional(),
+    /** the lineup a team sent from the office, by the time it was sent (ms): marked as used */
+    submitted: z.number().int().positive().max(8_640_000_000_000_000).optional(),
   }),
   /** one more player dressed */
   z.object({ type: z.literal('lineup.add'), teamId: id, playerId: id, number: number.optional() }),
@@ -164,6 +185,7 @@ export type ConsoleRequest = z.infer<typeof RequestSchema>;
 export function referencedIds(c: Command): number[] {
   if (c.type === 'event.update' || c.type === 'event.delete') return [c.eventId];
   if (c.type === 'shootout.delete') return [c.attemptId];
+  if (c.type === 'spot.delete') return [c.spotId];
   return [];
 }
 
@@ -178,6 +200,11 @@ export function withIds(c: Command, map: (id: number) => number | undefined): Co
     if (c.attemptId > 0) return c;
     const real = map(c.attemptId);
     return real ? { ...c, attemptId: real } : null;
+  }
+  if (c.type === 'spot.delete') {
+    if (c.spotId > 0) return c;
+    const real = map(c.spotId);
+    return real ? { ...c, spotId: real } : null;
   }
   // a report is never lost for its penalty: one that never reached the server is left out
   if (c.type === 'report.file' && c.eventId != null && c.eventId < 0) return { ...c, eventId: map(c.eventId) ?? null };

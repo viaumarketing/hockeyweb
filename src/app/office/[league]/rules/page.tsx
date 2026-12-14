@@ -152,6 +152,30 @@ export default async function RulesPage({ params }: PageProps<'/office/[league]/
         </Card>
 
         <Card>
+          <CardHeader
+            title="Roster limits"
+            subtitle="Players who count: active, injured and suspended (not AP call-ups, inactive or released players). Leave a box empty for no limit."
+          />
+          <CardBody className="grid grid-cols-2 gap-5 sm:grid-cols-4">
+            <TextField name="maxPlayers" label="Players on a roster" type="number" inputMode="numeric" min={1} max={200} value={r.roster.maxPlayers} placeholder="No limit" />
+            <TextField name="maxGoalies" label="Goalies on a roster" type="number" inputMode="numeric" min={1} max={50} value={r.roster.maxGoalies} placeholder="No limit" />
+            <TextField name="maxOverage" label="Overage players" type="number" inputMode="numeric" min={0} max={200} value={r.roster.maxOverage} placeholder="No limit" />
+            <TextField name="overageAge" label="Overage age" type="number" inputMode="numeric" min={5} max={99} value={r.roster.overageAge} placeholder="None"
+              hint="A player who turns this age or older in the year the season starts." />
+            <TextField name="maxImports" label="Import players" type="number" inputMode="numeric" min={0} max={200} value={r.roster.maxImports} placeholder="No limit"
+              hint="Ticked on the player’s page." />
+            <TextField name="maxDressedSkaters" label="Skaters dressed" type="number" inputMode="numeric" min={1} max={60} value={r.roster.maxDressedSkaters} placeholder="No limit"
+              hint="For one game." />
+            <TextField name="maxDressedGoalies" label="Goalies dressed" type="number" inputMode="numeric" min={1} max={10} value={r.roster.maxDressedGoalies} placeholder="No limit"
+              hint="For one game." />
+            <SelectField name="rosterEnforce" label="When a team goes over" value={r.roster.enforce} options={[
+              { value: 'warn', label: 'Warn' },
+              { value: 'block', label: 'Don’t allow it' },
+            ]} hint="Trades are never stopped: they only warn." />
+          </CardBody>
+        </Card>
+
+        <Card>
           <CardHeader title="Games & recaps" />
           <CardBody className="grid gap-5 sm:grid-cols-3">
             <TextField name="defaultGameTime" label="Usual start time" type="time" value={r.defaultGameTime} hint="Filled in for new games." />

@@ -3,19 +3,23 @@
 import type { ReactNode } from 'react';
 import { buttonClass } from '@/components/ui/Button';
 import { cx } from '@/lib/cx';
+import type { Translator } from '@/lib/i18n';
+import { siteText } from '@/lib/site/language';
 
-export function FilterForm({ action, keep = {}, children, className }: {
+export async function FilterForm({ action, keep = {}, children, className, t: given }: {
   action: string;
   keep?: Record<string, string | number | null | undefined>;
   children: ReactNode;
   className?: string;
+  t?: Translator;
 }) {
+  const t = await siteText(given);
   return (
     <form method="get" action={action} className={cx('flex flex-wrap items-center gap-x-4 gap-y-2', className)}>
       {Object.entries(keep).filter(([, v]) => v != null && v !== '').map(([k, v]) => <input key={k} type="hidden" name={k} value={String(v)} />)}
       {children}
       <noscript>
-        <button type="submit" className={buttonClass('secondary', 'sm')}>Go</button>
+        <button type="submit" className={buttonClass('secondary', 'sm')}>{t('Go')}</button>
       </noscript>
     </form>
   );

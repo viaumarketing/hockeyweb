@@ -100,14 +100,19 @@ export async function buildReport(l: ReportLeague, scope: ReportScope, now = new
     if (out.length) sections.push({ title: 'Waivers', items: out });
   }
 
-  // suspensions (the league's own, not made public, only to the team's managers)
-  const visible = suspRows.filter(s => scope.admin || s.public || mine(s.teamId));
+  // suspensions (the league's own, not made public, only to the team's managers; an automatic one
+  // waiting for the office, only to the admins)
+  const visible = suspRows.filter(s => (scope.admin || s.public || mine(s.teamId)) && (scope.admin || s.status !== 'pending'));
   if (visible.length) {
     const out: string[] = [];
     for (const s of visible) {
       const length = s.kind === 'games' ? plural(s.games ?? 0, 'game') : s.kind === 'date' && s.endDate ? `until ${formatDay(s.endDate, 'medium')}` : 'until the league lifts it';
-      if (s.createdAt >= since && s.createdAt <= now) out.push(`${s.personName} (${short(s.teamId)}): ${length}, for ${s.infraction}.`);
-      if (s.endedAt && s.endedAt >= since && s.endedAt <= now && s.status !== 'active') {
+      if (s.createdAt >= since && s.createdAt <= now) {
+        out.push(`${s.personName} (${short(s.teamId)}): ${length}, for ${s.infraction}.${s.status === 'pending' ? ' An automatic suspension, waiting for you to confirm or dismiss it.' : ''}`);
+      }
+      // an automatic suspension the office dismissed was never in effect: nothing was taken back
+      const dismissed = s.ruleId != null && s.status === 'rescinded' && !s.public;
+      if (s.endedAt && s.endedAt >= since && s.endedAt <= now && s.status !== 'active' && s.status !== 'pending' && !dismissed) {
         out.push(`${s.personName} (${short(s.teamId)}): suspension ${s.status === 'rescinded' ? 'taken back' : 'lifted'}.`);
       }
     }
