@@ -1,6 +1,7 @@
 // A league's rules with every default filled in. Stored settings (leagues.settings, JSON) only
 // keep what a league changed.
 import type { LeagueSettings, VideoAccess } from '@/db/schema/types';
+import { NO_LIMITS, resolveRosterLimits, type RosterLimits } from './roster-rules';
 import { DEFAULT_PLAYER_STATS, resolvePlayerStats, type PlayerStatSettings } from './stat-catalog';
 
 export interface ResolvedSettings {
@@ -15,6 +16,8 @@ export interface ResolvedSettings {
   defaultGameTime: string;
   /** the player stats the league shows, by kind, in table order */
   playerStats: PlayerStatSettings;
+  /** roster limits (roster-rules.ts) */
+  roster: RosterLimits;
 }
 
 export const DEFAULT_TIEBREAKERS = ['pts', 'gp', 'rw', 'row', 'w', 'diff', 'gf'];
@@ -30,6 +33,7 @@ export const DEFAULT_SETTINGS: ResolvedSettings = {
   recaps: { mode: 'draft', writer: 'template' },
   defaultGameTime: '19:30',
   playerStats: DEFAULT_PLAYER_STATS,
+  roster: NO_LIMITS,
 };
 
 const num = (v: unknown, d: number, min = 0, max = 1000) => {
@@ -73,6 +77,7 @@ export function resolveSettings(s: LeagueSettings | null | undefined): ResolvedS
     },
     defaultGameTime: /^\d{2}:\d{2}$/.test(String(x.defaultGameTime || '')) ? String(x.defaultGameTime) : D.defaultGameTime,
     playerStats: resolvePlayerStats(x.playerStats),
+    roster: resolveRosterLimits(x.roster),
   };
 }
 

@@ -31,6 +31,8 @@ export const users = pgTable('users', {
   totpPending: text(),
   alertPrefs: jsonb().$type<AlertPrefs>(),
   timezone: text(),
+  /** the language of the emails the person gets: en | fr; empty: each league's own */
+  locale: text(),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
   lastLoginAt: ts(),

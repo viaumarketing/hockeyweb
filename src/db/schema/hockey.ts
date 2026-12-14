@@ -5,7 +5,7 @@ import {
   type AnyPgColumn, boolean, date, index, integer, jsonb, pgTable, primaryKey, smallint, text, time, unique, uniqueIndex,
 } from 'drizzle-orm/pg-core';
 import { createdAt, id, ts, updatedAt } from './_helpers';
-import type { PlayoffFormat, SocialLinks } from './types';
+import type { LineupPlayer, PlayoffFormat, SocialLinks } from './types';
 import { leagues } from './leagues';
 import { users } from './platform';
 import { cameras } from './video';
@@ -90,6 +90,9 @@ export const staff = pgTable('staff', {
   role: text().notNull(),
   email: text(),
   phone: text(),
+  /** a head shot, shown on the team's page and team site */
+  photoKey: text(),
+  bio: text(),
   sortOrder: integer().notNull().default(0),
   createdAt: createdAt(),
 }, t => [index('staff_team_idx').on(t.teamId)]);
@@ -110,6 +113,8 @@ export const players = pgTable('players', {
   weight: integer(),
   photoKey: text(),
   bio: text(),
+  /** an import player (from outside the league's home countries), for the league's import limit */
+  isImport: boolean().notNull().default(false),
   externalIds: jsonb().$type<Record<string, string>>(),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
@@ -289,6 +294,49 @@ export const gameLineups = pgTable('game_lineups', {
   /** the starting goalie */
   starter: boolean().notNull().default(false),
 }, t => [primaryKey({ columns: [t.gameId, t.playerId] }), index('lineups_player_idx').on(t.playerId)]);
+
+/**
+ * The lineup a team manager sent before a game (settings.lineups.teams): the players who dress, with
+ * the number each wears, the starting goalie and the captain's letters. The scorekeeper's console
+ * offers it; appliedAt: when it was put on the game sheet. Sent again before the game: replaced.
+ */
+export const lineupSubmissions = pgTable('lineup_submissions', {
+  gameId: integer().notNull().references(() => games.id, { onDelete: 'cascade' }),
+  teamId: integer().notNull().references(() => teams.id, { onDelete: 'cascade' }),
+  leagueId: leagueRef(),
+  players: jsonb().$type<LineupPlayer[]>().notNull().default([]),
+  note: text(),
+  submittedBy: integer().references(() => users.id, { onDelete: 'set null' }),
+  submittedAt: ts().notNull().defaultNow(),
+  appliedAt: ts(),
+  appliedBy: integer().references(() => users.id, { onDelete: 'set null' }),
+}, t => [primaryKey({ columns: [t.gameId, t.teamId] })]);
+
+/**
+ * Where shots came from, for a league that tracks them (settings.shotMap). Drawn on the half of the
+ * ice the shooting team attacks: x from 0 at the centre red line to 1000 at the end boards (the goal
+ * line is at about 890), y from 0 to 1000 across the ice, left to right as the shooter faces the
+ * net. kind: shot (on goal) | goal | miss | block. A goal's spot points at its event.
+ */
+export const shotLocations = pgTable('shot_locations', {
+  id: id(),
+  leagueId: leagueRef(),
+  gameId: integer().notNull().references(() => games.id, { onDelete: 'cascade' }),
+  teamId: integer().notNull().references(() => teams.id),
+  playerId: integer().references(() => players.id, { onDelete: 'set null' }),
+  eventId: integer().references(() => gameEvents.id, { onDelete: 'cascade' }),
+  period: smallint().notNull(),
+  elapsed: integer(),
+  x: smallint().notNull(),
+  y: smallint().notNull(),
+  kind: text().notNull().default('shot'),
+  createdBy: integer().references(() => users.id, { onDelete: 'set null' }),
+  createdAt: createdAt(),
+}, t => [
+  index('shot_locations_game_idx').on(t.gameId),
+  index('shot_locations_player_idx').on(t.playerId),
+  uniqueIndex('shot_locations_event_uq').on(t.eventId).where(sql`${t.eventId} is not null`),
+]);
 
 /**
  * Per-game numbers entered by the scorekeeper: shots on goal, time on ice (seconds), and the stats a

@@ -1,16 +1,45 @@
 // Discipline and officials: suspensions, the penalty review list, referees and linesmen,
 // game crews, the signed game sheet and incident reports.
+import { sql } from 'drizzle-orm';
 import {
-  boolean, date, index, integer, pgTable, primaryKey, text,
+  boolean, date, index, integer, pgTable, primaryKey, text, uniqueIndex,
 } from 'drizzle-orm/pg-core';
-import { createdAt, id, ts } from './_helpers';
+import { createdAt, id, ts, updatedAt } from './_helpers';
 import { leagues } from './leagues';
-import { gameEvents, games, players, seasons, staff, teams } from './hockey';
+import { gameEvents, games, penaltyClasses, players, seasons, staff, teams } from './hockey';
 import { users } from './platform';
 
 const leagueRef = () => integer().notNull().references(() => leagues.id, { onDelete: 'cascade' });
 
-/** kind: games (the team's next N league games) | date (through endDate) | indefinite */
+/**
+ * A league's automatic suspensions. When a game ends, each of its penalties that matches a rule (the
+ * penalty class, or the infraction by name; both given: both must match) is counted for the player
+ * this season, every game type included. The count'th one, and each one after it, brings a
+ * suspension: `games` games, plus `stepUp` more for each one past the count (kind indefinite: until
+ * the office ends it). review: the suspension waits for the office (status pending) instead of
+ * starting at once.
+ */
+export const suspensionRules = pgTable('suspension_rules', {
+  id: id(),
+  leagueId: leagueRef(),
+  name: text().notNull(),
+  penaltyClassId: integer().references(() => penaltyClasses.id, { onDelete: 'cascade' }),
+  infraction: text(),
+  count: integer().notNull().default(1),
+  kind: text().notNull().default('games'), // games | indefinite
+  games: integer().notNull().default(1),
+  stepUp: integer().notNull().default(0),
+  review: boolean().notNull().default(false),
+  active: boolean().notNull().default(true),
+  sortOrder: integer().notNull().default(0),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, t => [index('suspension_rules_league_idx').on(t.leagueId)]);
+
+/**
+ * kind: games (the team's next N league games) | date (through endDate) | indefinite.
+ * ruleId: made by an automatic rule for the penalty eventId (once per rule and penalty).
+ */
 export const suspensions = pgTable('suspensions', {
   id: id(),
   leagueId: leagueRef(),
@@ -29,14 +58,18 @@ export const suspensions = pgTable('suspensions', {
   startDate: date().notNull(),
   endDate: date(),
   servedAdjust: integer().notNull().default(0),
-  status: text().notNull().default('active'), // active | lifted | rescinded
+  status: text().notNull().default('active'), // active | pending (a rule's, for the office to confirm) | lifted | rescinded
+  ruleId: integer().references(() => suspensionRules.id, { onDelete: 'set null' }),
   endedAt: ts(),
   endNote: text(),
   public: boolean().notNull().default(true),
   notes: text(),
   createdBy: integer().references(() => users.id, { onDelete: 'set null' }),
   createdAt: createdAt(),
-}, t => [index('suspensions_league_idx').on(t.leagueId, t.status), index('suspensions_player_idx').on(t.playerId), index('suspensions_team_idx').on(t.teamId)]);
+}, t => [
+  index('suspensions_league_idx').on(t.leagueId, t.status), index('suspensions_player_idx').on(t.playerId), index('suspensions_team_idx').on(t.teamId),
+  uniqueIndex('suspensions_rule_event_uq').on(t.ruleId, t.eventId).where(sql`${t.ruleId} is not null and ${t.eventId} is not null`),
+]);
 
 /** A traded player's suspension is served with the new team's games from fromDate. */
 export const suspensionMoves = pgTable('suspension_moves', {
@@ -69,12 +102,33 @@ export const officials = pgTable('officials', {
   createdAt: createdAt(),
 }, t => [index('officials_league_idx').on(t.leagueId)]);
 
+/**
+ * An official on a game's crew. fee: what the game pays them, in cents (empty: the league's fee for
+ * the role and game type, settings.officiating); expenses: mileage and other costs, in cents.
+ * paidAt: the office marked it paid.
+ */
 export const gameOfficials = pgTable('game_officials', {
   gameId: integer().notNull().references(() => games.id, { onDelete: 'cascade' }),
   officialId: integer().notNull().references(() => officials.id, { onDelete: 'cascade' }),
   role: text().notNull(),
   slot: integer().notNull().default(0),
+  fee: integer(),
+  expenses: integer(),
+  paidAt: ts(),
+  paidBy: integer().references(() => users.id, { onDelete: 'set null' }),
 }, t => [primaryKey({ columns: [t.gameId, t.officialId] }), index('game_officials_official_idx').on(t.officialId)]);
+
+/** Days an official can't work, marked by the official (from their account) or the office. */
+export const officialBlackouts = pgTable('official_blackouts', {
+  id: id(),
+  leagueId: leagueRef(),
+  officialId: integer().notNull().references(() => officials.id, { onDelete: 'cascade' }),
+  startsOn: date().notNull(),
+  endsOn: date().notNull(),
+  note: text(),
+  createdBy: integer().references(() => users.id, { onDelete: 'set null' }),
+  createdAt: createdAt(),
+}, t => [index('official_blackouts_idx').on(t.officialId, t.startsOn)]);
 
 /** The game sheet signed by a coach of each team and the referee (side: away | home | referee). */
 export const gameSignoffs = pgTable('game_signoffs', {

@@ -35,11 +35,97 @@ export interface LeagueSettings {
   twoStepRequired?: 'admin' | 'all';
   /** Players of the week and month picked from the stats for the league to approve (on unless turned off). */
   stars?: { week?: boolean; month?: boolean };
+  /**
+   * Roster limits; empty or null: no limit. overageAge: a player who turns this age (or older) in the
+   * calendar year the season starts is overage. enforce: warn (the office and the console see a
+   * warning) | block (the office can't add the player, the console can't dress them).
+   */
+  roster?: {
+    maxPlayers?: number | null;
+    maxGoalies?: number | null;
+    maxOverage?: number | null;
+    overageAge?: number | null;
+    maxImports?: number | null;
+    maxDressedSkaters?: number | null;
+    maxDressedGoalies?: number | null;
+    enforce?: 'warn' | 'block';
+  };
+  /** team managers send their lineup before games (lineup_submissions); locked lockMinutes before the start */
+  lineups?: { teams?: boolean; lockMinutes?: number };
+  /** the scoring console records where shots come from (shot_locations) */
+  shotMap?: boolean;
+  /** officials' pay, in cents, by role (referee, linesman...) and game type */
+  officiating?: { currency?: string; fees?: Record<string, { regular?: number; playoff?: number; exhibition?: number }> };
+  /** the public site's language, and whether visitors may switch between English and French */
+  languages?: { default?: Locale; switcher?: boolean };
+  /** fans vote for the player of the game (game_fan_votes) until `hours` after the final */
+  fanVote?: { game?: boolean; hours?: number };
   /** Free-form extras a module keeps for itself. */
   [key: string]: unknown;
 }
 
 /** The period's numbers behind a player of the week or month (src/lib/people/stars.ts). */
+export type Locale = 'en' | 'fr';
+
+/** A player in a team's lineup for a game (lineup_submissions). */
+export interface LineupPlayer {
+  playerId: number;
+  number?: string | null;
+  /** the starting goalie */
+  starter?: boolean;
+  letter?: 'C' | 'A' | null;
+}
+
+/**
+ * A question on a registration form. Standard ids (birthdate, phone, address, guardian, emergency,
+ * position, shoots, jersey, previousTeam, medical) are known to the form; custom: the league's own.
+ */
+export interface RegistrationQuestion {
+  id: string;
+  label: string;
+  type: 'text' | 'textarea' | 'select' | 'checkbox' | 'date' | 'number' | 'email' | 'phone';
+  options?: string[];
+  required?: boolean;
+  help?: string;
+  custom?: boolean;
+}
+
+/** A waiver or consent a registration must accept, signed by typing a name. */
+export interface RegistrationWaiver {
+  id: string;
+  title: string;
+  /** Markdown */
+  body: string;
+  required?: boolean;
+}
+
+export interface WaiverSignature {
+  id: string;
+  title: string;
+  signedName: string;
+  /** ISO time */
+  acceptedAt: string;
+}
+
+/** A group on a fan ballot: "Forwards", pick 3, from these positions (and this division). */
+export interface BallotGroup {
+  id: string;
+  label: string;
+  picks: number;
+  positions?: string[];
+  divisionId?: number | null;
+}
+
+export type SocialNetwork = 'facebook' | 'instagram' | 'x' | 'webhook';
+
+/** What a connected social account posts by itself. */
+export interface SocialPostKinds {
+  finals?: boolean;
+  recaps?: boolean;
+  news?: boolean;
+  stars?: boolean;
+}
+
 export interface StarLine {
   gp: number;
   g?: number;
