@@ -3,8 +3,14 @@
 // kept in step with it, refused when the league doesn't record them or the shot doesn't fit the game,
 // saved once per request id, and loaded with the game sheet.
 import { and, eq } from 'drizzle-orm';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { dbAvailable, truncateAll } from '../../helpers/db';
+
+const office = vi.hoisted(() => ({ current: null as unknown }));
+// the office's switch is a server action: audited() reads the request's address, and there is no page to refresh
+vi.mock('next/headers', () => ({ headers: async () => new Headers(), cookies: async () => ({ get: () => undefined }) }));
+vi.mock('next/cache', async orig => ({ ...(await orig<typeof import('next/cache')>()), refresh: () => {} }));
+vi.mock('@/lib/people/context', async orig => ({ ...(await orig<typeof import('@/lib/people/context')>()), adminOffice: async () => office.current }));
 
 const ok = await dbAvailable();
 
@@ -24,6 +30,7 @@ describe.skipIf(!ok)('shot locations at the console', async () => {
   let other = 0;
   const pid: Record<string, number> = {};
   let keeper: Viewer;
+  let admin: Viewer;
   let seq = 0;
 
   const viewer = (id: number, memberships: Viewer['memberships'], name = `User ${id}`): Viewer => ({
@@ -66,8 +73,9 @@ describe.skipIf(!ok)('shot locations at the console', async () => {
     await add('hInj', home, '44', 'F', 'injured');
     const [g] = await db.insert(S.games).values({ leagueId, seasonId: season.id, date: '2026-12-13', time: '19:30', homeTeamId: home, awayTeamId: away }).returning();
     gameId = g.id;
-    const [u] = await db.insert(S.users).values({ email: 'keeper@example.com', name: 'Kim Keeper' }).returning();
+    const [u, ad] = await db.insert(S.users).values([{ email: 'keeper@example.com', name: 'Kim Keeper' }, { email: 'admin@example.com', name: 'Ada Admin' }]).returning();
     keeper = viewer(u.id, [{ leagueId, role: 'scorekeeper', teamId: null }], 'Kim Keeper');
+    admin = viewer(ad.id, [{ leagueId, role: 'admin', teamId: null }], 'Ada Admin');
     await send({ type: 'game.start' });
   });
 
@@ -156,5 +164,33 @@ describe.skipIf(!ok)('shot locations at the console', async () => {
     expect(res.state.rules.shotMap).toBe(true);
     expect(res.state.sheet.spots?.map(x => x.kind).sort()).toEqual(['block', 'miss', 'shot']);
     expect(res.state.sheet.spots?.find(x => x.kind === 'shot')).toMatchObject({ playerId: pid.h4, x: 780, y: 520 });
+  });
+
+  it('follows the office’s Shot locations switch, keeping what was recorded', async () => {
+    const { saveShotMap } = await import('@/app/office/[league]/rules/stats/actions');
+    const { getLeagueById } = await import('@/lib/leagues');
+    const { invalidateLeague } = await import('@/lib/cache');
+    const fd = (on: boolean) => {
+      const f = new FormData();
+      if (on) f.set('shotMap', 'on');
+      return f;
+    };
+    const settings = async () => (await db.select({ s: S.leagues.settings }).from(S.leagues).where(eq(S.leagues.id, leagueId)))[0].s;
+    invalidateLeague(leagueId);
+    office.current = { league: (await getLeagueById(leagueId))!, viewer: admin, base: '/office/spotl' };
+    const kept = (await spots()).length;
+    expect(await saveShotMap('spotl', {}, fd(false))).toEqual({ ok: true, message: 'Shot locations are off. The spots already recorded are kept.' });
+    expect((await settings())?.shotMap).toBeUndefined();
+    expect((await settings())?.periods).toEqual({ count: 3, minutes: 20 });
+    await refused(send({ type: 'spot.add', teamId: home, period: 1, elapsed: 700, x: 700, y: 500, kind: 'shot' }), /doesn’t record where shots come from/);
+    expect(await spots()).toHaveLength(kept);
+    expect(await saveShotMap('spotl', {}, fd(false))).toEqual({ ok: true, message: 'Nothing changed: shot locations are off.' });
+    expect((await saveShotMap('spotl', {}, fd(true))).message).toMatch(/^Shot locations are on\./);
+    expect((await settings())?.shotMap).toBe(true);
+    await send({ type: 'spot.add', teamId: home, period: 1, elapsed: 700, x: 700, y: 500, kind: 'shot' });
+    expect(await spots()).toHaveLength(kept + 1);
+    // in the league's change history, by the admin
+    const history = await db.select().from(S.auditLog).where(and(eq(S.auditLog.tableName, 'leagues'), eq(S.auditLog.via, 'office: shot locations')));
+    expect(history.map(h => h.userId)).toEqual([admin.id, admin.id]);
   });
 });

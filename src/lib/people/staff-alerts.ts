@@ -339,7 +339,9 @@ async function stillToReview(leagueId: number, tz: string, ev: { id: number; gam
   const [reviewed] = await db.select({ x: penaltyReviews.eventId }).from(penaltyReviews).where(eq(penaltyReviews.eventId, ev.id)).limit(1);
   if (reviewed) return null;
   const [suspended] = await db.select({ id: suspensions.id }).from(suspensions).where(and(eq(suspensions.leagueId, leagueId), or(
-    eq(suspensions.eventId, ev.id), ev.playerId ? and(eq(suspensions.gameId, ev.gameId), eq(suspensions.playerId, ev.playerId)) : undefined,
+    // a suspension for this penalty, or one the office gave the player for this game (an automatic
+    // suspension is for its own penalty only, as on the review list)
+    eq(suspensions.eventId, ev.id), ev.playerId ? and(isNull(suspensions.ruleId), eq(suspensions.gameId, ev.gameId), eq(suspensions.playerId, ev.playerId)) : undefined,
   ))).limit(1);
   return suspended ? null : g;
 }

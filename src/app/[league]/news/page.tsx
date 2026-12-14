@@ -17,6 +17,7 @@ import { href } from '@/lib/leagues';
 import { hasRecaps, newsList } from '@/lib/site/news';
 import { intParam, one, siteOr404 } from '@/lib/site/params';
 import { findTeam } from '@/lib/site/teams';
+import { siteCanonical } from '@/lib/site/teamsite';
 
 const PER_PAGE = 12;
 
@@ -26,7 +27,11 @@ export async function generateMetadata({ params, searchParams }: PageProps<'/[le
   return {
     title: kind === 'recap' ? 'Game recaps' : 'News',
     description: `The latest from the ${site.league.name}: stories, announcements and game recaps.`,
-    alternates: { types: { 'application/rss+xml': `/api/v2/leagues/${site.league.slug}/news.rss` } },
+    // alternates replaces the team site's: its canonical address goes with the feed
+    alternates: {
+      ...(site.teamId ? { canonical: await siteCanonical(site, '/news') } : {}),
+      types: { 'application/rss+xml': `/api/v2/leagues/${site.league.slug}/news.rss` },
+    },
   };
 }
 

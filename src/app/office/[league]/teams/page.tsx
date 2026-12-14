@@ -13,6 +13,7 @@ import { SubmitButton } from '@/components/ui/SubmitButton';
 import { leaguePlanState, teamsInUse } from '@/lib/billing/standing';
 import { leagueTeams, seasonTeamList } from '@/lib/hockey/queries';
 import { getCurrentSeason } from '@/lib/leagues';
+import { problemsByTeam } from '@/lib/office/roster-limits';
 import { officeTeams } from '@/lib/office/context';
 import { moveTeam } from './actions';
 
@@ -32,13 +33,15 @@ export default async function TeamsPage({ params }: PageProps<'/office/[league]/
     ? `${active} of ${plan.maxTeams} active team${plan.maxTeams === 1 ? '' : 's'} the ${plan.plan?.name ?? 'league'} plan allows.`
     : null;
   const list = [...tm.values()].filter(t => o.isAdmin || o.teamIds.includes(t.id));
-  const [inSeason, rosterCounts] = await Promise.all([
+  const [inSeason, rosterCounts, overLimits] = await Promise.all([
     season ? seasonTeamList(o.league.id, season.id) : Promise.resolve([]),
     season && list.length
       ? db.select({ teamId: rosterEntries.teamId, n: count() }).from(rosterEntries)
         .where(and(eq(rosterEntries.seasonId, season.id), inArray(rosterEntries.teamId, list.map(t => t.id)), notInArray(rosterEntries.status, ['released', 'traded'])))
         .groupBy(rosterEntries.teamId)
       : Promise.resolve([]),
+    // teams over one of the league's roster limits
+    season && list.length ? problemsByTeam(o.league, season, list.map(t => t.id)).catch(() => new Map()) : Promise.resolve(new Map()),
   ]);
   const division = new Map(inSeason.map(t => [t.id, t.divisionName]));
   const players = new Map(rosterCounts.map(r => [r.teamId, Number(r.n)]));
@@ -68,6 +71,7 @@ export default async function TeamsPage({ params }: PageProps<'/office/[league]/
                 <div className="flex items-center gap-2">
                   {!t.active && <Badge>Inactive</Badge>}
                   {season && division.has(t.id) && <Badge tone="blue">{players.get(t.id) ?? 0} players</Badge>}
+                  {overLimits.has(t.id) && <Badge tone="amber">Over a roster limit</Badge>}
                   {season && !division.has(t.id) && t.active && <Badge tone="amber">Not in {season.name}</Badge>}
                 </div>
                 <div className="flex items-center gap-1.5">

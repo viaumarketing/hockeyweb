@@ -1,8 +1,9 @@
-// "You're on the clock": when a live draft's clock starts on a team's pick (the draft starts, the
-// pick before is made or passed, a pick is undone), the team's managers get an email with the pick,
-// the time allowed and a link to the draft room, and a phone alert if they turned office alerts on
-// for their phone. Once per pick: a restarted clock or a paused draft that resumes sends nothing
-// more (alerts_sent, key draft:<draftId>:<overall>). office.ts queues the check after each change.
+// "You're on the clock": when a live draft's clock starts on a team's pick (the draft starts, or the
+// pick before is made or passed), the team's managers get an email with the pick, the time allowed
+// and a link to the draft room, and a phone alert if they turned office alerts on for their phone.
+// Once per pick: a restarted clock, a paused draft that resumes or a pick undone back onto the clock
+// sends nothing more (alerts_sent, key draft:<draftId>:<overall>). office.ts queues the check after
+// each change to a draft.
 import 'server-only';
 import { and, eq } from 'drizzle-orm';
 import { db } from '@/db';

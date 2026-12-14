@@ -38,6 +38,13 @@ export const EXPORT_PARTS: ExportPart[] = [
   own('drafts'), child('draft_order', 'draft_id', 'drafts'), child('draft_prospects', 'draft_id', 'drafts'), child('draft_picks', 'draft_id', 'drafts'),
   own('award_types'), own('awards'), own('star_picks'), own('news'), own('recaps'), own('sponsors'), own('media_files'), own('league_domains'),
   own('videos'), own('cameras', ['ingest', 'input_id', 'old_inputs']),
+  own('lineup_submissions'), own('shot_locations'), own('suspension_rules'), own('official_blackouts'),
+  own('site_pages'), own('site_links'), own('photo_albums'), own('photos'), child('photo_tags', 'photo_id', 'photos'),
+  own('registration_forms'), own('registrations'),
+  own('ballots'), child('ballot_candidates', 'ballot_id', 'ballots'),
+  // votes without who cast them
+  { ...child('ballot_votes', 'ballot_id', 'ballots'), omit: ['user_id'] }, own('game_fan_votes', ['user_id']),
+  own('social_accounts', ['token', 'refresh_token']), own('social_posts'),
   { table: 'packages', key: 'owner_league_id' }, child('package_prices', 'package_id', 'packages', 'owner_league_id'),
 ];
 

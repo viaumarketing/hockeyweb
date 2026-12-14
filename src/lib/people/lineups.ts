@@ -12,7 +12,7 @@ import { addDays, todayIn } from '@/lib/dates';
 import { apGamesPlayed, apGamesText } from '@/lib/hockey/ap-games';
 import type { RosterProblem } from '@/lib/hockey/roster-rules';
 import type { League } from '@/lib/leagues';
-import { publish } from '@/lib/live/publish';
+import { publish, tickerOf } from '@/lib/live/publish';
 import { audited, type Office } from '@/lib/people/context';
 import { loadContext, loadDefaultStarters, loadSheet, userNames, type GameRow } from '@/lib/scoring/server';
 import {
@@ -243,9 +243,10 @@ export async function saveLineup(
     const vals = { players: check.players, note: check.note, submittedBy: o.viewer.id, submittedAt: new Date(now), appliedAt: null, appliedBy: null };
     await tx.insert(lineupSubmissions).values({ gameId, teamId, leagueId: o.league.id, ...vals })
       .onConflictDoUpdate({ target: [lineupSubmissions.gameId, lineupSubmissions.teamId], set: vals });
-    return { problems: check.problems, replaced: !!was, players: check.players.length };
+    return { problems: check.problems, replaced: !!was, players: check.players.length, row };
   });
-  // open scorekeeping consoles load it
-  await publish([`game:${gameId}`], 'lineup', { gameId, teamId }).catch(err => console.error('[lineups] live update failed:', (err as Error).message));
-  return out;
+  // open scorekeeping consoles load it (the game itself is as it was: a 'game' message with change 'lineup')
+  await publish([`game:${gameId}`], 'game', { ...tickerOf(out.row), change: 'lineup', teamId })
+    .catch(err => console.error('[lineups] live update failed:', (err as Error).message));
+  return { problems: out.problems, replaced: out.replaced, players: out.players };
 }

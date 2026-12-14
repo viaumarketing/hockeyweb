@@ -16,6 +16,7 @@ import { Notice } from '@/components/ui/Notice';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Stat } from '@/components/ui/Stat';
 import { SubmitButton } from '@/components/ui/SubmitButton';
+import { CameraSourceField } from '@/components/office/spiideo/CameraSourceField';
 import { CameraState, ProviderBadge, RecordingStatus } from '@/components/video/OfficeBits';
 import { isPlatformAdmin } from '@/lib/auth/permissions';
 import { requireLeagueAdmin } from '@/lib/auth/viewer';
@@ -27,6 +28,7 @@ import { formatMoney } from '@/lib/money';
 import { streamConfigured } from '@/lib/video/cloudflare';
 import { cameraList, leagueVenues, recordingCounts, recordings, watchStats } from '@/lib/video/office';
 import { getVideoSecret } from '@/lib/video/secrets';
+import { sourceShort } from '@/lib/video/sources';
 import { addCameraAction, recheckServiceAction, saveAccessAction } from './actions';
 
 export const metadata: Metadata = { title: 'Cameras & video' };
@@ -109,6 +111,7 @@ export default async function VideoOfficePage({ params }: PageProps<'/office/[le
                           <ProviderBadge provider={c.provider} />
                         </p>
                         <p className="mt-0.5 truncate text-sm text-slate-500">
+                          {sourceShort(c.source) && `${sourceShort(c.source)} · `}
                           {c.venueName ?? 'No rink: it streams only games set to it'} · {c.recordings} {c.recordings === 1 ? 'recording' : 'recordings'}
                         </p>
                         <CameraState cam={c} className="mt-1" />
@@ -130,12 +133,12 @@ export default async function VideoOfficePage({ params }: PageProps<'/office/[le
             ) : (
               <CardBody>
                 <Empty icon={<Camera />} title="No cameras yet">
-                  Add a camera for each rink that streams. It gets an address and a stream key for its encoder, and every game at its rink plays live on the league site.
+                  Add a camera for each rink that streams. It gets an address and a stream key for its encoder (or its output in Spiideo Play), and every game at its rink plays live on the league site.
                 </Empty>
               </CardBody>
             )}
             <CardFooter className="bg-slate-50/60">
-              <form id="add" action={addCameraAction.bind(null, slug)} className="grid gap-3 py-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-end">
+              <form id="add" action={addCameraAction.bind(null, slug)} className="grid gap-3 py-2 sm:grid-cols-2 sm:items-end">
                 <Field label="New camera" htmlFor="cam-name">
                   <Input id="cam-name" name="name" required maxLength={80} placeholder="Centre ice, main rink" autoComplete="off" />
                 </Field>
@@ -145,7 +148,10 @@ export default async function VideoOfficePage({ params }: PageProps<'/office/[le
                     {venueList.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
                   </Select>
                 </Field>
-                <SubmitButton icon={<Plus className="size-4" />} pendingText="Adding…">Add camera</SubmitButton>
+                <CameraSourceField id="cam-source" />
+                <div>
+                  <SubmitButton icon={<Plus className="size-4" />} pendingText="Adding…">Add camera</SubmitButton>
+                </div>
               </form>
             </CardFooter>
           </Card>

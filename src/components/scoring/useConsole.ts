@@ -238,8 +238,8 @@ export class ConsoleStore {
   onLive = (event: string, data: Record<string, unknown>) => {
     if (event === 'game') this.seenVersion = Math.max(this.seenVersion, Number(data.version) || 0);
     if (this.snap.inFlight) return; // its answer carries the latest sheet (or a newer one is loaded then)
-    // a team sent its lineup from the office
-    if (event === 'resync' || event === 'lineup') return this.refreshSoon();
+    // the stream came back (it may have missed changes), or a team sent its lineup from the office
+    if (event === 'resync' || (event === 'game' && data.change === 'lineup')) return this.refreshSoon();
     if (event === 'game' && Number(data.version) > this.snap.base.sheet.game.version) this.refreshSoon();
   };
 

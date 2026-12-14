@@ -10,6 +10,7 @@ import { isLeagueAdmin, managedTeamIds, roleLabel, type Viewer } from '@/lib/aut
 import { invalidateLeague } from '@/lib/cache';
 import { addDays, localParts, todayIn } from '@/lib/dates';
 import * as cfApi from './cloudflare';
+import type { CameraSource } from './sources';
 import { announceVideo, cameraGames, type CameraRow, type GameRow, type VideoRow } from './state';
 
 export function videoActor(viewer: Viewer, leagueId: number, via: string, ip?: string | null): Actor {
@@ -65,16 +66,20 @@ export async function setVideoAccess(actor: Actor, leagueId: number, access: Vid
 
 // ---- cameras ----
 
-export async function createCamera(actor: Actor, leagueId: number, input: { name: string; venueId: number | null }): Promise<CameraRow> {
+/** `source`: what sends the picture (src/lib/video/sources.ts); null when not said. */
+export async function createCamera(actor: Actor, leagueId: number, input: { name: string; venueId: number | null; source?: CameraSource | null }): Promise<CameraRow> {
   const [c] = await withActor(actor, tx => tx.insert(cameras).values({
-    leagueId, name: input.name, venueId: input.venueId, provider: 'none', state: 'off',
+    leagueId, name: input.name, venueId: input.venueId, source: input.source ?? null, provider: 'none', state: 'off',
   }).returning());
   await announceVideo(leagueId, [], { menu: true });
   return c;
 }
 
-export async function updateCamera(actor: Actor, cam: CameraRow, input: { name: string; venueId: number | null }): Promise<void> {
-  await withActor(actor, tx => tx.update(cameras).set({ name: input.name, venueId: input.venueId }).where(eq(cameras.id, cam.id)));
+/** `source` left out (undefined) keeps what sends the picture as it is. */
+export async function updateCamera(actor: Actor, cam: CameraRow, input: { name: string; venueId: number | null; source?: CameraSource | null }): Promise<void> {
+  await withActor(actor, tx => tx.update(cameras).set({
+    name: input.name, venueId: input.venueId, ...(input.source !== undefined ? { source: input.source } : {}),
+  }).where(eq(cameras.id, cam.id)));
   const l = await db.select({ timezone: leagues.timezone }).from(leagues).where(eq(leagues.id, cam.leagueId)).limit(1);
   const today = todayIn(l[0]?.timezone || 'UTC');
   // the games it streams may have changed

@@ -1,6 +1,7 @@
 // The video for one game, shown in the game centre (inline) and on its watch page (theatre): the
 // live stream or the replay, or what it takes to watch (sign in, a package, a game pass). Owned
-// by the video module. Signed playback links are only made for someone who may watch.
+// by the video module. Signed playback links are only made for someone who may watch. On the
+// watch page a live stream carries the score bar (./score-bar), which viewers can switch off.
 import Link from 'next/link';
 import { and, eq } from 'drizzle-orm';
 import { CalendarClock, Clapperboard, ExternalLink, Film, Maximize2, Radio, Video } from 'lucide-react';
@@ -23,12 +24,16 @@ import { promptFor } from './prompt';
 import { VideoCover } from './VideoCover';
 import { VideoPlayer, type PlayerPart } from './VideoPlayer';
 import { VideoRefresh } from './VideoRefresh';
+import { scoreBarState, stateAddress } from './score-bar/data';
+import { ScoreBarOverlay, ScoreBarSwitch } from './score-bar/ScoreBarOverlay';
 
-export async function GameVideo({ site, gameId, variant = 'inline', className }: {
+export async function GameVideo({ site, gameId, variant = 'inline', className, scoreBar = false }: {
   site: Site;
   gameId: number;
   variant?: 'inline' | 'theatre';
   className?: string;
+  /** the score bar over a live stream (the watch page) */
+  scoreBar?: boolean;
 }) {
   const { league } = site;
   const [g] = await db.select().from(games).where(and(eq(games.id, gameId), eq(games.leagueId, league.id))).limit(1);
@@ -108,6 +113,7 @@ export async function GameVideo({ site, gameId, variant = 'inline', className }:
     }
   }
   const sample = parts.length > 0 && (st.state === 'replay' ? st.ready[0]?.provider === 'demo' : st.camera?.provider === 'demo');
+  const bar = scoreBar && parts[0]?.live ? await scoreBarState(league, g.id) : null;
   const prompt = !access.ok ? await promptFor({ site, access, kind, game: g, returnPath: pageOnPlatform, compact: !theatre }) : null;
 
   const label = st.state === 'replay'
@@ -125,7 +131,10 @@ export async function GameVideo({ site, gameId, variant = 'inline', className }:
     <section id="watch" aria-label="Game video" className={cx('scroll-mt-24', className)}>
       <div className={cx('overflow-hidden bg-slate-950 text-white', theatre ? 'sm:rounded-xl' : 'rounded-card shadow-card')}>
         {parts.length ? (
-          <VideoPlayer parts={parts} title={title} theatre={theatre} track={{ gameId: g.id, kind: parts[0].live ? 'live' : 'replay' }} />
+          <VideoPlayer
+            parts={parts} title={title} theatre={theatre} track={{ gameId: g.id, kind: parts[0].live ? 'live' : 'replay' }}
+            overlay={bar ? <ScoreBarOverlay initial={{ serverNow: Date.now(), game: bar }} stateUrl={stateAddress(league.slug, g.id)} /> : undefined}
+          />
         ) : (
           // the player's size, or taller when what it says needs the room (a phone): the spacer and
           // the cover share one grid cell, as tall as the taller of the two
@@ -169,6 +178,7 @@ export async function GameVideo({ site, gameId, variant = 'inline', className }:
           {freeGame && <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-xs font-semibold text-emerald-300 ring-1 ring-inset ring-emerald-400/30">Free game</span>}
           {sample && <span className="rounded-full bg-white/10 px-2 py-0.5 text-xs font-semibold text-white/70" title="A demo camera: a real camera shows the game">Sample video</span>}
           {st.camera && <span className="inline-flex min-w-0 items-center gap-1.5 text-white/60"><Video className="size-3.5 shrink-0" aria-hidden /><span className="truncate">{st.camera.name}</span></span>}
+          {bar && <ScoreBarSwitch className="ml-auto" />}
           {!theatre && (
             <Link href={theatreHref} className="ml-auto inline-flex items-center gap-1.5 rounded-lg px-2 py-1 font-semibold text-white/80 hover:bg-white/10 hover:text-white">
               <Maximize2 className="size-4" aria-hidden /> Theatre

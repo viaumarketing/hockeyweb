@@ -13,7 +13,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 
 const PLATFORM_ONLY = /^\/(login|logout|signup|forgot|reset|verify|account|my|packages|checkout|office|admin|score|two-step|setup|magic|invite|unsubscribe|terms|privacy|pricing|join)(\/|$)/;
 const TEAM_PATH = /^\/([a-z0-9][a-z0-9-]{0,39})\/sites\/([a-z0-9][a-z0-9-]{0,59})(\/.*)?$/;
-const SHARED = /^\/(_next|api|media|embed|brand|fonts|favicon\.ico|icon|apple-icon|robots\.txt|sitemap\.xml|manifest\.webmanifest|sw\.js)(\/|$|\.)/;
+const SHARED = /^\/(_next|api|media|embed|overlay|brand|fonts|favicon\.ico|icon|apple-icon|robots\.txt|sitemap\.xml|manifest\.webmanifest|sw\.js)(\/|$|\.)/;
 
 function hostOf(req: NextRequest): string {
   const raw = req.headers.get('x-forwarded-host') || req.headers.get('host') || req.nextUrl.host || '';

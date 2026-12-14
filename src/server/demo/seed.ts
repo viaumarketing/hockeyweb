@@ -19,8 +19,16 @@ import { demoCounts } from '@/lib/hockey/demo-counts';
 import { createDefaultPenalties, DEFAULT_TYPES } from '@/lib/hockey/penalties';
 import { playerSearchName } from '@/lib/text';
 import { writeRecap } from '@/lib/scoring/recap';
+import { demoPayments } from '@/lib/stripe';
 import type { DemoContext } from './context';
+import { seedDemoFans } from './fans';
+import { seedDemoLineups, seedDemoShots } from './game-day';
+import { seedDemoOfficiating } from './officials';
+import { seedDemoRegistration } from './registration';
+import { seedDemoRules } from './rules';
+import { seedDemoSite } from './site';
 import { seedDemoStars, upgradeDemoStars } from './stars';
+import { seedDemoSpiideo } from './spiideo';
 import * as accountsDemo from './modules/accounts';
 import * as billingDemo from './modules/billing';
 import * as commerceDemo from './modules/commerce';
@@ -283,6 +291,11 @@ export async function seedDemo(): Promise<void> {
   }
   // players of the week and month, from the games just played
   for (const id of builtIds) await seedDemoStars(id);
+  // what each feature added since keeps for itself: roster limits, officials' pay, lineups, sign-ups...
+  for (const [i, id] of builtIds.entries()) {
+    const added = await seedExtras(id, LEAGUES[i].slug, { money: true, registration: i === 0, log: '[demo]' });
+    if (added.length) console.log(`[demo] ${LEAGUES[i].name}: ${added.join(', ')}`);
+  }
   console.log(`[demo] demo leagues loaded in ${Date.now() - t0} ms (sign in as owner@example.com, commissioner@example.com, scorekeeper@example.com, coach@example.com or fan@example.com with the password "${DEMO_PASSWORD}")`);
 }
 
@@ -340,6 +353,9 @@ export async function seedShowcase(slug: string): Promise<{ loaded: boolean; lea
     const t2 = Date.now();
     const stars = await upgradeDemoStars(built.leagueId).catch(err => { console.warn(`[demo-league] no players of the week: ${(err as Error).message}`); return null; });
     if (stars) console.log(`[demo-league] ${def.name}: players of the week and month picked for ${stars} weeks and months in ${Date.now() - t2} ms`);
+    const t3 = Date.now();
+    const added = await seedExtras(built.leagueId, slug, { money: demoPayments(), registration: true, log: '[demo-league]' });
+    if (added.length) console.log(`[demo-league] ${def.name}: ${added.join(', ')} in ${Date.now() - t3} ms`);
     return { loaded: false, leagueId: built.leagueId };
   }
   if (built.lastFinal) {
@@ -347,8 +363,45 @@ export async function seedShowcase(slug: string): Promise<{ loaded: boolean; lea
       .catch(err => console.warn(`[demo-league] no recap for game ${built.lastFinal}: ${(err as Error).message}`));
   }
   await seedDemoStars(built.leagueId).catch(err => console.warn(`[demo-league] no players of the week: ${(err as Error).message}`));
-  console.log(`[demo-league] ${def.name} loaded at /${slug} in ${Date.now() - t0} ms`);
+  const added = await seedExtras(built.leagueId, slug, { money: demoPayments(), registration: true, log: '[demo-league]' });
+  console.log(`[demo-league] ${def.name} loaded at /${slug} in ${Date.now() - t0} ms${added.length ? ` (${added.join(', ')})` : ''}`);
   return { loaded: true, leagueId: built.leagueId };
+}
+
+/**
+ * The demo data of the features added after a league is built, each safe to run again (a league
+ * loaded by an earlier version gets what it lacks at the next start): roster limits and automatic
+ * suspension rules (the junior league), officials' fees and pay, shot locations, a lineup sent by a
+ * team, a camp with registrations, pages, staff bios and a photo album, fan voting and a Spiideo
+ * camera. A step that
+ * fails is logged and the others still run. `money: false` keeps pretend payments out of a live
+ * site's revenue. Returns what was added, in words.
+ */
+async function seedExtras(leagueId: number, slug: string, o: { money: boolean; registration: boolean; log: string }): Promise<string[]> {
+  const added: string[] = [];
+  const now = Date.now();
+  const step = async <T>(what: string, run: () => Promise<T>, said: (r: T) => unknown) => {
+    try {
+      const words = said(await run());
+      if (typeof words === 'string' && words) added.push(words);
+    } catch (err) {
+      console.warn(`${o.log} no ${what}: ${(err as Error).message}`);
+    }
+  };
+  const n = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
+  if (slug === 'gljhl') {
+    await step('roster limits', () => seedDemoRules(leagueId), r => (r.limits || r.rules) && `roster limits and ${n(r.rules, 'automatic suspension rule')}`);
+  }
+  await step('officials’ pay', () => seedDemoOfficiating(leagueId, now), r => (r.fees || r.paid) && `officials’ fees${r.paid ? ` and ${n(r.paid, 'crew assignment')} paid` : ''}`);
+  await step('shot locations', () => seedDemoShots(leagueId), r => r > 0 && `shot locations in ${n(r, 'game')}`);
+  await step('lineup', () => seedDemoLineups(leagueId, now), r => r != null && 'a lineup sent by a team');
+  if (o.registration) {
+    await step('registration', () => seedDemoRegistration(leagueId, now, { money: o.money }), r => r.created && `a camp with ${n(r.registrations, 'registration')}`);
+  }
+  await step('pages and photos', () => seedDemoSite(leagueId, now), r => (r.pages || r.photos || r.bios) && `${n(r.pages, 'page')}, ${n(r.bios, 'staff bio')} and ${n(r.photos, 'photo')}`);
+  await step('fan voting', () => seedDemoFans(leagueId, now), r => (r.games || r.ballotId) && `fan votes in ${n(r.games, 'game')}${r.ballotId ? ' and an all-star ballot' : ''}`);
+  await step('Spiideo camera', () => seedDemoSpiideo(leagueId), r => r != null && 'a Spiideo camera');
+  return added;
 }
 
 /**

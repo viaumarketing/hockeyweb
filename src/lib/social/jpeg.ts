@@ -2,9 +2,9 @@
 // library) turns them into JPEGs, and draws uploaded photos and logos small enough to embed.
 import 'server-only';
 
-type Sharp = typeof import('sharp');
+type Sharp = (typeof import('sharp'))['default'];
 let lib: Promise<Sharp> | null = null;
-const sharp = () => (lib ??= import('sharp').then(m => ((m as { default?: Sharp }).default ?? (m as unknown as Sharp))));
+const sharp = () => (lib ??= import('sharp').then(m => m.default));
 
 /** The same picture as a JPEG (transparent parts filled with `background`). */
 export async function asJpeg(res: Response, background = '#0b1220'): Promise<Response> {

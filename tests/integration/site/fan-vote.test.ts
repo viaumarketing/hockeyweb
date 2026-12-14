@@ -2,7 +2,7 @@
 // turns the vote on (admins and editors only, recorded in the change history), signed-in fans with
 // a confirmed email vote once for a player who dressed while the vote is open, attempts are limited
 // per account, and the results (shares, the winner, ties) and the API's view of them.
-import { and, eq } from 'drizzle-orm';
+import { and, eq, like } from 'drizzle-orm';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { dbAvailable, truncateAll } from '../../helpers/db';
 
@@ -40,6 +40,8 @@ describe.skipIf(!ok)('the fans’ player of the game', async () => {
   const FV = await import('@/lib/site/fan-vote');
   const Office = await import('@/app/office/[league]/voting/actions');
   const Fans = await import('@/app/[league]/vote/actions');
+  const Demo = await import('@/server/demo/fans');
+  const Ballots = await import('@/lib/site/ballots');
 
   const slug = 'fanvl';
   let leagueId = 0;
@@ -196,6 +198,10 @@ describe.skipIf(!ok)('the fans’ player of the game', async () => {
     });
     // the window: three hours of game, then 24 hours (the setting)
     expect(open.closesAt.getTime() - d.game.startsAt!.getTime()).toBe((3 + 24) * HOUR);
+    // the game's API answer has it
+    const { GET } = await import('@/app/api/v2/leagues/[slug]/games/[id]/route');
+    const res = await GET(new Request(`http://x/api/v2/leagues/${slug}/games/${gid.open}`), { params: Promise.resolve({ slug, id: String(gid.open) }) });
+    expect((await res.json()).fanVote).toEqual({ open: true, closesAt: open.closesAt.toISOString(), votes: 3, results: null, winners: null });
     // a tie: both are the fans' players of the game
     await db.insert(S.gameFanVotes).values({ gameId: gid.open, userId: uid.admin, leagueId, playerId: pid.ag });
     expect((await FV.gameFanVote(lg, d, after))!.winners.map(w => w.name).sort()).toEqual(['AG Playerag', 'HC Playerhc']);
@@ -220,5 +226,33 @@ describe.skipIf(!ok)('the fans’ player of the game', async () => {
     });
     expect(FV.voteShareText(0.004)).toBe('<1%');
     expect(FV.voteShareText(2 / 3)).toBe('67%');
+  });
+
+  it('seeds a demo league: votes for recent games and an open all-star ballot, once', async () => {
+    const before = await db.select().from(S.gameFanVotes).where(eq(S.gameFanVotes.gameId, gid.open));
+    const r = await Demo.seedDemoFans(leagueId);
+    expect(r.games).toBe(1); // the old game; the open one has votes already
+    expect(r.ballotId).not.toBeNull();
+    expect(r.ballotVotes).toBeGreaterThan(30);
+    // the voters: example.com accounts without passwords, switched off
+    const voters = await db.select().from(S.users).where(like(S.users.email, 'voter%.demo@example.com'));
+    expect(voters).toHaveLength(Demo.DEMO_VOTERS);
+    expect(voters.every(u => u.passwordHash == null && u.disabledAt != null && u.emailVerifiedAt != null)).toBe(true);
+    // votes only for players who dressed, at most one per account
+    const old = await db.select().from(S.gameFanVotes).where(eq(S.gameFanVotes.gameId, gid.old));
+    expect(old.length).toBeGreaterThanOrEqual(10);
+    expect(old.every(v => v.playerId !== pid.hx && v.playerId !== pid.other)).toBe(true);
+    expect(await db.select().from(S.gameFanVotes).where(eq(S.gameFanVotes.gameId, gid.open))).toHaveLength(before.length);
+    const b = (await Ballots.getBallot(leagueId, r.ballotId!))!;
+    expect(b).toMatchObject({ slug: 'all-stars', status: 'open', daily: true, results: 'live', listed: false });
+    expect(b.groups.map(g => [g.label, g.picks])).toEqual([['Forwards', 3], ['Defence', 2], ['Goalie', 1]]);
+    expect(Ballots.ballotState(b)).toBe('open');
+    expect(await Ballots.hasOpenBallot(leagueId)).toBe(true);
+    const t = await Ballots.ballotTotals(b.id);
+    expect(t.ballots).toBe(r.ballotVotes);
+    expect(t.counts.filter(c => c.groupId === 'goalie').every(c => c.playerId === pid.hg || c.playerId === pid.ag)).toBe(true);
+    // again: nothing new
+    expect(await Demo.seedDemoFans(leagueId)).toEqual({ games: 0, ballotId: null, ballotVotes: 0 });
+    expect((await Ballots.ballotTotals(b.id)).ballots).toBe(r.ballotVotes);
   });
 });

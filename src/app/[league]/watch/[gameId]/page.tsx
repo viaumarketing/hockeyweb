@@ -1,5 +1,6 @@
-// One game's video, big: the live stream or the replay, the score as it happens, and more to
-// watch beside it. Games without video go to their game centre.
+// One game's video, big: the live stream (with the score bar over it, which viewers can switch
+// off) or the replay, the score as it happens, and more to watch beside it. Games without video
+// go to their game centre.
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
@@ -68,7 +69,7 @@ export default async function TheatrePage({ params }: PageProps<'/[league]/watch
         </div>
         <div className="grid gap-8 xl:grid-cols-[minmax(0,1fr)_22rem]">
           <div className="min-w-0">
-            <GameVideo site={site} gameId={id} variant="theatre" />
+            <GameVideo site={site} gameId={id} variant="theatre" scoreBar />
             <div className="mt-5 px-4 sm:px-0">
               <TheatreScore game={summary} topics={[`game:${id}`]} />
               <p className="mt-4 border-t border-white/10 pt-4 text-sm text-white/55">

@@ -155,6 +155,73 @@ played, goals, assists and points (wins and losses for goalies) are always on.
   while the latest week (or month) is recent, the player's Honours, and
   `/api/v2/leagues/<slug>/players-of-the-week`. `settings.stars` turns the weekly or monthly picks off.
 
+## Rosters, lineups, discipline and officials
+
+- **Roster limits.** `src/lib/hockey/roster-rules.ts` has the rules (no database): what counts on a
+  roster, overage by the season's start year, imports, dressed skaters and goalies.
+  `src/lib/office/roster-limits.ts` checks them wherever a roster changes: the roster page, trades,
+  a season copied from the last one, registration approvals, lineups and the scoring console.
+  `settings.roster.enforce` says whether going over warns or is refused.
+- **Automatic suspensions.** `src/lib/people/suspension-rules.ts` (no database) matches a league's
+  rules to a player's penalties; `auto-suspensions.ts` writes the suspensions, once per rule and
+  penalty (a unique index), from the final-game event and a sweep of official games every 5
+  minutes. A rule with review on makes a pending suspension that counts only once the office
+  confirms it. A rule only suspends for games from the day it was added.
+- **Lineups sent by the teams.** `lineup_submissions` holds one lineup per game and team.
+  `src/lib/scoring/submissions.ts` and `src/lib/scoring/limits.ts` (no database) are shared by the
+  office and the console. "Use this lineup" at the console is a plain `lineup.set` command carrying
+  the sent time, so it works offline and undoes like any command; the server then marks the lineup
+  used.
+- **Shot locations** live in the console's game sheet (`sheet.spots`) and change only through the
+  `spot.add` and `spot.delete` commands, run by the shared reducer and saved with the rest. A spot
+  is on half a rink, 0 to 1000 each way; a goal's spot points at the goal.
+- **Officials.** `src/lib/people/official-pay.ts` and `official-availability.ts` (no database) work
+  out fees and conflicts; `src/lib/office/officials.ts` reads and writes. An official signs in
+  through an invitation (a user token with `kind: 'official'`) and gets `/my/officiating`. Marking a
+  crew assignment paid freezes its fee.
+
+## The public site's extras
+
+- **Pages and photos.** `src/lib/site/pages.ts` (league and team-site pages, menu links) and
+  `src/lib/site/photos.ts`. Photos are cleaned by sharp on upload (turned by their EXIF, every
+  metadata field removed, GPS included), kept at 2400 px plus a 640 px copy, and named by a hash of
+  their content; a file is deleted only when no row uses it.
+- **Fan voting.** `src/lib/site/fan-vote.ts` and `ballots.ts`. Votes aren't in the change history;
+  a per-fan advisory lock stops a double send counting twice, and `rate_limits` caps attempts.
+- **Shot maps and comparison.** `src/lib/site/shot-map.ts` works out positions, areas and summaries
+  on the server; `ShotMap.tsx` is a small client component. `compare.ts` reuses the cached season
+  stats.
+- **Registration.** `src/lib/registration`. A paid form goes through the store checkout as a
+  `registration` purchase: `completeDemoCheckout` and Stripe's `update()` call `registrationPaid`,
+  which is safe to repeat, and the person's page catches up a missed hook. `entitlementsFor` skips
+  registration purchases, so a fee never unlocks video. A demo league on a live site shows its
+  forms but takes no sign-ups.
+- **French.** `src/lib/i18n`: `translator(locale)` takes the English text as the key, so a missing
+  French entry shows the English. The dictionaries are in `src/lib/i18n/fr/`. `siteLocale()` uses
+  `settings.languages` and, when the league lets visitors switch, the `lang` cookie the proxy sets
+  from `?lang=`. Fans' emails use `mailLocale(user.locale, league settings)`. The office and the
+  scoring console stay in English.
+
+## Streams and social media
+
+- **Score bar.** `/overlay/<league>/<gameId>` and `/overlay/<league>/camera/<id>` (which follows the
+  camera's live or next game) are transparent 1920×1080 pages for OBS or vMix. They read
+  `/state` (CORS, never cached) and stay live through `useLive`. The watch page shows the same bar
+  over the video.
+- **Social posts.** Hooks (a final, a published story or recap, approved players of the week)
+  queue `social.*` jobs. Each account and thing gets one `social_posts` row, sent by `social.send`
+  with retries; `social.sweep` catches anything missed every 5 minutes. Tokens are sealed with
+  AES-256-GCM (`src/lib/crypto/seal.ts`, `ENCRYPTION_KEY`), and the audit trigger never keeps them.
+- **Pictures.** `/api/og/game/<id>` (the score) and `/api/og/stars/<league>/<period>/<start>`
+  (players of the week, once approved), square or wide, PNG or JPEG.
+- **Spiideo cameras.** Sportnex never calls Spiideo: Spiideo Play pushes its broadcast over RTMP
+  or SRT into the camera's Cloudflare Stream live input, like any encoder. `cameras.source` picks
+  the setup card the office shows (`src/components/office/spiideo/`). `src/lib/video/spiideo.ts` is
+  pure (the SRT address, the go-live time, the season schedule CSV for Spiideo's "Add multiple
+  broadcasts"); `spiideo-office.ts` holds its queries. The CSV
+  (`/office/<league>/video/cameras/<id>/spiideo-schedule.csv`) lists the scheduled games the
+  camera streams, for league admins only, never cached.
+
 ## Who can watch: `src/lib/commerce/access.ts`
 
 There is one answer to "may this person see this?". `entitlementsFor(user)` reads the user's
@@ -198,7 +265,8 @@ pg-boss runs the queue inside PostgreSQL. `defineJob()` declares a job; `enqueue
 run in the web service unless `RUN_WORKER=false`.
 
 Some jobs are queued by actions rather than a clock: `game.event`, `stripe.event`, `scoring.recap`,
-`accounts.final-email`, `accounts.change-email`, `video.camera` and `people.news-live`. These run
+`accounts.final-email`, `accounts.change-email`, `video.camera`, `people.news-live`,
+`people.auto-suspensions`, the `social.*` posts and `draft.on-the-clock`. These run
 on a schedule:
 
 | Job | When | Does |
@@ -208,6 +276,8 @@ on a schedule:
 | `people.news-due` | Every 5 minutes | Publishes scheduled news. |
 | `people.waivers` | Every 5 minutes | Closes waiver claims: a claimed player goes to the league to decide, an unclaimed one is released. |
 | `people.stars` | Every 3 hours | Picks the players of the week and month that just ended, for each league's office to approve. |
+| `people.auto-suspensions-official` | Every 5 minutes | Applies the automatic suspension rules to games made official since. |
+| `social.sweep` | Every 5 minutes | Posts finals, recaps, news and players of the week a hook missed, and to newly connected accounts. |
 | `commerce.reconcile` | Every 10 minutes | Checks pending checkouts and subscriptions with Stripe. |
 | `accounts.game-day` | Every 15 minutes | Sends fans' game-day emails. |
 | `housekeeping` | Hourly | Clears expired sessions, sign-in links and rate limits, and old email and Stripe records. |
@@ -227,10 +297,12 @@ A listener's failure never stops the others.
 
 ## Change history
 
-Every table has the `hw_audit()` trigger (migration `0002_audit.sql`). When a save runs inside
-`withActor(userId, …)`, the trigger writes the old and new row to `audit_log`. The office's history
-page tells it as sentences. A new table needs the trigger: copy the
-statement from `0002_audit.sql` into its migration.
+Every table has the `hw_audit()` trigger (migration `0002_audit.sql`, last changed in
+`0011_camera_source.sql` to name crew assignments by game and official and to keep social account
+tokens out). When a save runs inside `withActor(userId, …)`, the trigger writes the old and new row
+to `audit_log`. The office's history page tells it as sentences (`src/lib/people/history-text.ts`).
+A new table needs the trigger: copy the statement from `0002_audit.sql` into its migration. Logs that
+change by the second (shot locations, votes, social posts) have none.
 
 ## Files
 

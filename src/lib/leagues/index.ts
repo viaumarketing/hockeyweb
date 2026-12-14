@@ -22,7 +22,7 @@ export const RESERVED_SLUGS = new Set([
   'checkout', 'watch', 'scores', 'leagues', 'media', 'embed', 'brand', 'fonts', 'static', 'about', 'help',
   'pricing', 'terms', 'privacy', 'search', 'two-step', 'sitemap', 'robots', 'favicon', 'icon', 'www', 'app',
   'mail', 'support', 'status', 'blog', 'news', 'teams', 'players', 'games', 'schedule', 'standings', 'stats',
-  'my', 'score', 'setup', 'magic', 'invite', 'unsubscribe', 'demo', 'health', 'join',
+  'my', 'score', 'setup', 'magic', 'invite', 'unsubscribe', 'demo', 'health', 'join', 'overlay',
 ]);
 
 export function slugProblem(slug: string): string | null {

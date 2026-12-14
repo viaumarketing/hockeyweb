@@ -6,6 +6,8 @@ import { PlatformHeader } from '@/components/layout/PlatformHeader';
 // (opengraph-image.png in this folder: the logo on black).
 export const metadata: Metadata = {
   manifest: '/manifest.webmanifest',
+  // opened from an iPhone's Home Screen as an app (alerts on iOS need it)
+  appleWebApp: { capable: true, title: 'Sportnex', statusBarStyle: 'default' },
   twitter: { card: 'summary_large_image' },
 };
 

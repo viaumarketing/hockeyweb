@@ -150,7 +150,7 @@ export default async function RegistrationFormPage({ params, searchParams }: Pag
             waivers={form.waivers.map(w => ({ id: w.id, title: w.title, html: renderMarkdown(w.body), required: w.required !== false }))}
             ageDay={day}
             ageDayText={formatDay(day, 'medium')}
-            email={viewer?.email ?? null}
+            email={demo ? null : viewer?.email ?? null}
             leagueName={site.league.name}
             submitLabel={submitLabel}
             paying={paying}

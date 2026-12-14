@@ -89,8 +89,13 @@ export interface DemoRegistration {
   registrations: number;
 }
 
-/** The camp's form and its registrations, unless the league already has the form. */
-export async function seedDemoRegistration(leagueId: number, now: Date | number = Date.now()): Promise<DemoRegistration> {
+/**
+ * The camp's form and its registrations, unless the league already has the form. `money: false` (a
+ * public demo on a live site) records the paid registrations without purchases or payments, so no
+ * pretend money reaches the platform's revenue reports.
+ */
+export async function seedDemoRegistration(leagueId: number, now: Date | number = Date.now(), opts: { money?: boolean } = {}): Promise<DemoRegistration> {
+  const money = opts.money ?? true;
   const [league] = await db.select({ id: leagues.id, timezone: leagues.timezone }).from(leagues).where(eq(leagues.id, leagueId)).limit(1);
   if (!league) return { created: false, formId: null, registrations: 0 };
   const [had] = await db.select({ id: registrationForms.id }).from(registrationForms)
@@ -127,7 +132,7 @@ export async function seedDemoRegistration(leagueId: number, now: Date | number 
       createdBy: null, createdAt: new Date(t - 22 * DAY), updatedAt: new Date(t - 21 * DAY),
     }).onConflictDoNothing({ target: [registrationForms.leagueId, registrationForms.slug] }).returning({ id: registrationForms.id });
     if (!form) return null;
-    for (const [i, p] of PEOPLE.entries()) await addPerson(tx, league.id, form.id, p, i, { t, closeDay });
+    for (const [i, p] of PEOPLE.entries()) await addPerson(tx, league.id, form.id, p, i, { t, closeDay, money });
     return form.id;
   });
   invalidateLeague(league.id); // the league's menu shows "Register" while the camp is open
@@ -136,7 +141,7 @@ export async function seedDemoRegistration(leagueId: number, now: Date | number 
   return { created: true, formId: made, registrations: PEOPLE.length };
 }
 
-async function addPerson(tx: Tx, leagueId: number, formId: number, p: Person, i: number, at: { t: number; closeDay: string }): Promise<void> {
+async function addPerson(tx: Tx, leagueId: number, formId: number, p: Person, i: number, at: { t: number; closeDay: string; money: boolean }): Promise<void> {
   // p.age years old on the day the form closes (the day ages are counted on)
   const born = `${Number(at.closeDay.slice(0, 4)) - p.age - (p.birthday > at.closeDay.slice(5) ? 1 : 0)}-${p.birthday}`;
   const minor = isMinor(born, at.closeDay) === true;
@@ -166,7 +171,7 @@ async function addPerson(tx: Tx, leagueId: number, formId: number, p: Person, i:
   const label = `${TITLE} · ${p.first} ${p.last}`;
 
   let purchaseId: number | null = null;
-  if (paidAt) {
+  if (paidAt && at.money) {
     const [pu] = await tx.insert(purchases).values({
       userId: null, email, kind: 'registration', status: refundedAt ? 'refunded' : 'active', source: 'demo', leagueId, label,
       amount: FEE, currency: CURRENCY, startsAt: paidAt, accessUntil: refundedAt, canceledAt: refundedAt,

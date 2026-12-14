@@ -11,7 +11,7 @@ import { COUNTED_STATUSES, isOverage, seasonStartYear } from '@/lib/hockey/roste
 import { getCurrentSeason } from '@/lib/leagues';
 
 export const DEMO_ROSTER_LIMITS: NonNullable<LeagueSettings['roster']> = {
-  maxPlayers: 25, maxGoalies: 3, maxOverage: 3, overageAge: 20, maxImports: 2, maxDressedSkaters: 18, maxDressedGoalies: 2, enforce: 'warn',
+  maxPlayers: 25, maxGoalies: 3, maxOverage: 3, overageAge: 20, maxImports: 2, maxDressedSkaters: 20, maxDressedGoalies: 2, enforce: 'warn',
 };
 
 /** What it did: whether it set the limits, the players it marked as imports, the rules it added. */

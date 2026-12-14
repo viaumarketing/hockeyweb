@@ -100,7 +100,7 @@ export default async function SignupOffice({ params }: PageProps<'/office/[leagu
               <Fact label="Account">{extras.account ? `${extras.account.name ? `${extras.account.name} · ` : ''}${extras.account.email}` : r.email}</Fact>
               {placedTeam && <Fact label="Team">{teamName(placedTeam)}</Fact>}
               {r.playerId && <Fact label="Player profile"><Link href={`${o.base}/players/${r.playerId}`} className="font-medium text-brand hover:underline">Open the profile</Link></Fact>}
-              {r.reviewedAt && <Fact label="Last decision">{`${statusLabel(r.status)}, ${formatStamp(r.reviewedAt, tz)}${extras.reviewer ? ` by ${extras.reviewer}` : ' (by itself)'}`}</Fact>}
+              {r.reviewedAt && <Fact label="Last decision">{`${statusLabel(r.status)}, ${formatStamp(r.reviewedAt, tz)}${extras.reviewer ? ` by ${extras.reviewer}` : r.status === 'approved' && form.autoApprove ? ' (by itself)' : ''}`}</Fact>}
             </dl>
           </Card>
 

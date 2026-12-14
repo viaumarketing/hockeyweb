@@ -1,16 +1,18 @@
 // The signed-in person's menu (or Sign in), shown in every header.
-import { ChevronDown, CreditCard, House, LayoutDashboard, LogOut, Settings, Shield, Star, Timer, User } from 'lucide-react';
+import { ChevronDown, CreditCard, House, LayoutDashboard, LogOut, Settings, Shield, Star, Timer, User, Whistle } from 'lucide-react';
 import Link from 'next/link';
 import { Avatar } from '@/components/ui/Avatar';
 import { Menu, MenuDivider, MenuItem, MenuLabel } from '@/components/ui/Menu';
 import { displayName, isPlatformAdmin, type Viewer } from '@/lib/auth/permissions';
+import { cached } from '@/lib/cache';
 import { cx } from '@/lib/cx';
 import { env } from '@/lib/env';
+import { isOfficialUser } from '@/lib/office/officials';
 
 /** Account links always point at the platform (league sites may be on their own domains). */
 const app = (path: string, absolute: boolean) => (absolute ? `${env.appUrl}${path}` : path);
 
-export function AccountMenu({ viewer, officeLeagues = [], absolute = false, tone = 'dark', next }: {
+export async function AccountMenu({ viewer, officeLeagues = [], absolute = false, tone = 'dark', next }: {
   viewer: Viewer | null;
   officeLeagues?: { slug: string; name: string }[];
   /** links to the platform's own address (on custom domains) */
@@ -30,6 +32,8 @@ export function AccountMenu({ viewer, officeLeagues = [], absolute = false, tone
   }
   const name = displayName(viewer);
   const scores = isPlatformAdmin(viewer) || viewer.memberships.some(m => m.role === 'admin' || m.role === 'scorekeeper' || m.role === 'team');
+  // an account linked to a league's official: their games, availability and pay
+  const official = await cached(`account:official:${viewer.id}`, [], () => isOfficialUser(viewer.id), 5 * 60_000).catch(() => false);
   return (
     <Menu
       buttonClassName={cx('py-1 pl-1 pr-2', tone === 'dark' ? 'text-white hover:bg-white/10' : 'text-slate-800 hover:bg-slate-100')}
@@ -47,6 +51,7 @@ export function AccountMenu({ viewer, officeLeagues = [], absolute = false, tone
       </div>
       <div className="py-1">
         <MenuItem href={app('/my', absolute)} icon={<House />}>My Hockey</MenuItem>
+        {official && <MenuItem href={app('/my/officiating', absolute)} icon={<Whistle />}>Officiating</MenuItem>}
         <MenuItem href={app('/account', absolute)} icon={<User />}>Your account</MenuItem>
         <MenuItem href={app('/account/following', absolute)} icon={<Star />}>Teams you follow</MenuItem>
         <MenuItem href={app('/account/purchases', absolute)} icon={<CreditCard />}>Packages &amp; passes</MenuItem>

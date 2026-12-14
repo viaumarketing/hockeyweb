@@ -17,11 +17,22 @@ A platform for hockey leagues: many leagues on one site, live scoring, stats, ga
   Instagram, Facebook or X. Game recaps carry the same picture, in the news, on the home page and
   in the final-score email.
 - Players of the week and of the month: a forward, a defenceman, a rookie and a goalie, on their
-  own page, on the home page and on each player's page.
+  own page, on the home page and on each player's page, with a picture to download and share.
+- In English or in French: a league runs its site in either language, or lets visitors switch.
+  Fans get their emails in their language.
+- Fans vote for the player of the game after each game, and on the league's ballots (all-star
+  teams and more), with results.
+- Shot maps on game and player pages, a player comparison (up to three, this season and career),
+  and the team that drafted each player.
+- Photo albums with tagged players (cleaned of location data), the league's own pages and menu
+  links in English and French, staff photos and bios, and a directory of the teams' websites.
+- Online registration for seasons, tryouts and camps: questions, waivers signed by typing a name, a
+  card payment and a waiting list.
+- On an iPhone, a short guide to add the site to the Home Screen and turn on alerts.
 - One account across every league: follow teams, get a game-day email and finals, and see "My
   Hockey" on a phone.
 - Live games and replays, unlocked by a package (one league, a bundle, or every league), a pass
-  for one game, or for free, as each league chooses.
+  for one game, or for free, as each league chooses. A score bar can sit on the video.
 
 **For leagues** (the league office)
 - Seasons, divisions, teams, rosters (with spreadsheet import), players, venues, officials and
@@ -34,16 +45,34 @@ A platform for hockey leagues: many leagues on one site, live scoring, stats, ga
   league keeps: about 40 for skaters and goalies (strength splits, faceoffs, hits, blocked shots,
   shootouts and more), each turned on or off. Penalties can come together: a fighting major can
   bring a game misconduct, which the scoring console then adds with it.
-- News (drafts and scheduled stories), sponsors, a media library, staff with invitations, and
-  branding with custom domains.
-- Discipline: suspensions, a penalty review list and referees' incident reports.
+- News (drafts and scheduled stories), the league's and each team site's own pages and menu
+  links, photo albums, sponsors, a media library, staff with invitations, and branding with custom
+  domains and the site's language.
+- Fan voting: the fans' player of the game, and ballots with groups, daily voting, results and a
+  CSV.
+- Automatic posts of finals, recaps, news and players of the week to Facebook, Instagram, X or a
+  webhook.
+- A score bar for the league's own live streams (OBS, vMix), with the clock, power plays and
+  shots.
+- Discipline: suspensions, a penalty review list and referees' incident reports. Automatic
+  suspensions: the league's rules suspend players for repeat or serious penalties, with an optional
+  office review before they count.
+- Roster limits: players, goalies, overage and import players, skaters and goalies dressed, set to
+  warn or not to allow it, checked on rosters, trades, lineups, registrations and at the console.
+- Team lineups: team managers send their lineup before each game, checked against roster limits,
+  suspensions and affiliate games; the scorekeeper uses it in one tap.
+- Officials' availability and pay: days away, warnings when assigning, fees by role and game
+  type, a payroll report with CSV, and each official's own page with their games.
+- Online registration: forms with fees, questions, waivers and a waiting list; approving a
+  sign-up puts the player on a roster.
 - Trades (two to four teams, with undo), waivers with the league's own rule, protected and
   affiliate lists, and awards that fill in from the stats.
 - Players of the week and month picked by the stats when each week (Monday to Sunday) or month
   ends. The league's admins get an email, swap any pick they like, and approve them: nothing shows
   on the site before that. Either can be turned off.
-- Cameras and video, its own passes and packages, sales and watch-time reports, and a history of
-  every change.
+- Cameras and video (Spiideo cameras included), its own passes and packages, sales and watch-time
+  reports, and a history of every change.
+- Drafts tell each team by email and push when its pick is on the clock.
 
 **For scorekeepers**
 - A start page (`/score`) with today's games, then a tablet console for the clock, goals,
@@ -51,8 +80,15 @@ A platform for hockey leagues: many leagues on one site, live scoring, stats, ga
   shootouts, and the numbers the league keeps for each
   player (time on ice, hits, blocked shots, faceoffs, takeaways, giveaways). It asks only for the
   stats the league has turned on, and keeps working through a weak connection.
+- Where each shot came from (on goal, missed, blocked, goals) when the league keeps shot
+  locations, the lineup a team sent ready to use, and the league's roster limits as warnings or
+  blocks.
 - A signed game sheet, and a recap written when the game goes final (by a template, or by Claude
   with an Anthropic key).
+
+**For officials**
+- Their own page (`/my/officiating`): their games and crews, the days they can't work, and what
+  each game pays.
 
 **For leagues joining** (league plans)
 - A pricing page and self-serve sign-up: a league picks a yearly plan, pays by card (with an

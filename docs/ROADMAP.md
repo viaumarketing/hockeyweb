@@ -36,17 +36,33 @@
 | Scoring console: incident reports, player shots and time on ice, shortcuts, opening offline | Yes |
 | Player stats | About 40 for skaters and goalies (strength splits, faceoffs, hits, blocked shots, shootouts, starts), each turned on or off by the league |
 | Downloadable nightly backups | Covered by Railway's database backups ([guide](DEPLOY-RAILWAY.md#7-backups-and-operations)) |
+| Roster limits | New: players, goalies, overage, imports, dressed skaters and goalies; warn or don't allow, everywhere a roster changes |
+| Automatic suspensions | New: rules by penalty and count, stepping up, with optional office confirmation |
+| Lineups sent by the teams | New: before each game, checked, locked before puck drop, used at the console in one tap |
+| Officials' availability and pay | New: days away, assignment warnings, fees, payroll CSV, the official's own page |
+| Online registration | New: forms, card payment, waivers, waiting list with pay on approval, placement on rosters |
+| French | New: the public sites, team sites, embeds, pictures, score bar and fan emails, with a switch for visitors |
+| Photo albums, league pages and menu links, staff photos and bios | New |
+| Team website directory and canonical addresses | New |
+| Shot locations and shot maps | New: logged at the console, shown on game and player pages |
+| Fan voting | New: the fans' player of the game and ballots (all-star teams), with results and CSV |
+| Player comparison, drafted-by lines, team draft picks | New |
+| Score bar on live streams | New: for OBS and vMix, and on the watch page |
+| Automatic social posts | New: Facebook, Instagram, X or a webhook |
+| Players of the week picture, on-the-clock draft emails, iPhone alert guide | New |
+| Spiideo cameras | New: Spiideo Play streams into the camera's live input; a season schedule file for bulk scheduling |
 
 ## Next
 
-1. **Drafted-by on player and team pages**, and draft pages in the sitemap.
-2. **Email a team when it's on the clock** in a live draft.
-3. **A directory of team websites** (`/<league>/sites`), and canonical addresses between a team
-   site's three addresses.
-4. **Push on iPhone** needs the site added to the Home Screen (iOS 16.4 or later); a short guide
-   for fans.
-5. **Players of the week on social media**: a square picture of each week's picks, like the score
-   pictures, to download or post.
+1. **Spiideo scheduling from Sportnex**: with API access from Spiideo, broadcasts could be
+   scheduled for each game automatically instead of through the season file.
+2. **Social posts**: register the Meta and X apps, then check posting to X against the live API
+   (it follows X's documentation but hasn't posted for real). A correction post when a final score
+   changes after it was posted.
+3. **Exact game end times** (a `games.ended_at` column), so fan voting closes a set time after the
+   final whistle instead of after the expected end.
+4. **Captain letters per game**, so a scorekeeper can change who wears the C or A for one game.
+5. **The office and the scoring console in French** (today: the public sites and fan emails).
 
 ## Before going live
 
@@ -61,6 +77,12 @@
   - Connect one real camera.
   - Check that the live stream, the recording and the replay work.
 - **Email:** verify the sending domain in Resend and send a test from the platform console.
+- **Social posts:** set `ENCRYPTION_KEY`, create the Meta and X apps with `META_APP_ID`,
+  `META_APP_SECRET`, `X_CLIENT_ID` and `X_CLIENT_SECRET`, and register the callback addresses
+  `<APP_URL>/office/_/social/callback/meta` and `<APP_URL>/office/_/social/callback/x`. Send a
+  test post from a league's Social media page.
+- **Spiideo:** stream one Spiideo broadcast into a camera's live input and check the live game and
+  the replay.
 - **Moving V1 leagues:**
   - Run the importer with `--dry-run` first and read its report.
   - Then run it for real ([guide](MIGRATING-FROM-V1.md)).
