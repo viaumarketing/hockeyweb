@@ -48,18 +48,17 @@ export async function seedDemoShots(leagueId: number): Promise<number> {
     for (let i = 0; i < finals.length; i += 100) {
       const chunk = finals.slice(i, i + 100);
       const ids = chunk.map(g => g.id);
-      const [goals, shots, lineups, pstats] = await Promise.all([
-        tx.select({
-          id: gameEvents.id, gameId: gameEvents.gameId, teamId: gameEvents.teamId, period: gameEvents.period, elapsed: gameEvents.elapsed,
-          playerId: gameEvents.playerId, strength: gameEvents.strength,
-        }).from(gameEvents).where(and(inArray(gameEvents.gameId, ids), eq(gameEvents.type, 'goal')))
-          .orderBy(asc(gameEvents.period), asc(gameEvents.elapsed), asc(gameEvents.id)),
-        tx.select().from(gameShots).where(inArray(gameShots.gameId, ids)),
-        tx.select({ gameId: gameLineups.gameId, teamId: gameLineups.teamId, playerId: gameLineups.playerId, position: players.position })
-          .from(gameLineups).innerJoin(players, eq(players.id, gameLineups.playerId)).where(inArray(gameLineups.gameId, ids)),
-        tx.select({ gameId: gamePlayerStats.gameId, teamId: gamePlayerStats.teamId, playerId: gamePlayerStats.playerId, shots: gamePlayerStats.shots })
-          .from(gamePlayerStats).where(and(inArray(gamePlayerStats.gameId, ids), isNotNull(gamePlayerStats.shots))),
-      ]);
+      // one after another: a transaction is one connection
+      const goals = await tx.select({
+        id: gameEvents.id, gameId: gameEvents.gameId, teamId: gameEvents.teamId, period: gameEvents.period, elapsed: gameEvents.elapsed,
+        playerId: gameEvents.playerId, strength: gameEvents.strength,
+      }).from(gameEvents).where(and(inArray(gameEvents.gameId, ids), eq(gameEvents.type, 'goal')))
+        .orderBy(asc(gameEvents.period), asc(gameEvents.elapsed), asc(gameEvents.id));
+      const shots = await tx.select().from(gameShots).where(inArray(gameShots.gameId, ids));
+      const lineups = await tx.select({ gameId: gameLineups.gameId, teamId: gameLineups.teamId, playerId: gameLineups.playerId, position: players.position })
+        .from(gameLineups).innerJoin(players, eq(players.id, gameLineups.playerId)).where(inArray(gameLineups.gameId, ids));
+      const pstats = await tx.select({ gameId: gamePlayerStats.gameId, teamId: gamePlayerStats.teamId, playerId: gamePlayerStats.playerId, shots: gamePlayerStats.shots })
+        .from(gamePlayerStats).where(and(inArray(gamePlayerStats.gameId, ids), isNotNull(gamePlayerStats.shots)));
       const rows: SpotRow[] = [];
       for (const g of chunk) {
         const spots = demoGameSpots({

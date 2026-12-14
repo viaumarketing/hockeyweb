@@ -18,6 +18,12 @@ export const cameras = pgTable('cameras', {
   name: text().notNull(),
   /** cloudflare | demo (plays a sample) | none (not connected yet) */
   provider: text().notNull().default('none'),
+  /**
+   * What sends the picture: spiideo (a Spiideo camera pushing its broadcast over RTMP or SRT) |
+   * encoder (OBS, vMix or a hardware encoder) | phone | other; empty: not said. The office shows
+   * setup steps for it.
+   */
+  source: text(),
   inputId: text(),
   oldInputs: text().array(),
   ingest: jsonb().$type<CameraIngest>(),
