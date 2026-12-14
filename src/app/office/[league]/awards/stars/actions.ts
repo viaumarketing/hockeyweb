@@ -13,6 +13,7 @@ import { withFlash } from '@/lib/forms';
 import { adminOffice, audited, idOf } from '@/lib/people/context';
 import { isPeriod, isSlot, PERIOD_TITLE, periodName, periodOf, SLOT_LABEL, slotTitle, type StarPeriod, type StarSlot } from '@/lib/people/star-rules';
 import { periodBoard, periodPicks, suggestStars } from '@/lib/people/stars';
+import { starsApproved } from '@/lib/social/hooks';
 
 const pageOf = (base: string, period: StarPeriod, start?: string, seasonId?: number) => {
   const q = new URLSearchParams({ period });
@@ -42,6 +43,8 @@ export async function approveStars(slug: string, period: string, start: string):
   await audited(o, 'players of the week', tx => tx.update(starPicks).set({ approvedAt: new Date(), approvedBy: o.viewer.id, updatedAt: new Date() })
     .where(and(eq(starPicks.leagueId, o.league.id), eq(starPicks.period, p), eq(starPicks.startsOn, range.start), isNull(starPicks.approvedAt))));
   invalidateLeague(o.league.id);
+  // the league's social media accounts post them with their picture (src/lib/social)
+  await starsApproved(o.league.id, p, range.start);
   redirect(withFlash(back, { ok: `${title}, ${name}: approved and on the site.` }));
 }
 

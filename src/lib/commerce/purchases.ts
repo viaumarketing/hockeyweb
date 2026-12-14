@@ -81,6 +81,10 @@ export async function countPromoUse(code: string | null | undefined, ex: Executo
 /** What a purchase unlocks, in words: "Live games and Replays in every league". */
 export async function unlocksText(p: Pick<PurchaseRow, 'kind' | 'packageId' | 'leagueId' | 'gameId' | 'label'>): Promise<string> {
   if (p.kind === 'game_pass') return 'This game, live and its replay.';
+  if (p.kind === 'registration') {
+    const [l] = p.leagueId ? await db.select({ name: leagues.name }).from(leagues).where(eq(leagues.id, p.leagueId)).limit(1) : [];
+    return l ? `A registration fee, paid to the ${l.name}.` : 'A registration fee.';
+  }
   if (!p.packageId) {
     const [l] = p.leagueId ? await db.select({ name: leagues.name }).from(leagues).where(eq(leagues.id, p.leagueId)).limit(1) : [];
     return l ? `Everything in the ${l.name}.` : 'Everything it covers.';
@@ -103,6 +107,8 @@ export async function unlocksText(p: Pick<PurchaseRow, 'kind' | 'packageId' | 'l
 export async function sendPurchaseEmail(purchaseId: number, why: 'receipt' | 'comp' = 'receipt'): Promise<void> {
   const p = await purchaseById(purchaseId);
   if (!p) return;
+  // a registration fee's receipt is the registration's own email (src/lib/registration/emails.ts)
+  if (p.kind === 'registration') return (await import('@/lib/registration/emails')).sendRegistrationReceipt(p.id);
   const { timezone } = await getGeneralSettings();
   const unlocks = await unlocksText(p);
   const lines: string[] = [];

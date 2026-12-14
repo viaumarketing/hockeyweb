@@ -11,7 +11,7 @@
 // out. Packages that were archived keep working for the people who bought them.
 import 'server-only';
 import { cache } from 'react';
-import { and, asc, eq, inArray } from 'drizzle-orm';
+import { and, asc, eq, inArray, ne } from 'drizzle-orm';
 import { db } from '@/db';
 import { packageLeagues, packagePrices, packages, purchases } from '@/db/schema';
 import type { PackageFeature } from '@/db/schema/types';
@@ -76,7 +76,8 @@ export const entitlementsFor = cache(async (userId: number): Promise<Entitlement
     })
     .from(purchases)
     .leftJoin(packages, eq(packages.id, purchases.packageId))
-    .where(and(eq(purchases.userId, userId), inArray(purchases.status, [...ACCESS_STATUSES])));
+    // a registration fee (src/lib/registration) unlocks nothing, though it has a league and no package
+    .where(and(eq(purchases.userId, userId), inArray(purchases.status, [...ACCESS_STATUSES]), ne(purchases.kind, 'registration')));
   const live = rows.filter(r => purchaseGivesAccess(r.p));
   if (!live.length) return [];
 

@@ -15,6 +15,7 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { ageOn } from '@/lib/dates';
 import { ROSTER_STATUS_LABEL } from '@/lib/hockey/format';
 import { leagueTeams } from '@/lib/hockey/queries';
+import { isOverage, seasonStartYear } from '@/lib/hockey/roster-rules';
 import { getCurrentSeason } from '@/lib/leagues';
 import { officeTeams, qs } from '@/lib/office/context';
 import { words } from '@/lib/text';
@@ -60,6 +61,10 @@ export default async function PlayersPage({ params, searchParams }: PageProps<'/
     return `${o.base}/players${s ? `?${s}` : ''}`;
   };
   const teamsList = [...tm.values()].filter(t => o.isAdmin || o.teamIds.includes(t.id));
+  // the league's roster limits count overage players (by birth year) and import players
+  const overageAge = o.league.rules.roster.overageAge;
+  const startYear = season ? seasonStartYear(season) : null;
+  const overage = (birthdate: string | null) => !!overageAge && startYear !== null && isOverage(birthdate, startYear, overageAge);
 
   return (
     <>
@@ -105,6 +110,8 @@ export default async function PlayersPage({ params, searchParams }: PageProps<'/
                         <Link href={`${o.base}/players/${p.id}`} className="flex items-center gap-2.5">
                           <Avatar name={`${p.firstName} ${p.lastName}`} photoKey={p.photoKey} size={30} />
                           <span className="font-semibold text-slate-900 hover:underline">{p.lastName}, {p.firstName}</span>
+                          {p.isImport && <Badge tone="blue">Import</Badge>}
+                          {overage(p.birthdate) && <Badge tone="amber">Overage</Badge>}
                         </Link>
                       </td>
                       <td>{p.position}</td>

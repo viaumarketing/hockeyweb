@@ -9,7 +9,7 @@ import { formatDay } from '@/lib/dates';
 import { STATE_LABEL, type SuspensionState } from '@/lib/people/suspensions';
 import type { GameBrief, GameDiscipline, ShownSuspension } from '@/lib/site/discipline';
 
-export const STATE_TONE: Record<SuspensionState, Tone> = { active: 'red', upcoming: 'amber', served: 'green', lifted: 'blue', rescinded: 'neutral' };
+export const STATE_TONE: Record<SuspensionState, Tone> = { active: 'red', upcoming: 'amber', served: 'green', lifted: 'blue', rescinded: 'neutral', pending: 'purple' };
 
 /** The small red SUSP tag. */
 export function SuspTag({ title = 'Suspended', className, children = 'SUSP' }: { title?: string; className?: string; children?: React.ReactNode }) {

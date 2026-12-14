@@ -1,10 +1,19 @@
 // Officials' crews, as pure functions: who can't work two games close together, what a crew is
 // missing, and suggested officials for the empty places (the least busy free official of the
-// right role, with a fixed tie-break so the suggestion doesn't change on every reload).
+// right role who isn't away that day, with a fixed tie-break so the suggestion doesn't change on
+// every reload).
 
 export const OFFICIAL_ROLES = ['referee', 'linesman'] as const;
 export type OfficialRole = (typeof OFFICIAL_ROLES)[number];
 export const ROLE_LABEL: Record<OfficialRole, string> = { referee: 'Referee', linesman: 'Linesman' };
+
+/** "Referee", "Linesman", or a role the league's own data has, as written ("Supervisor"). */
+export function roleName(role: string | null | undefined): string {
+  const r = String(role ?? '');
+  if (r in ROLE_LABEL) return ROLE_LABEL[r as OfficialRole];
+  const s = r.replace(/[_-]+/g, ' ').trim();
+  return s ? s.charAt(0).toUpperCase() + s.slice(1) : 'Official';
+}
 /** places on a crew, by role */
 export const PLACES: Record<OfficialRole, number> = { referee: 2, linesman: 2 };
 /** two games of one official must start at least this far apart */
@@ -53,6 +62,17 @@ export function clashesFor(officialId: number, game: CrewGame, games: Map<number
   return out;
 }
 
+/** An official's other games on the same day as this one, at any time, earliest first. */
+export function sameDayGames(officialId: number, game: CrewGame, games: Map<number, CrewGame>, assignments: Pick<Assignment, 'gameId' | 'officialId'>[]): CrewGame[] {
+  const out = new Map<number, CrewGame>();
+  for (const a of assignments) {
+    if (a.officialId !== officialId || a.gameId === game.id) continue;
+    const other = games.get(a.gameId);
+    if (other && other.date === game.date) out.set(other.id, other);
+  }
+  return [...out.values()].sort((x, y) => (x.time || '').localeCompare(y.time || '') || x.id - y.id);
+}
+
 /** Empty places on a game's crew, by role. */
 export function openPlaces(gameId: number, assignments: Assignment[]): { role: OfficialRole; slot: number }[] {
   const out: { role: OfficialRole; slot: number }[] = [];
@@ -73,9 +93,12 @@ function mix(a: number, b: number): number {
 
 /**
  * Officials for the empty places of these games: of the right role, active, not already on the
- * game, free (no game too close), the least busy first. Returns the new assignments only.
+ * game, not away that day (away), free (no game too close), those without another game that day
+ * first, then the least busy. Returns the new assignments only.
  */
-export function suggestCrews(games: CrewGame[], officials: CrewOfficial[], assignments: Assignment[]): Assignment[] {
+export function suggestCrews(
+  games: CrewGame[], officials: CrewOfficial[], assignments: Assignment[], away?: (officialId: number, date: string) => boolean,
+): Assignment[] {
   const byId = new Map(games.map(g => [g.id, g]));
   const all = [...assignments];
   const load = new Map<number, number>();
@@ -85,10 +108,11 @@ export function suggestCrews(games: CrewGame[], officials: CrewOfficial[], assig
   for (const g of ordered) {
     for (const place of openPlaces(g.id, all)) {
       const onGame = new Set(all.filter(a => a.gameId === g.id).map(a => a.officialId));
+      const busyThatDay = (id: number) => (all.some(a => a.officialId === id && a.gameId !== g.id && byId.get(a.gameId)?.date === g.date) ? 1 : 0);
       const pick = officials
-        .filter(x => x.active && x.role === place.role && !onGame.has(x.id))
+        .filter(x => x.active && x.role === place.role && !onGame.has(x.id) && !away?.(x.id, g.date))
         .filter(x => !all.some(a => a.officialId === x.id && a.gameId !== g.id && byId.has(a.gameId) && tooClose(g, byId.get(a.gameId)!)))
-        .sort((x, y) => (load.get(x.id) || 0) - (load.get(y.id) || 0) || mix(x.id, g.id) - mix(y.id, g.id))[0];
+        .sort((x, y) => busyThatDay(x.id) - busyThatDay(y.id) || (load.get(x.id) || 0) - (load.get(y.id) || 0) || mix(x.id, g.id) - mix(y.id, g.id))[0];
       if (!pick) continue;
       const a = { gameId: g.id, officialId: pick.id, role: place.role, slot: place.slot };
       all.push(a);

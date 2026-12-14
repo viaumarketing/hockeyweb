@@ -27,6 +27,11 @@ import { mapUrl } from '@/lib/site/links';
 import { recapFor } from '@/lib/site/news';
 import { shareAlt, WIDE } from '@/lib/site/share-image';
 import { intParam, siteOr404 } from '@/lib/site/params';
+import { PhotoStrip } from '@/components/site/photos/PhotoStrip';
+import { albumOfTeam, gameAlbum } from '@/lib/site/photos';
+import { FanVote } from '@/components/site/FanVote';
+import { ShotMap } from '@/components/site/ShotMap';
+import { gameShotMap } from '@/lib/site/shot-map';
 
 const finalText = (g: Pick<GameRow, 'finalType'>) => (g.finalType === 'OT' ? 'Final/OT' : g.finalType === 'SO' ? 'Final/SO' : 'Final');
 
@@ -94,6 +99,10 @@ export default async function GamePage({ params }: PageProps<'/[league]/games/[i
     gameOfficial(g),
     played ? gameMilestones(league, d) : Promise.resolve([]),
   ]);
+  // the game's photo album (on a team's site, when the game is the team's)
+  const photoAlbum = await gameAlbum(league.id, g.id).then(a => (a && (!site.teamId || albumOfTeam(a.album, site.teamId)) ? a : null));
+  // where the shots came from, when the league records them (settings.shotMap)
+  const shots = played ? await gameShotMap(league, d) : null;
   const sitting = (tid: number) => discipline.serving.filter(x => x.teamId === tid);
   const record = (t: TeamLite) => {
     if (g.gameType !== 'regular') return null;
@@ -148,6 +157,19 @@ export default async function GamePage({ params }: PageProps<'/[league]/games/[i
                 <PlayersToWatch away={d.away} home={d.home} m={preview} playerHref={playerHref} stats={league.rules.playerStats} />
               </>
             ) : null}
+            {shots && (
+              <Card>
+                <CardHeader title="Shot map" subtitle="Where each team’s shots came from" />
+                <div className="p-5"><ShotMap data={shots} id="game-shots" /></div>
+              </Card>
+            )}
+            {photoAlbum && (
+              <PhotoStrip
+                id="game-photos-title"
+                photos={photoAlbum.photos.slice(0, 8).map(p => ({ ...p, href: href(site, `/photos/${photoAlbum.album.slug}?photo=${p.id}`) }))}
+                more={{ href: href(site, `/photos/${photoAlbum.album.slug}`), label: photoAlbum.photos.length > 8 ? `See all ${photoAlbum.photos.length}` : 'Open the album' }}
+              />
+            )}
           </div>
           <aside className="min-w-0 space-y-6">
             {g.status === 'scheduled' && <GameTickets leagueId={league.id} teamId={g.homeTeamId} />}
@@ -167,6 +189,7 @@ export default async function GamePage({ params }: PageProps<'/[league]/games/[i
             {played && <PeriodTable d={d} />}
             {played && <TeamCompare d={d} />}
             {g.status === 'final' && <ThreeStars d={d} playerHref={playerHref} />}
+            <FanVote site={site} d={d} playerHref={playerHref} />
             <GameSuspensionsCard d={discipline} teams={teamMap} final={g.status === 'final'} playerHref={playerHref} suspensionsHref={href(site, '/suspensions')} />
             {h2h && <SeasonSeries g={g} series={h2h} gameHref={gameHref} />}
             {(crew.length > 0 || (played && g.officials)) && (

@@ -6,7 +6,11 @@ import { AccountMenu } from '@/components/layout/AccountMenu';
 import { officeLeaguesFor } from '@/lib/auth/office';
 import { getViewer } from '@/lib/auth/viewer';
 import { hasPublicDraft } from '@/lib/draft/read';
+import { siteLocale } from '@/lib/i18n/server';
 import { href, type Site } from '@/lib/leagues';
+import { hasOpenForm } from '@/lib/registration/forms';
+import { siteMenu } from '@/lib/site/pages';
+import { hasPublicPhotos } from '@/lib/site/photos';
 import { LeagueMark } from './LeagueMark';
 import { LeagueNav, MobileMenu, type NavItem } from './LeagueNav';
 
@@ -16,6 +20,8 @@ export async function LeagueHeader({ site, hasPlayoffs, hasVideo, hasMoves = fal
   const viewer = site.mode === 'domain' ? null : await getViewer();
   const office = await officeLeaguesFor(viewer);
   const hasDraft = await hasPublicDraft(league.id);
+  // photo albums, then the pages and links the league adds to its menu (Office → Pages & menu)
+  const [hasPhotos, added] = await Promise.all([hasPublicPhotos(league.id, null), siteMenu(site, await siteLocale(league))]);
   const nav: NavItem[] = [
     { href: href(site, '/'), label: 'Home', exact: true },
     { href: href(site, '/scores'), label: 'Scores' },
@@ -27,6 +33,10 @@ export async function LeagueHeader({ site, hasPlayoffs, hasVideo, hasMoves = fal
     ...(hasMoves ? [{ href: href(site, '/transactions'), label: 'Transactions' }] : []),
     ...(hasDraft ? [{ href: href(site, '/draft'), label: 'Draft' }] : []),
     ...(hasVideo ? [{ href: href(site, '/watch'), label: 'Watch' }] : []),
+    ...(hasPhotos ? [{ href: href(site, '/photos'), label: 'Photos' }] : []),
+    // while a registration form takes sign-ups (src/lib/registration)
+    ...((await hasOpenForm(league.id)) ? [{ href: href(site, '/register'), label: 'Register' }] : []),
+    ...added.map(m => ({ href: m.href, label: m.label })),
   ];
   return (
     <header className="relative z-30 bg-brand text-brand-contrast">

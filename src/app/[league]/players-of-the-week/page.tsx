@@ -17,13 +17,26 @@ import { href, listSeasons, pickSeason } from '@/lib/leagues';
 import { PERIOD_TITLE, PERIODS, SLOT_LABEL, starShort, type StarPeriod } from '@/lib/people/star-rules';
 import { approvedStars, starsOn } from '@/lib/people/stars';
 import { one, siteOr404 } from '@/lib/site/params';
+import { Download } from 'lucide-react';
+import { starsPictureUrl } from '@/lib/social/pictures';
 
 export async function generateMetadata({ params, searchParams }: PageProps<'/[league]/players-of-the-week'>): Promise<Metadata> {
   const site = await siteOr404((await params).league);
   const month = one((await searchParams).period) === 'month';
+  // a shared link shows the latest players named, as their picture (src/app/api/og/stars)
+  const shareSeason = await pickSeason(site.league.id, (await searchParams).season);
+  const [shareLatest] = shareSeason ? await approvedStars(site.league, month ? 'month' : 'week', shareSeason.id) : [];
+  const shareTitle = month ? 'Players of the month' : 'Players of the week';
   return {
     title: month ? 'Players of the month' : 'Players of the week',
     description: `The ${site.league.name}’s players of the ${month ? 'month' : 'week'}: the top forward, defenceman, rookie and goalie.`,
+    ...(shareLatest ? {
+      openGraph: {
+        siteName: site.league.name, title: `${shareTitle}, ${shareLatest.name}`,
+        images: [{ url: starsPictureUrl(site.league.slug, month ? 'month' : 'week', shareLatest.start, { wide: true }), width: 1200, height: 630, alt: `${shareTitle}, ${shareLatest.name}` }],
+      },
+      twitter: { card: 'summary_large_image' as const, title: `${shareTitle}, ${shareLatest.name}` },
+    } : {}),
   };
 }
 
@@ -67,6 +80,15 @@ export default async function PlayersOfTheWeekPage({ params, searchParams }: Pag
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
               {latest.picks.map(p => <StarCard key={p.slot} site={site} pick={p} period={period} />)}
             </div>
+            {/* their picture, to share (src/app/api/og/stars) */}
+            <p className="mt-4 flex flex-wrap gap-x-5 gap-y-2 text-sm">
+              <a href={starsPictureUrl(league.slug, period, latest.start, { download: true })} className="inline-flex items-center gap-1.5 font-semibold text-brand hover:underline">
+                <Download className="size-4" aria-hidden /> Download the picture
+              </a>
+              <a href={starsPictureUrl(league.slug, period, latest.start, { wide: true, download: true })} className="inline-flex items-center gap-1.5 font-semibold text-brand hover:underline">
+                <Download className="size-4" aria-hidden /> Download the wide picture
+              </a>
+            </p>
           </section>
           {earlier.length > 0 && (
             <section aria-labelledby="earlier-title" className="mt-12">

@@ -10,6 +10,7 @@ import { SeasonSelect, SOCIAL_LABEL } from '@/components/site/SeasonSelect';
 import { Page } from '@/components/site/Section';
 import { ContactCard, SponsorsCard, TicketsCard } from '@/components/site/team/TeamCards';
 import { RosterTab, ScheduleTab, StatsTab } from '@/components/site/team/TeamPage';
+import { Avatar } from '@/components/ui/Avatar';
 import { buttonClass } from '@/components/ui/Button';
 import { Card, CardHeader } from '@/components/ui/Card';
 import { Empty } from '@/components/ui/Empty';
@@ -22,7 +23,7 @@ import { href, listSeasons, pickSeason, type Site } from '@/lib/leagues';
 import { mapUrl } from '@/lib/site/links';
 import { newsList } from '@/lib/site/news';
 import { intParam, one } from '@/lib/site/params';
-import { leagueBase, siteTeam, teamSponsors, teamStaff, teamVenue } from '@/lib/site/teamsite';
+import { leagueBase, siteTeam, teamSponsors, teamStaff, teamVenue, type PublicStaff } from '@/lib/site/teamsite';
 import { teamPageData, type TeamPageData } from '@/lib/site/teams';
 import { mediaUrl } from '@/lib/storage-url';
 import { cleanUrl } from '@/lib/text';
@@ -134,18 +135,35 @@ function RosterCards({ data, playerHref, seasonName }: { data: TeamPageData; pla
   );
 }
 
-function StaffCard({ staff, className }: { staff: { id: number; name: string; role: string }[]; className?: string }) {
+function StaffCard({ staff, className }: { staff: PublicStaff[]; className?: string }) {
+  // head shots and bios: a card each; names and roles only: a compact list
+  const rich = staff.some(s => s.photoKey || s.bio);
   return (
     <Card className={className}>
       <CardHeader title="Staff" />
-      <ul className="grid gap-x-8 px-5 sm:grid-cols-2">
-        {staff.map(s => (
-          <li key={s.id} className="flex items-center justify-between gap-3 border-b border-slate-100 py-2.5 text-sm last:border-0">
-            <span className="font-medium text-slate-900">{s.name}</span>
-            <span className="text-right text-slate-500">{s.role}</span>
-          </li>
-        ))}
-      </ul>
+      {rich ? (
+        <ul className="grid gap-x-8 px-5 sm:grid-cols-2">
+          {staff.map(s => (
+            <li key={s.id} className="flex items-start gap-4 border-b border-slate-100 py-4 last:border-0">
+              <Avatar name={s.name} photoKey={s.photoKey} size={64} />
+              <div className="min-w-0">
+                <p className="font-semibold leading-tight text-slate-900">{s.name}</p>
+                <p className="mt-0.5 text-sm font-medium text-slate-500">{s.role}</p>
+                {s.bio && <p className="mt-2 text-sm leading-relaxed whitespace-pre-line text-slate-600">{s.bio}</p>}
+              </div>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <ul className="grid gap-x-8 px-5 sm:grid-cols-2">
+          {staff.map(s => (
+            <li key={s.id} className="flex items-center justify-between gap-3 border-b border-slate-100 py-2.5 text-sm last:border-0">
+              <span className="font-medium text-slate-900">{s.name}</span>
+              <span className="text-right text-slate-500">{s.role}</span>
+            </li>
+          ))}
+        </ul>
+      )}
     </Card>
   );
 }

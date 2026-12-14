@@ -56,3 +56,30 @@ export async function savePlayerStats(slug: string, _prev: FormState, fd: FormDa
 export async function resetPlayerStats(slug: string, _prev: FormState, _fd: FormData): Promise<FormState> {
   return save(slug, kind => STATS[kind].filter(d => d.core || d.on).map(d => d.key));
 }
+
+/**
+ * Shot locations (settings.shotMap): the scoring console logs where each shot came from on a rink,
+ * and the site draws shot charts from them. Turned off, nothing recorded is lost.
+ */
+export async function saveShotMap(slug: string, _prev: FormState, fd: FormData): Promise<FormState> {
+  const o = await adminOffice(slug);
+  const on = fd.get('shotMap') === 'on';
+  const changed = await audited(o, 'shot locations', async tx => {
+    const [row] = await tx.select({ settings: leagues.settings }).from(leagues).where(eq(leagues.id, o.league.id)).for('update');
+    const settings: LeagueSettings = { ...(row?.settings ?? {}) };
+    if ((settings.shotMap === true) === on) return false;
+    if (on) settings.shotMap = true;
+    else delete settings.shotMap;
+    await tx.update(leagues).set({ settings }).where(eq(leagues.id, o.league.id));
+    return true;
+  });
+  if (!changed) return { ok: true, message: `Nothing changed: shot locations are ${on ? 'on' : 'off'}.` };
+  invalidateLeague(o.league.id);
+  refresh();
+  return {
+    ok: true,
+    message: on
+      ? 'Shot locations are on. Scorekeepers see a Shot map in the console (reload a console that is open).'
+      : 'Shot locations are off. The spots already recorded are kept.',
+  };
+}

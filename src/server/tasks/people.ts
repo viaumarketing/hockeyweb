@@ -6,6 +6,7 @@ import { news } from '@/db/schema';
 import { invalidateLeague } from '@/lib/cache';
 import { onGameEvent } from '@/lib/game-events';
 import { defineJob, enqueue } from '@/lib/jobs';
+import { applySuspensionRules, recentlyOfficialGames } from '@/lib/people/auto-suspensions';
 import { sendDailyReports } from '@/lib/people/daily-report';
 import { reviewAlert, sweepOfficeAlerts } from '@/lib/people/staff-alerts';
 import { suggestDueStars } from '@/lib/people/stars';
@@ -114,5 +115,41 @@ defineJob({
   retryLimit: 0,
   async run() {
     await suggestDueStars();
+  },
+});
+
+// ---------------------------------------------------------------------------------------------
+// Automatic suspensions (the league's suspension rules): counted when a game is made final, after
+// the same short wait as the final-score email, and again when its result is made official (the
+// referee's signature or the office: a sweep, since neither reports a game event). Both safe to
+// repeat: a penalty brings at most one suspension per rule.
+// ---------------------------------------------------------------------------------------------
+
+onGameEvent('people.auto-suspensions', async e => {
+  if (e.kind !== 'final') return;
+  await enqueue('people.auto-suspensions', { gameId: e.gameId }, { delaySec: 90, singletonKey: `auto-susp:${e.gameId}` });
+});
+
+defineJob<{ gameId: number }>({
+  name: 'people.auto-suspensions',
+  retryLimit: 2,
+  retryDelaySec: 60,
+  async run({ gameId }) {
+    await applySuspensionRules(gameId);
+  },
+});
+
+defineJob({
+  name: 'people.auto-suspensions-official',
+  cron: '*/5 * * * *',
+  retryLimit: 0,
+  async run() {
+    for (const gameId of await recentlyOfficialGames()) {
+      try {
+        await applySuspensionRules(gameId);
+      } catch (err) {
+        console.error(`[people.auto-suspensions-official] game ${gameId} failed:`, (err as Error).message);
+      }
+    }
   },
 });

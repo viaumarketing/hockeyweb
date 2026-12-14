@@ -34,6 +34,8 @@ import type { SplitRow } from '@/lib/site/splits';
 import { cellText, GOALIE_COLUMNS, SKATER_COLUMNS, type StatColumn, visibleColumns } from '@/lib/site/stat-columns';
 import { mediaUrl } from '@/lib/storage-url';
 import { contrastText, safeColor } from '@/lib/text';
+import { PhotoStrip } from '@/components/site/photos/PhotoStrip';
+import { playerPhotos } from '@/lib/site/photos';
 
 export async function generateMetadata({ params }: PageProps<'/[league]/players/[id]'>): Promise<Metadata> {
   const { league: seg, id } = await params;
@@ -84,6 +86,8 @@ export default async function PlayerPage({ params, searchParams }: PageProps<'/[
     playerMilestones(league, p.id, 10),
     playerStars(league.id, p.id),
   ]);
+  // the photos they're tagged in (on a team's site, the team's albums only)
+  const tagged = await playerPhotos(league.id, p.id, { limit: 8, teamId: site.teamId });
   const susp = discipline.find(s => s.current) ?? null;
   const abbr = (tid: number) => { const t = teamMap.get(tid); return t ? t.abbr || t.name : '?'; };
   const vs = (g: GameBrief, tid: number) => versus(g, tid, abbr);
@@ -205,6 +209,12 @@ export default async function PlayerPage({ params, searchParams }: PageProps<'/[
               <DisciplineTable list={discipline} gameHref={gameHref} vs={vs} suspensionsHref={href(site, '/suspensions')}
                 teamLabel={tid => { const t = teamMap.get(tid); return t ? <TeamCell team={t} href={teamHref(t.slug)} size={20} /> : '—'; }} />
             )}
+
+            <PhotoStrip
+              id="player-photos-title"
+              title={tagged.total > tagged.photos.length ? `Photos (${tagged.total})` : 'Photos'}
+              photos={tagged.photos.map(ph => ({ ...ph, href: href(site, `/photos/${ph.album.slug}?photo=${ph.id}`) }))}
+            />
           </div>
 
           <aside className="min-w-0 space-y-6">

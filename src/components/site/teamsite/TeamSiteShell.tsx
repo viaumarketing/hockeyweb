@@ -17,9 +17,12 @@ import { officeLeaguesFor } from '@/lib/auth/office';
 import { getViewer } from '@/lib/auth/viewer';
 import { platformName } from '@/lib/commerce/settings';
 import { env } from '@/lib/env';
+import { siteLocale } from '@/lib/i18n/server';
 import { href, type Site } from '@/lib/leagues';
 import { mapUrl } from '@/lib/site/links';
-import { leagueBase, siteTeam, teamSponsors, teamVenue } from '@/lib/site/teamsite';
+import { siteMenu } from '@/lib/site/pages';
+import { hasPublicPhotos } from '@/lib/site/photos';
+import { leagueBase, siteTeam, teamCanonical, teamSponsors, teamVenue } from '@/lib/site/teamsite';
 import { mediaUrl } from '@/lib/storage-url';
 import { cleanUrl, contrastText, safeColor } from '@/lib/text';
 
@@ -33,6 +36,8 @@ export async function teamSiteMetadata(site: Site): Promise<Metadata> {
     description: `The official website of the ${full} of the ${site.league.name}: schedule, results, roster, stats, news and tickets.`,
     ...(logo ? { icons: { icon: logo } } : {}),
     openGraph: { siteName: full, images: logo ? [logo] : undefined },
+    // the site answers at several addresses (domain, subdomain, path): search engines index its main one
+    alternates: { canonical: (await teamCanonical(site)) ?? undefined },
   };
 }
 
@@ -60,6 +65,8 @@ export async function TeamSiteShell({ site, hasMoves, children }: { site: Site; 
   const full = `${team.city} ${team.name}`;
   const tickets = cleanUrl(team.ticketsUrl);
   const social = Object.entries(team.social || {}).map(([k, v]) => [k, cleanUrl(v as string)] as const).filter((x): x is readonly [string, string] => !!x[1]);
+  // the team's photo albums, and the pages and links the office adds to this site's menu
+  const [hasPhotos, added] = await Promise.all([hasPublicPhotos(league.id, team.id), siteMenu(site, await siteLocale(league))]);
   const nav = [
     { href: href(site, '/'), label: 'Home', exact: true },
     { href: href(site, '/schedule'), label: 'Schedule' },
@@ -67,8 +74,10 @@ export async function TeamSiteShell({ site, hasMoves, children }: { site: Site; 
     { href: href(site, '/stats'), label: 'Stats' },
     { href: href(site, '/standings'), label: 'Standings' },
     { href: href(site, '/news'), label: 'News' },
+    ...(hasPhotos ? [{ href: href(site, '/photos'), label: 'Photos' }] : []),
     ...(hasMoves ? [{ href: href(site, '/transactions'), label: 'Transactions' }] : []),
     { href: href(site, '/about'), label: 'Team info' },
+    ...added.map(m => ({ href: m.href, label: m.label })),
   ];
   const leagueLinks = [
     ['Scores', '/scores'], ['Standings', '/standings'], ['Stats', '/stats'], ['Teams', '/teams'], ['News', '/news'],

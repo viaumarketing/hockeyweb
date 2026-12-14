@@ -11,6 +11,7 @@ import { invalidateLeague } from '@/lib/cache';
 import { isIsoDay, todayIn } from '@/lib/dates';
 import { withFlash, type FormState } from '@/lib/forms';
 import { leagueTeams } from '@/lib/hockey/queries';
+import { limitsBeforeMove } from '@/lib/office/roster-limits';
 import { adminOffice, adminsOnly, audited, idOf, teamsOffice } from '@/lib/people/context';
 import { multiline, refuse } from '@/lib/people/forms';
 import {
@@ -88,6 +89,8 @@ export async function createTrade(slug: string, _prev: FormState, fd: FormData):
   const seasonId = await currentSeasonId(o.league.id);
   if (!seasonId && items.some(i => i.kind === 'player')) return refuse(fd, 'Players move between this season’s rosters: start a season first.');
   const serving = approve ? await servingTeams(o.league.id) : new Map();
+  // the roster limits: a warning after, never a refusal
+  const limits = await limitsBeforeMove(o.league, seasonId, items.filter(i => i.kind === 'player').map(i => i.toTeamId));
   let id: number;
   try {
     id = await audited(o, 'movement/trades', async tx => {
@@ -113,7 +116,8 @@ export async function createTrade(slug: string, _prev: FormState, fd: FormData):
     throw e;
   }
   invalidateLeague(o.league.id);
-  redirect(withFlash(`${o.base}/movement/trades/${id}`, { ok: approve ? 'Trade approved: the players, picks and rights have moved.' : 'Trade saved: it waits for each team’s answer.' }));
+  const overLimits = limits ? await limits.warning() : '';
+  redirect(withFlash(`${o.base}/movement/trades/${id}`, { ok: approve ? `Trade approved: the players, picks and rights have moved.${overLimits}` : 'Trade saved: it waits for each team’s answer.' }));
 }
 
 async function ownTrade(slug: string, id: number, { admin = true } = {}) {
@@ -141,6 +145,8 @@ export async function approveTrade(slug: string, id: number, fd: FormData): Prom
   const seasonId = await currentSeasonId(o.league.id);
   if (!seasonId && t.items.some(i => i.kind === 'player')) redirect(withFlash(back, { err: 'Players move between this season’s rosters: start a season first.' }));
   const [n, serving] = await Promise.all([names(o.league.id), servingTeams(o.league.id)]);
+  // the roster limits: a warning after, never a refusal
+  const limits = await limitsBeforeMove(o.league, seasonId, t.items.filter(i => i.kind === 'player').map(i => i.toTeamId));
   try {
     await audited(o, `movement/trades/${t.id}`, async tx => {
       const done = await executeTrade(tx, o.league.id, seasonId ?? 0, t.items, date, o.viewer.id, serving, n.abbr);
@@ -156,7 +162,8 @@ export async function approveTrade(slug: string, id: number, fd: FormData): Prom
     throw e;
   }
   invalidateLeague(o.league.id);
-  redirect(withFlash(back, { ok: 'Trade approved: the players, picks and rights have moved.' }));
+  const overLimits = limits ? await limits.warning() : '';
+  redirect(withFlash(back, { ok: `Trade approved: the players, picks and rights have moved.${overLimits}` }));
 }
 
 export async function rejectTrade(slug: string, id: number, fd: FormData): Promise<void> {

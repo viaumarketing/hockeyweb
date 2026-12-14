@@ -7,8 +7,11 @@ import { db } from '@/db';
 import { sponsors } from '@/db/schema';
 import { platformName } from '@/lib/commerce/settings';
 import { env } from '@/lib/env';
+import { siteLocale } from '@/lib/i18n/server';
 import { href, type Site } from '@/lib/leagues';
 import { starsOn } from '@/lib/people/star-rules';
+import { siteMenu } from '@/lib/site/pages';
+import { hasPublicPhotos } from '@/lib/site/photos';
 import { mediaUrl } from '@/lib/storage-url';
 import { LeagueMark } from './LeagueMark';
 
@@ -18,6 +21,8 @@ export async function LeagueFooter({ site }: { site: Site }) {
   const { league } = site;
   const sp = await db.select().from(sponsors).where(and(eq(sponsors.leagueId, league.id), isNull(sponsors.teamId), eq(sponsors.active, true))).orderBy(asc(sponsors.sortOrder)).limit(24).catch(() => []);
   const social = Object.entries(league.social || {}).filter(([, v]) => !!v) as [string, string][];
+  // photo albums, and the pages and links the league adds to its menu (Office → Pages & menu)
+  const [hasPhotos, added] = await Promise.all([hasPublicPhotos(league.id, null), siteMenu(site, await siteLocale(league))]);
   const groups: { title: string; links: { label: string; to: string; external?: boolean }[] }[] = [
     {
       title: 'League',
@@ -28,6 +33,7 @@ export async function LeagueFooter({ site }: { site: Site }) {
         { label: 'Stats', to: href(site, '/stats') },
         { label: 'Teams', to: href(site, '/teams') },
         { label: 'News', to: href(site, '/news') },
+        ...(hasPhotos ? [{ label: 'Photos', to: href(site, '/photos') }] : []),
         { label: 'Transactions', to: href(site, '/transactions') },
       ],
     },
@@ -47,9 +53,10 @@ export async function LeagueFooter({ site }: { site: Site }) {
       links: [
         { label: 'Add the schedule to your calendar', to: `/api/v2/leagues/${league.slug}/calendar.ics`, external: true },
         { label: 'Download the schedule (CSV)', to: `/api/v2/leagues/${league.slug}/schedule?format=csv`, external: true },
-        { label: 'Team websites', to: href(site, '/teams') },
+        { label: 'Team websites', to: href(site, '/sites') },
         { label: 'Player search', to: href(site, '/search') },
         { label: `About the ${league.shortName || league.name}`, to: href(site, '/about') },
+        ...added.map(m => ({ label: m.label, to: m.href, external: m.external })),
       ],
     },
   ];

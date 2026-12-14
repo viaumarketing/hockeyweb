@@ -12,11 +12,12 @@ import { formatDay } from '@/lib/dates';
 import { idOf, teamsOffice } from '@/lib/people/context';
 import { leagueSuspensions, leagueTeams, teamAbbr, teamLabel } from '@/lib/people/discipline';
 import { STATE_LABEL, type Suspension } from '@/lib/people/suspensions';
+import { PendingSuspensions } from '../PendingSuspensions';
 import { disciplineTabs } from '../tabs';
 
 export const metadata: Metadata = { title: 'Suspensions' };
 
-const TONE = { active: 'red', upcoming: 'amber', served: 'green', lifted: 'blue', rescinded: 'neutral' } as const;
+const TONE = { active: 'red', upcoming: 'amber', served: 'green', lifted: 'blue', rescinded: 'neutral', pending: 'purple' } as const;
 const SHOW = {
   current: { label: 'Current', test: (s: Suspension) => s.current },
   served: { label: 'Served', test: (s: Suspension) => s.state === 'served' },
@@ -32,9 +33,12 @@ export default async function SuspensionsPage({ params, searchParams }: PageProp
   const teamId = idOf(sp.team);
   const [every, teamMap] = await Promise.all([leagueSuspensions(o.league.id), leagueTeams(o.league.id)]);
   // a team manager sees their own teams' suspensions: the team it was given with, or the one serving it now
-  const all = o.isAdmin ? every : every.filter(s => o.teamIds.includes(s.teamId) || o.teamIds.includes(s.servingTeamId));
+  // (not the automatic ones waiting for the office: they aren't suspensions until it confirms them)
+  const all = o.isAdmin ? every : every.filter(s => s.state !== 'pending' && (o.teamIds.includes(s.teamId) || o.teamIds.includes(s.servingTeamId)));
   const mine = all.filter(s => !teamId || s.teamId === teamId || s.servingTeamId === teamId);
-  const list = mine.filter(SHOW[show].test);
+  // waiting for the office first
+  const list = mine.filter(SHOW[show].test).sort((a, b) => Number(b.state === 'pending') - Number(a.state === 'pending'));
+  const pending = o.isAdmin ? mine.filter(s => s.state === 'pending').sort((a, b) => a.id - b.id) : [];
   const href = (p: { show?: string; team?: number | null }) => {
     const u = new URLSearchParams();
     const sh = p.show ?? show;
@@ -48,7 +52,7 @@ export default async function SuspensionsPage({ params, searchParams }: PageProp
     <>
       <PageHeader title="Discipline" subtitle="Every suspension of the league, worked out from the schedule."
         actions={o.isAdmin ? <ButtonLink href={`${o.base}/discipline/suspensions/new`} icon={<Gavel className="size-4" />}>New suspension</ButtonLink> : undefined} />
-      {o.isAdmin && <SectionTabs tabs={disciplineTabs(o.base)} active="suspensions" />}
+      {o.isAdmin && <SectionTabs tabs={disciplineTabs(o.base, { pending: all.filter(s => s.state === 'pending').length })} active="suspensions" />}
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <nav className="flex flex-wrap gap-1" aria-label="Which suspensions">
           {(Object.keys(SHOW) as Show[]).map(k => (
@@ -67,6 +71,11 @@ export default async function SuspensionsPage({ params, searchParams }: PageProp
           <Button type="submit" variant="secondary">Show</Button>
         </form>
       </div>
+      {pending.length > 0 && (
+        <div className="mb-6">
+          <PendingSuspensions slug={o.league.slug} base={o.base} list={pending} abbr={id => teamAbbr(teamMap.get(id))} from="list" />
+        </div>
+      )}
       <Card>
         {list.length === 0 ? (
           <Empty className="py-14" icon={<ShieldAlert />} title={show === 'current' ? 'Nobody is suspended' : 'None here'}>

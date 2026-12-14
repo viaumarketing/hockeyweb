@@ -26,6 +26,9 @@ import { officePeriods, periodBoard, starsOn } from '@/lib/people/stars';
 import { one } from '@/lib/site/params';
 import { awardTabs } from '../tabs';
 import { approveStars, chooseStar, pickFromStats, saveStarSettings, unapproveStars } from './actions';
+import { Download } from 'lucide-react';
+import { buttonClass } from '@/components/ui/Button';
+import { starsPictureUrl } from '@/lib/social/pictures';
 
 export const metadata: Metadata = { title: 'Players of the week' };
 
@@ -118,6 +121,17 @@ export default async function StarsOfficePage({ params, searchParams }: PageProp
                   <form action={approveStars.bind(null, slug, period, chosen.range.start)}>
                     <SubmitButton size="sm" icon={<Check className="size-4" />}>Approve</SubmitButton>
                   </form>
+                )}
+                {chosen.approved && (
+                  <>
+                    {/* the picture to post (src/app/api/og/stars): square for Instagram, wide for links */}
+                    <a href={starsPictureUrl(slug, period, chosen.range.start, { version: chosen.approved.getTime(), download: true })} className={buttonClass('secondary', 'sm')}>
+                      <Download className="size-4" aria-hidden /> Download square picture
+                    </a>
+                    <a href={starsPictureUrl(slug, period, chosen.range.start, { wide: true, version: chosen.approved.getTime(), download: true })} className={buttonClass('secondary', 'sm')}>
+                      <Download className="size-4" aria-hidden /> Download wide picture
+                    </a>
+                  </>
                 )}
                 {chosen.approved && (
                   <form action={unapproveStars.bind(null, slug, period, chosen.range.start)}>

@@ -78,6 +78,11 @@ export function GameSheet({ state, detail, scorer }: { state: ConsoleState; deta
   const reg = state.rules.regulation;
   const periods = detail.summaryPeriods;
   const so = shootoutTally(sheet);
+  // the captain's letters a team sent with its lineup, once the scorekeeper used it (else the roster's)
+  const sentLetter = (teamId: number, playerId: number, roster: string | null | undefined) => {
+    const sub = state.submissions?.find(x => x.teamId === teamId && x.appliedAt);
+    return sub ? sub.players.find(p => p.playerId === playerId)?.letter ?? null : roster;
+  };
   const showSO = detail.hasSO || sheet.shootout.length > 0;
   const result = final ? `Final${g.finalType === 'OT' ? ' (OT)' : g.finalType === 'SO' ? ' (SO)' : ''}` : g.status === 'live' ? 'In progress' : g.status === 'scheduled' ? 'Not started' : roleName(g.status);
   const changes = detail.goalieChanges.filter(c => !(c.period === 1 && (c.elapsed ?? 0) === 0));
@@ -299,12 +304,14 @@ export function GameSheet({ state, detail, scorer }: { state: ConsoleState; deta
                       {detail.counts.map(c => <th key={c.key} className={thn} title={c.title}>{c.label}</th>)}
                       {detail.hasToi && <th className={thn}>TOI</th>}
                     </>}>
-                      {rows.map(r => (
+                      {rows.map(r => {
+                        const letter = sentLetter(t.id, r.id, r.letter);
+                        return (
                         <tr key={r.id}>
                           <td className={cx(tdn, 'font-semibold')}>{r.number ?? ''}</td>
                           <td className={td}>
                             {r.name}
-                            {r.letter ? <span className="ml-1 text-[11px] font-bold text-slate-500" title={LETTER_LABEL[r.letter] ?? r.letter}>({r.letter})</span> : null}
+                            {letter ? <span className="ml-1 text-[11px] font-bold text-slate-500" title={LETTER_LABEL[letter] ?? letter}>({letter})</span> : null}
                             {r.position === 'G' && r.starter ? <span className="ml-1 rounded bg-slate-100 px-1 text-[10px] font-bold uppercase text-slate-600" title="Starting goalie">Start</span> : null}
                           </td>
                           <td className={cx(td, 'text-slate-500')}>{r.position}</td>
@@ -317,7 +324,8 @@ export function GameSheet({ state, detail, scorer }: { state: ConsoleState; deta
                           {detail.counts.map(c => <td key={c.key} className={tdn}>{r[c.key] == null ? '' : c.pct ? (r[c.key]! * 100).toFixed(1) : r[c.key]}</td>)}
                           {detail.hasToi && <td className={tdn}>{r.toi != null ? mmss(r.toi) : ''}</td>}
                         </tr>
-                      ))}
+                        );
+                      })}
                       <tr className="border-t-2! border-slate-900! font-bold">
                         <td className={td} />
                         <td className={td}>Totals ({rows.length} dressed)</td>

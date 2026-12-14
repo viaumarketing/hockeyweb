@@ -25,6 +25,7 @@ import {
 } from './logic';
 import { pickTrades, sameNamePlayers, type DraftRow } from './read';
 import type { ProspectInput } from './sheet';
+import { queueOnTheClock } from './on-the-clock';
 
 export class DraftError extends Error {
   constructor(message: string, readonly field?: string) {
@@ -61,6 +62,8 @@ async function write(o: Office, draftId: number | null, change: 'clock' | 'data'
   if (change === 'data') invalidateLeague(o.league.id);
   const id = draftId ?? out.id;
   if (id) await publish([`draft:${id}`], 'draft', { draftId: id, change });
+  // the team on the clock now hears about it, once per pick (./on-the-clock.ts)
+  if (id) await queueOnTheClock(id);
   return out;
 }
 

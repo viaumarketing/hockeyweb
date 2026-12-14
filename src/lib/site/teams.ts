@@ -62,7 +62,7 @@ export async function teamPageData(league: League, seasonId: number, team: TeamR
     goalieStatsFor(league, seasonId),
     teamStatsFor(league, seasonId),
     teamRoster(league.id, seasonId, team.id),
-    db.select({ id: staff.id, name: staff.name, role: staff.role }).from(staff)
+    db.select({ id: staff.id, name: staff.name, role: staff.role, photoKey: staff.photoKey, bio: staff.bio }).from(staff)
       .where(and(eq(staff.leagueId, league.id), eq(staff.teamId, team.id))).orderBy(asc(staff.sortOrder), asc(staff.id)),
     team.homeVenueId ? db.select().from(venues).where(and(eq(venues.id, team.homeVenueId), eq(venues.leagueId, league.id))).limit(1) : Promise.resolve([]),
   ]);

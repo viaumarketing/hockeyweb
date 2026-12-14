@@ -1,7 +1,9 @@
 'use server';
 // Players: their details and photo, and their place on their teams this season (number, status,
 // captaincy, rookie). League admins edit every player; team managers edit the players on their
-// current rosters.
+// current rosters. Only the league office marks a player as an import. The league's roster limits
+// are checked when a player goes on a roster or counts again (refused or warned, as the league
+// says), and warned about when a player's details change what they count as.
 import { and, eq } from 'drizzle-orm';
 import { forbidden, redirect } from 'next/navigation';
 import { z } from 'zod';
@@ -11,8 +13,11 @@ import { players, rosterEntries, rosterMoves, teams } from '@/db/schema';
 import { invalidateLeague } from '@/lib/cache';
 import { f, parseForm, withFlash, type FormState } from '@/lib/forms';
 import { ROSTER_STATUSES } from '@/lib/hockey/format';
-import { actorFor, office, officeAdmin, toId } from '@/lib/office/context';
+import type { RosterProblem } from '@/lib/hockey/roster-rules';
+import { getCurrentSeason } from '@/lib/leagues';
+import { actorFor, office, officeAdmin, toId, type Office } from '@/lib/office/context';
 import { failed } from '@/lib/office/form';
+import { counts, limitRefusal, limitWarning, problemsAfter, withPlayer } from '@/lib/office/roster-limits';
 import {
   addExisting, leagueSeason, playerHasGames, playerOnTeams, rosterLocked, type RosterRowInput, sameNamePlayers, saveRoster,
 } from '@/lib/office/rosters';
@@ -30,9 +35,29 @@ const playerSchema = z.object({
   hometown: f.optional(80),
   nationality: f.optional(60),
   bio: f.optional(4000),
+  isImport: f.bool(),
   removePhoto: f.bool(),
   force: f.bool(),
 });
+
+const teamLabel = async (leagueId: number, teamId: number) => {
+  const [t] = await db.select({ city: teams.city, name: teams.name }).from(teams).where(and(eq(teams.id, teamId), eq(teams.leagueId, leagueId))).limit(1);
+  return t ? `${t.city || ''} ${t.name}`.trim() : null;
+};
+
+/** After a player's details change (import, position, birth date): the limits their teams this season go over because of it. */
+async function detailWarnings(o: Office, playerId: number, after: { position: string; birthdate: string | null; isImport: boolean }): Promise<string> {
+  const season = await getCurrentSeason(o.league.id);
+  if (!season) return '';
+  const on = await db.select({ teamId: rosterEntries.teamId, status: rosterEntries.status }).from(rosterEntries)
+    .where(and(eq(rosterEntries.leagueId, o.league.id), eq(rosterEntries.seasonId, season.id), eq(rosterEntries.playerId, playerId)));
+  let out = '';
+  for (const e of on.filter(x => counts(x.status))) {
+    const ps = await problemsAfter(o.league, season, e.teamId, roster => roster.map(r => (r.playerId === playerId ? { ...r, ...after } : r)));
+    if (ps.length) out += limitWarning(ps, await teamLabel(o.league.id, e.teamId));
+  }
+  return out;
+}
 
 async function photoFrom(fd: FormData, leagueId: number): Promise<{ key?: string; error?: string }> {
   const file = fd.get('photo');
@@ -65,7 +90,7 @@ export async function createPlayer(slug: string, _prev: FormState, fd: FormData)
     const [p] = await tx.insert(players).values({
       leagueId: o.league.id, firstName: d.firstName, lastName: d.lastName, searchName: playerSearchName(d.firstName, d.lastName), position: d.position,
       shoots: d.shoots, birthdate: d.birthdate, height: d.height, weight: d.weight, hometown: d.hometown, nationality: d.nationality, bio: d.bio,
-      photoKey: photo.key ?? null,
+      photoKey: photo.key ?? null, isImport: d.isImport,
     }).returning({ id: players.id });
     return p.id;
   });
@@ -73,15 +98,22 @@ export async function createPlayer(slug: string, _prev: FormState, fd: FormData)
   // optionally straight onto a roster
   const teamId = toId(fd.get('teamId'));
   const season = await leagueSeason(o.league.id, toId(fd.get('seasonId')));
+  let warning = '';
   if (teamId && season) {
     const [team] = await db.select({ id: teams.id }).from(teams).where(and(eq(teams.id, teamId), eq(teams.leagueId, o.league.id))).limit(1);
     if (team) {
+      // the roster limits
+      const over = await problemsAfter(o.league, season, team.id, withPlayer({ playerId: id, position: d.position, birthdate: d.birthdate, isImport: d.isImport, status: 'active' }));
+      if (over.length && o.league.rules.roster.enforce === 'block') {
+        redirect(withFlash(`${o.base}/players/${id}`, { err: `${d.firstName} ${d.lastName} was added to the league, but not to the roster: ${limitRefusal('adding them', over, o.isAdmin)}` }));
+      }
       const number = String(fd.get('number') ?? '').trim();
       const res = await addExisting(o, season, team.id, id, { number: /^\d{1,2}$/.test(number) ? number : null, status: 'active', letter: null });
       if (res.error) redirect(withFlash(`${o.base}/players/${id}`, { err: `${d.firstName} ${d.lastName} was added to the league, but not to the roster: ${res.error}` }));
+      warning = limitWarning(over);
     }
   }
-  redirect(withFlash(`${o.base}/players/${id}`, { ok: `${d.firstName} ${d.lastName} added.` }));
+  redirect(withFlash(`${o.base}/players/${id}`, { ok: `${d.firstName} ${d.lastName} added.${warning}` }));
 }
 
 export async function updatePlayer(slug: string, playerId: number, _prev: FormState, fd: FormData): Promise<FormState> {
@@ -94,15 +126,20 @@ export async function updatePlayer(slug: string, playerId: number, _prev: FormSt
   const d = r.data;
   const photo = await photoFrom(fd, o.league.id);
   if (photo.error) return failed(fd, photo.error);
+  // an import player counts toward the league's limit: only the league office marks one
+  const isImport = o.isAdmin ? d.isImport : p.isImport;
   await withActor(await actorFor(o, `players/${p.id}`), async tx => {
     await tx.update(players).set({
       firstName: d.firstName, lastName: d.lastName, searchName: playerSearchName(d.firstName, d.lastName), position: d.position, shoots: d.shoots,
-      birthdate: d.birthdate, height: d.height, weight: d.weight, hometown: d.hometown, nationality: d.nationality, bio: d.bio,
+      birthdate: d.birthdate, height: d.height, weight: d.weight, hometown: d.hometown, nationality: d.nationality, bio: d.bio, isImport,
       ...(photo.key ? { photoKey: photo.key } : d.removePhoto ? { photoKey: null } : {}),
     }).where(and(eq(players.id, p.id), eq(players.leagueId, o.league.id)));
   });
   invalidateLeague(o.league.id);
-  redirect(withFlash(`${o.base}/players/${p.id}`, { ok: 'Player saved.' }));
+  // what the player counts as changed: a warning (the player is on the roster already)
+  const changed = isImport !== p.isImport || d.position !== p.position || d.birthdate !== p.birthdate;
+  const warning = changed ? await detailWarnings(o, p.id, { position: d.position, birthdate: d.birthdate, isImport }) : '';
+  redirect(withFlash(`${o.base}/players/${p.id}`, { ok: `Player saved.${warning}` }));
 }
 
 const rosterNumber = z.string().trim().regex(/^(\d{1,2})?$/).optional().transform(v => v || null);
@@ -133,9 +170,21 @@ export async function savePlayerSeason(slug: string, playerId: number, seasonId:
     if (!st.success || !le.success) return failed(fd, 'Pick the status and the captaincy from the lists.');
     byTeam.set(e.teamId, [...(byTeam.get(e.teamId) ?? []), { rosterId: e.id, number: n.data, status: st.data, letter: le.data, remove: false, rookie }]);
   }
+  // the roster limits: a status that makes the player count again
+  const over: { teamId: number; problems: RosterProblem[] }[] = [];
+  for (const [teamId, rows] of byTeam) {
+    const status = new Map(rows.map(r => [r.rosterId, r.status]));
+    const ps = await problemsAfter(o.league, season, teamId, roster => roster.map(e => (status.has(e.rosterId) ? { ...e, status: status.get(e.rosterId)! } : e)));
+    if (ps.length) over.push({ teamId, problems: ps });
+  }
+  if (over.length && o.league.rules.roster.enforce === 'block') {
+    return failed(fd, over.map(x => limitRefusal('This status', x.problems, o.isAdmin)).join(' '));
+  }
   let changed = 0;
   for (const [teamId, rows] of byTeam) changed += (await saveRoster(o, season, teamId, rows)).changed;
-  redirect(withFlash(`${o.base}/players/${playerId}`, { ok: changed ? 'Saved.' : 'Nothing to change.' }));
+  let warning = '';
+  for (const x of over) warning += limitWarning(x.problems, await teamLabel(o.league.id, x.teamId));
+  redirect(withFlash(`${o.base}/players/${playerId}`, { ok: `${changed ? 'Saved.' : 'Nothing to change.'}${warning}` }));
 }
 
 export async function deletePlayer(slug: string, playerId: number): Promise<void> {

@@ -18,7 +18,9 @@ import './tasks/office';
 import './tasks/people';
 import './tasks/scoring';
 import './tasks/site';
+import './tasks/social';
 import './tasks/video';
+import '@/lib/draft/on-the-clock';
 
 defineJob({
   name: 'housekeeping',

@@ -3,6 +3,7 @@
 // the same shapes travel to the browser, sit in its offline queue and come back. Nothing here
 // touches the database: see server.ts for that.
 
+import type { RosterLimits } from '@/lib/hockey/roster-rules';
 import type { TrackedInput } from '@/lib/hockey/stat-catalog';
 
 export type EventType = 'goal' | 'penalty' | 'goalie' | 'timeout';
@@ -120,6 +121,32 @@ export interface SignoffRow {
   signedAt: number;
 }
 
+/** shot: on goal | goal | miss: wide or over the net | block: blocked on its way */
+export type SpotKind = 'shot' | 'goal' | 'miss' | 'block';
+export const SPOT_KINDS: SpotKind[] = ['shot', 'goal', 'miss', 'block'];
+
+/**
+ * Where a shot came from, for a league that records them (settings.shotMap; saved in
+ * shot_locations). On the half of the ice the shooting team attacks: x from 0 at the centre red
+ * line to 1000 at the end boards (the goal line at about 890), y from 0 to 1000 across the ice,
+ * left to right as the shooter faces the net.
+ */
+export interface ShotSpot {
+  /** negative: not saved yet */
+  id: number;
+  teamId: number;
+  /** the shooter, when the scorekeeper picked one */
+  playerId: number | null;
+  /** the goal it was scored on (a 'goal' spot): moved and deleted with it */
+  eventId: number | null;
+  period: number;
+  /** seconds into the period; null when the console doesn't run the clock */
+  elapsed: number | null;
+  x: number;
+  y: number;
+  kind: SpotKind;
+}
+
 export interface Sheet {
   game: SheetGame;
   events: SheetEvent[];
@@ -129,6 +156,8 @@ export interface Sheet {
   pstats: PlayerStatRow[];
   shootout: ShootoutRow[];
   signoffs: SignoffRow[];
+  /** where shots came from (missing in a copy a device kept from before shot locations) */
+  spots?: ShotSpot[];
 }
 
 /** A player on either team's roster for the game's season. */
@@ -144,6 +173,10 @@ export interface RosterPlayer {
   letter: string | null;
   /** serving a suspension in this game */
   suspended: boolean;
+  /** for the league's overage limit (missing in a copy a device kept from before roster limits) */
+  birthdate?: string | null;
+  /** an import player, for the league's import limit */
+  isImport?: boolean;
 }
 
 export interface PenaltyClassLite {
@@ -175,6 +208,17 @@ export interface SheetRules {
   stats: SheetStats;
   /** penalties that come with others (Office → Rules → Penalties) */
   links: SheetPenaltyLink[];
+  /** the league's limits on the players dressed (missing in older copies: no limits) */
+  lineup?: SheetLineupRules;
+  /** the league records where shots come from (Office → Rules → Player stats) */
+  shotMap?: boolean;
+}
+
+/** The league's roster limits as they apply to one game's lineups. */
+export interface SheetLineupRules {
+  limits: RosterLimits;
+  /** the calendar year the season starts, for overage players */
+  startYear: number;
 }
 
 /**
@@ -242,6 +286,29 @@ export interface ConsoleSuspension {
   why: string;
 }
 
+/** A player in the lineup a team sent before the game. */
+export interface SubmittedPlayer {
+  playerId: number;
+  number: string | null;
+  starter: boolean;
+  letter: 'C' | 'A' | null;
+}
+
+/** The lineup a team sent from the office for this game (lineup_submissions). */
+export interface ConsoleSubmission {
+  teamId: number;
+  players: SubmittedPlayer[];
+  /** the team's note for the scorekeeper */
+  note: string | null;
+  /** who sent it ("Cole Coach") */
+  by: string;
+  /** when it was sent (ms since the epoch) */
+  at: number;
+  /** when the scorekeeper put it on the game sheet (ms), and who did */
+  appliedAt: number | null;
+  appliedBy: string | null;
+}
+
 /** A team's staff member (an incident report can be about them). */
 export interface ConsoleStaff {
   id: number;
@@ -275,6 +342,8 @@ export interface ConsoleState {
   apGames: Record<number, number>;
   /** the league's limit on games for an affiliate player (null: none) */
   apLimit: number | null;
+  /** lineups the teams sent for this game (Office → Lineups); missing in older copies */
+  submissions?: ConsoleSubmission[];
   /** the server's clock when it sent this (ms), to line the console's clock up with it */
   serverNow: number;
 }

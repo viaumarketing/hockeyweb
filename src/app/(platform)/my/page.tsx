@@ -21,6 +21,8 @@ import { requireViewer } from '@/lib/auth/viewer';
 import { formatDay, formatTime } from '@/lib/dates';
 import { platformName } from '@/lib/commerce/settings';
 import { resendVerifyAction } from '../account/actions';
+import { MyRegistrations } from '../../[league]/register/MyRegistrations';
+import { OfficiatingLink } from './officiating/OfficiatingLink';
 import { NewsGrid, QuietNote, Section, TeamCards, WatchCard } from './parts';
 import { PhoneMore } from './PhoneMore';
 
@@ -123,6 +125,8 @@ export default async function MyHockeyPage({ searchParams }: PageProps<'/my'>) {
           </div>
 
           <aside className="space-y-8">
+            <OfficiatingLink userId={viewer.id} />
+            <MyRegistrations userId={viewer.id} />
             {data.cards.length > 0 && (
               <Section id="teams" title="Your teams" icon={<Star />}
                 action={<Link href="/account/following" className="text-sm font-semibold text-brand hover:underline">Edit</Link>}>
@@ -201,6 +205,8 @@ async function Onboarding({ hello, welcome, verified, league, userId }: { hello:
       </section>
       <div className="mx-auto max-w-7xl space-y-8 px-4 py-8 sm:px-6">
         {welcome && <WelcomeNote verified={verified} />}
+        <OfficiatingLink userId={userId} />
+        <MyRegistrations userId={userId} />
         <Card>
           <CardHeader title="Pick your teams" subtitle="Tap Follow on every team you cheer for. You can change them any time." />
           <CardBody className="space-y-5">

@@ -182,12 +182,21 @@ export async function TeamPage({ site, teamKey, searchParams, home }: { site: Si
                 <Card>
                   <CardHeader title="Staff" />
                   <ul className="divide-y divide-slate-100 px-5">
-                    {data.staff.map(s => (
+                    {data.staff.map(s => (s.photoKey || s.bio ? (
+                      <li key={s.id} className="flex items-start gap-3 py-3 text-sm">
+                        <Avatar name={s.name} photoKey={s.photoKey} size={44} />
+                        <div className="min-w-0">
+                          <p className="font-medium text-slate-900">{s.name}</p>
+                          <p className="text-slate-500">{s.role}</p>
+                          {s.bio && <p className="mt-1 leading-relaxed whitespace-pre-line text-slate-600">{s.bio}</p>}
+                        </div>
+                      </li>
+                    ) : (
                       <li key={s.id} className="flex items-center justify-between gap-3 py-2.5 text-sm">
                         <span className="font-medium text-slate-900">{s.name}</span>
                         <span className="text-right text-slate-500">{s.role}</span>
                       </li>
-                    ))}
+                    )))}
                   </ul>
                 </Card>
               )}

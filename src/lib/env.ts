@@ -106,6 +106,25 @@ export const env = {
   get anthropicApiKey() {
     return first('ANTHROPIC_API_KEY');
   },
+  // ---- social media (src/lib/social): leagues connect their accounts for automatic posts ----
+  /** A Meta app with Facebook Login: Facebook Pages and the Instagram professional accounts linked to them */
+  get metaAppId() {
+    return first('META_APP_ID');
+  },
+  get metaAppSecret() {
+    return first('META_APP_SECRET');
+  },
+  /** An X app (OAuth 2.0 with PKCE, as a confidential client) */
+  get xClientId() {
+    return first('X_CLIENT_ID');
+  },
+  get xClientSecret() {
+    return first('X_CLIENT_SECRET');
+  },
+  /** Seals the tokens kept in the database (src/lib/crypto/seal.ts): 32 bytes as base64 or hex; one is made and kept when unset */
+  get encryptionKey() {
+    return first('ENCRYPTION_KEY');
+  },
   // ---- first start ----
   get adminEmail() {
     return first('ADMIN_EMAIL')?.toLowerCase();

@@ -146,6 +146,8 @@ async function update(p: PurchaseRow, fields: PurchaseFields): Promise<PurchaseR
   const [row] = await db.update(purchases).set(fields).where(eq(purchases.id, p.id)).returning();
   const started = p.status === 'pending' && row && ACTIVE.includes(row.status);
   if (started) {
+    // a registration fee: the sign-up goes to the league (src/lib/registration)
+    if (row.kind === 'registration') await (await import('@/lib/registration/payments')).registrationPaid(row.id).catch(err => console.error('[store] registration:', (err as Error).message));
     await countPromoUse(row.promoCode);
     await sendPurchaseEmail(row.id).catch(err => console.error('[store] receipt:', (err as Error).message));
   }

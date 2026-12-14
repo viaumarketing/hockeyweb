@@ -1,7 +1,8 @@
 // The league office menu, by role. Icons are passed as elements so the client sidebar can show them.
 import {
-  Award, BarChart3, BellRing, CalendarDays, ClipboardList, CreditCard, Gavel, History, Home, Image, LayoutGrid, ListOrdered,
-  MapPin, Megaphone, Newspaper, Puzzle, Repeat, Settings, Shield, Shirt, Trophy, UserCog, Video, Wallet, Whistle,
+  Award, BarChart3, BellRing, CalendarDays, ClipboardCheck, ClipboardList, CreditCard, FileText, Gavel, History, Home, Image, Images,
+  LayoutGrid, ListOrdered, MapPin, Megaphone, Newspaper, Puzzle, Repeat, Settings, Share2, Shield, Shirt, Trophy, UserCog, Users,
+  Video, Vote, Wallet, Whistle,
 } from 'lucide-react';
 import type { NavGroup } from './SideNav';
 import type { LeagueRole } from '@/db/schema/leagues';
@@ -20,6 +21,8 @@ export function officeNav(
   const games: NavGroup = { label: 'Game day', items: [
     { href: `${b}/games`, label: 'Games & scoring', icon: <ClipboardList /> },
   ] };
+  // team managers send their lineups before games; the office sees every team's
+  if (roles.admin || roles.team) games.items.push({ href: `${b}/lineups`, label: 'Lineups', icon: <Users /> });
   if (roles.admin) games.items.push({ href: `${b}/schedule`, label: 'Schedule builder', icon: <CalendarDays /> });
   if (roles.admin || roles.scorekeeper) games.items.push({ href: `${b}/officials`, label: 'Officials', icon: <Whistle /> });
   groups.push(games);
@@ -34,6 +37,7 @@ export function officeNav(
         { href: `${b}/movement`, label: 'Trades, waivers & lists', icon: <Repeat /> },
         { href: `${b}/discipline`, label: 'Discipline', icon: <Gavel /> },
         { href: `${b}/awards`, label: 'Awards', icon: <Award /> },
+        { href: `${b}/registration`, label: 'Registration', icon: <ClipboardCheck /> },
       ] : []),
       // team managers: their own team's trades, claims, lists, suspensions and home dates
       ...(!roles.admin && roles.team ? [
@@ -50,7 +54,11 @@ export function officeNav(
       ...(roles.admin || roles.editor ? [
         { href: `${b}/sponsors`, label: 'Sponsors', icon: <Megaphone /> },
         { href: `${b}/media`, label: 'Media library', icon: <Image /> },
+        { href: `${b}/photos`, label: 'Photos', icon: <Images /> },
+        { href: `${b}/pages`, label: 'Pages & menu', icon: <FileText /> },
+        { href: `${b}/voting`, label: 'Fan voting', icon: <Vote /> },
       ] : []),
+      ...(roles.admin ? [{ href: `${b}/social`, label: 'Social media', icon: <Share2 /> }] : []),
     ] });
   }
   if (roles.admin) {

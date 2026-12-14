@@ -6,11 +6,13 @@ import { refresh } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { z } from 'zod';
 import { db } from '@/db';
+import type { LeagueSettings } from '@/db/schema/types';
 import { gameEvents, leagues, penaltyClasses, penaltyLinks, penaltyTypes } from '@/db/schema';
 import { invalidateLeague } from '@/lib/cache';
 import { env } from '@/lib/env';
 import { f, parseForm, withFlash, type FormState } from '@/lib/forms';
 import { DEFAULT_CLASSES, DEFAULT_TYPES, linkWords } from '@/lib/hockey/penalties';
+import { hasRosterLimits, resolveRosterLimits } from '@/lib/hockey/roster-rules';
 import { resolveSettings, type ResolvedSettings } from '@/lib/hockey/settings';
 import { tiebreakerKeys } from '@/lib/hockey/standings';
 import { adminOffice, audited, idOf } from '@/lib/people/context';
@@ -23,6 +25,10 @@ const whole = (label: string, min: number, max: number) =>
     z.number({ message: `${label} must be a number` }).int(`${label} must be a whole number`)
       .min(min, `${label}: at least ${min}`).max(max, `${label}: at most ${max}`),
   );
+
+/** A whole number, or blank for none. */
+const optWhole = (label: string, min: number, max: number) =>
+  z.union([z.literal(''), whole(label, min, max)]).optional().transform(v => (v === '' || v === undefined ? null : v));
 
 const rulesSchema = z.object({
   win: whole('Points for a win', 0, 10),
@@ -42,6 +48,15 @@ const rulesSchema = z.object({
   recapMode: z.enum(['draft', 'publish', 'off'], { message: 'Choose what happens to recaps' }),
   recapWriter: z.enum(['template', 'claude'], { message: 'Choose who writes recaps' }),
   defaultGameTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Pick a time'),
+  // roster limits (settings.roster): blank, no limit
+  maxPlayers: optWhole('Players on a roster', 1, 200),
+  maxGoalies: optWhole('Goalies on a roster', 1, 50),
+  maxOverage: optWhole('Overage players', 0, 200),
+  overageAge: optWhole('Overage age', 5, 99),
+  maxImports: optWhole('Import players', 0, 200),
+  maxDressedSkaters: optWhole('Skaters dressed', 1, 60),
+  maxDressedGoalies: optWhole('Goalies dressed', 1, 10),
+  rosterEnforce: z.enum(['warn', 'block'], { message: 'Choose what happens when a team goes over' }).optional().default('warn'),
 });
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
@@ -57,6 +72,7 @@ function changes(before: ResolvedSettings, after: ResolvedSettings): string[] {
   if (before.apGameLimit !== after.apGameLimit) out.push('AP game limit');
   if (!same(before.recaps, after.recaps)) out.push('recaps');
   if (before.defaultGameTime !== after.defaultGameTime) out.push('default game time');
+  if (!same(before.roster, after.roster)) out.push('roster limits');
   return out;
 }
 
@@ -71,6 +87,15 @@ export async function saveRules(slug: string, _prev: FormState, fd: FormData): P
   if (d.recapWriter === 'claude' && !env.anthropicApiKey) {
     return refuse(fd, 'Claude can’t write recaps on this platform yet: it has no Anthropic API key. Keep the template for now.', 'recapWriter');
   }
+  if (d.maxOverage !== null && d.overageAge === null) {
+    return refuse(fd, 'Enter the overage age too: the overage limit counts the players that age or older.', 'overageAge');
+  }
+  // only the limits set are stored; none set and the usual warning: nothing stored
+  const roster: NonNullable<LeagueSettings['roster']> = {};
+  for (const k of ['maxPlayers', 'maxGoalies', 'maxOverage', 'overageAge', 'maxImports', 'maxDressedSkaters', 'maxDressedGoalies'] as const) {
+    if (d[k] !== null) roster[k] = d[k];
+  }
+  if (d.rosterEnforce === 'block') roster.enforce = 'block';
   const patch: RulesPatch = {
     points: { win: d.win, otl: d.otl, sol: d.sol, tie: d.tie },
     periods: { count: d.periodCount, minutes: d.periodMinutes, otMinutes: d.otMinutes, playoffOtMinutes: d.playoffOtMinutes, shootout: d.shootout },
@@ -85,6 +110,8 @@ export async function saveRules(slug: string, _prev: FormState, fd: FormData): P
   const changed = await audited(o, 'rules', async tx => {
     const [row] = await tx.select({ settings: leagues.settings }).from(leagues).where(eq(leagues.id, o.league.id)).for('update');
     const next = applyRules(row?.settings, patch);
+    if (Object.keys(roster).length) next.roster = roster;
+    else delete next.roster;
     const what = changes(resolveSettings(row?.settings), resolveSettings(next));
     if (what.length || !same(row?.settings ?? {}, next)) await tx.update(leagues).set({ settings: next }).where(eq(leagues.id, o.league.id));
     return what;
@@ -93,7 +120,10 @@ export async function saveRules(slug: string, _prev: FormState, fd: FormData): P
   invalidateLeague(o.league.id);
   refresh();
   const s = list(changed);
-  return { ok: true, message: `Saved the ${s}.${changed.includes('points') || changed.includes('standings order') ? ' The standings use them now.' : ''}` };
+  const after = changed.includes('points') || changed.includes('standings order') ? ' The standings use them now.'
+    : !changed.includes('roster limits') ? ''
+      : hasRosterLimits(resolveRosterLimits(roster)) ? ' Roster pages and the dashboard check them now.' : ' Teams have no roster limits now.';
+  return { ok: true, message: `Saved the ${s}.${after}` };
 }
 
 // ---------------------------------------------------------------------------------------------

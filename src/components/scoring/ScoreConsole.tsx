@@ -3,8 +3,8 @@
 // penalty box and power play, the event list, lineups, and the end of the game. Every change
 // shows at once and is saved in the background (useConsole), so the rink's Wi-Fi can come and go.
 import {
-  ArrowLeft, ChevronsRight, Clock3, Crosshair, FileText, Flag, Keyboard, LayoutGrid, Maximize, Minimize, Minus, Pause, Play, Plus, ShieldOff, TimerReset,
-  UserRound, Users,
+  ArrowLeft, ChevronsRight, Clock3, Crosshair, FileText, Flag, Keyboard, LayoutGrid, Maximize, Minimize, Minus, Pause, Play, Plus, ShieldOff, Target,
+  TimerReset, UserRound, Users,
 } from 'lucide-react';
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { TeamLogo } from '@/components/hockey/TeamLogo';
@@ -21,6 +21,7 @@ import { GoalForm, GoalieForm, PenaltyForm } from './forms';
 import { LineupEditor } from './lineups';
 import { EventLog, PenaltyBox, PowerPlay } from './log';
 import { PlayerStats, ShooterPicker } from './players';
+import { ShotLogger } from './shots';
 import { Btn, colorOnDark, type GridPlayer, Segmented, Sheet, SyncPill, TeamChip, TimeEntry, Toasts, useNow } from './parts';
 import { useConsole } from './useConsole';
 
@@ -30,12 +31,12 @@ type Modal =
   | { kind: 'clock' }
   | { kind: 'help' };
 
-type Tab = 'events' | 'lineups' | 'players' | 'final';
+type Tab = 'events' | 'lineups' | 'players' | 'shots' | 'final';
 /** full: the whole console | shots: shots only, for a second scorekeeper on another device */
 type View = 'full' | 'shots';
 
 /** What Ctrl+Z (or Cmd+Z) can take back: the last goal, penalty, goalie change, timeout or shot. */
-const UNDOABLE: Command['type'][] = ['goal.add', 'penalty.add', 'goalie.set', 'timeout', 'shots.adjust', 'shootout.add'];
+const UNDOABLE: Command['type'][] = ['goal.add', 'penalty.add', 'goalie.set', 'timeout', 'shots.adjust', 'spot.add', 'shootout.add'];
 
 function savePref(key: string, value: string) {
   try {
@@ -59,8 +60,8 @@ export function ScoreConsole({ initial }: { initial: ConsoleState }) {
   const [timeMode, setMode] = useState<TimeMode>('remaining');
   const [modal, setModal] = useState<Modal | null>(null);
   const [chosenTab, setTab] = useState<Tab>(g.status === 'final' ? 'final' : 'events');
-  // the Players tab is there while the league tracks something per player
-  const tab: Tab = chosenTab === 'players' && !base.rules.stats.inputs.length ? 'events' : chosenTab;
+  // the Players tab is there while the league tracks something per player, the Shot map while it records shot locations
+  const tab: Tab = (chosenTab === 'players' && !base.rules.stats.inputs.length) || (chosenTab === 'shots' && !base.rules.shotMap) ? 'events' : chosenTab;
   const [shooters, setShootersState] = useState(false);
   const [view, setViewState] = useState<View>('full');
   const last = useRef<{ rid: string; label: string } | null>(null);
@@ -222,6 +223,11 @@ export function ScoreConsole({ initial }: { initial: ConsoleState }) {
   });
 
   const pregame = g.status !== 'live' && g.status !== 'final';
+  // a goal's spot on the shot map opens the goal
+  const editGoal = (eventId: number) => {
+    const e = sheet.events.find(x => x.id === eventId && x.type === 'goal');
+    if (e) setModal({ kind: 'goal', teamId: e.teamId, event: e });
+  };
   const editEvent = (e: SheetEvent) => {
     if (g.status === 'final') return store.toast('This game is final. Reopen it (End of game) to change an event.', 'info');
     setModal({ kind: e.type === 'penalty' ? 'penalty' : e.type === 'goalie' ? 'goalie' : 'goal', teamId: e.teamId, event: e.type === 'timeout' ? undefined : e });
@@ -242,7 +248,7 @@ export function ScoreConsole({ initial }: { initial: ConsoleState }) {
         {pregame ? (
           <Pregame />
         ) : view === 'shots' ? (
-          <ShotsView onShot={shot} />
+          <ShotsView onShot={shot} onGoal={editGoal} />
         ) : (
           <main className="mx-auto max-w-7xl space-y-4 px-3 pt-3 sm:px-4">
             <div className="grid grid-cols-2 gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(21rem,1.1fr)_minmax(0,1fr)]">
@@ -255,6 +261,7 @@ export function ScoreConsole({ initial }: { initial: ConsoleState }) {
                 { value: 'events', label: <span className="inline-flex items-center gap-2"><Flag className="size-4" /> Events</span> },
                 { value: 'lineups', label: <span className="inline-flex items-center gap-2"><Users className="size-4" /> Lineups</span> },
                 ...(rules.stats.inputs.length ? [{ value: 'players' as const, label: <span className="inline-flex items-center gap-2"><UserRound className="size-4" /> Players</span> }] : []),
+                ...(rules.shotMap ? [{ value: 'shots' as const, label: <span className="inline-flex items-center gap-2"><Target className="size-4" /> Shot map</span> }] : []),
                 { value: 'final', label: <span className="inline-flex items-center gap-2"><FileText className="size-4" /> End of game</span> },
               ]} />
               <span className="ml-auto hidden sm:block">
@@ -264,6 +271,7 @@ export function ScoreConsole({ initial }: { initial: ConsoleState }) {
             {tab === 'events' && <EventLog onEdit={editEvent} />}
             {tab === 'lineups' && <LineupEditor />}
             {tab === 'players' && <PlayerStats shooters={shooters} onShooters={setShooters} />}
+            {tab === 'shots' && <ShotLogger onGoal={editGoal} />}
             {tab === 'final' && <FinalPanel />}
           </main>
         )}
@@ -533,7 +541,8 @@ function Pregame() {
       <section className="grid gap-4 rounded-3xl bg-slate-900 p-4 ring-1 ring-inset ring-white/10 sm:p-6 lg:grid-cols-2">
         <div className="space-y-2">
           <h2 className="font-display text-xl font-bold uppercase">Before puck drop</h2>
-          <Checklist items={pregameChecks(sheet, base.roster, [api.team(g.awayTeamId), api.team(g.homeTeamId)], base.defaultStarters, base.suspensions, base.crew)} />
+          <Checklist items={pregameChecks(sheet, base.roster, [api.team(g.awayTeamId), api.team(g.homeTeamId)], base.defaultStarters, base.suspensions, base.crew,
+            { lineup: api.rules.lineup, submissions: base.submissions })} />
         </div>
         <div className="space-y-2">
           <h2 className="font-display text-xl font-bold uppercase">Officials</h2>
@@ -560,18 +569,24 @@ function Matchup({ teamId, side }: { teamId: number; side: string }): ReactNode 
   );
 }
 
-/** Shots only: a second scorekeeper counts shots on another device (their taps reach the main console through the server). */
-function ShotsView({ onShot }: { onShot: (teamId: number, delta: 1 | -1) => void }) {
+/**
+ * Shots only: a second scorekeeper counts shots on another device (their taps reach the main console
+ * through the server). With shot locations on, they log each shot on the rink.
+ */
+function ShotsView({ onShot, onGoal }: { onShot: (teamId: number, delta: 1 | -1) => void; onGoal: (eventId: number) => void }) {
   const api = useConsoleApi();
   const { sheet, rules } = api;
   const g = sheet.game;
   const live = g.status === 'live' && !api.readOnly;
+  const map = !!rules.shotMap;
   return (
     <main className="mx-auto max-w-7xl space-y-3 px-3 pt-3 sm:px-4">
       <p className="text-center text-sm text-slate-400">
         Shots only · {g.status === 'final' ? 'Final' : g.intermission ? `End of the ${periodName(g.period, rules.regulation)}` : periodName(g.period, rules.regulation)} ·
         {' '}{api.team(g.awayTeamId).abbr} {g.awayScore} – {api.team(g.homeTeamId).abbr} {g.homeScore} · keys V and H
       </p>
+      {map && <ShotLogger onGoal={onGoal} />}
+      {map && <h2 className="pt-2 font-display text-xl font-bold uppercase">Shots without a spot</h2>}
       <div className="grid gap-3 md:grid-cols-2">
         {[g.awayTeamId, g.homeTeamId].map(tid => {
           const t = api.team(tid);
@@ -584,8 +599,8 @@ function ShotsView({ onShot }: { onShot: (teamId: number, delta: 1 | -1) => void
                 <p className="min-w-0 flex-1 truncate font-display text-2xl font-bold uppercase">{t.city} {t.name}</p>
                 <span className="score text-6xl tabular-nums" aria-label={`${t.abbr} shots ${n}`}>{n}</span>
               </div>
-              <Btn t="primary" className="h-40 text-4xl font-bold uppercase tracking-wide" disabled={!live} onClick={() => onShot(tid, 1)} aria-label={`${t.abbr} shot plus one`}>
-                <Plus className="size-10" /> Shot
+              <Btn t="primary" className={cx('font-bold uppercase tracking-wide', map ? 'h-16 text-2xl' : 'h-40 text-4xl')} disabled={!live} onClick={() => onShot(tid, 1)} aria-label={`${t.abbr} shot plus one`}>
+                <Plus className={map ? 'size-7' : 'size-10'} /> Shot
               </Btn>
               <Btn className="h-14" disabled={!live || n === 0} onClick={() => onShot(tid, -1)} aria-label={`${t.abbr} shot minus one`}><Minus className="size-5" /> Take one back</Btn>
             </section>

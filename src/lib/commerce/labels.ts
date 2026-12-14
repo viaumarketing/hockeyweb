@@ -7,6 +7,7 @@ export const PURCHASE_KINDS: Record<string, string> = {
   one_time: 'One-time pass',
   game_pass: 'Game pass',
   comp: 'Complimentary',
+  registration: 'Registration',
 };
 
 export const PURCHASE_STATUSES = ['pending', 'active', 'trialing', 'past_due', 'canceled', 'expired', 'refunded', 'failed'] as const;
@@ -57,6 +58,8 @@ export function purchaseState(p: P, tz: string, now = Date.now()): PurchaseState
     case 'expired':
       return { label: end ? `Ended ${when(end)}` : 'Ended', tone: 'neutral', live: false, detail: null };
   }
+  // a registration fee unlocks nothing to watch
+  if (p.kind === 'registration') return { label: 'Paid', tone: 'green', live: false, detail: null };
   if (p.kind === 'subscription') {
     const shown = periodEnd ?? (end != null ? end - RENEWAL_GRACE_MS : null);
     if (p.status === 'canceled') {

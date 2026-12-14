@@ -1,15 +1,17 @@
 'use client';
 // Recording and correcting goals, penalties and goalie changes: a few big taps each.
-import { Check, ChevronDown, ShieldOff, Trash2, Users } from 'lucide-react';
+import { Check, ChevronDown, MapPin, ShieldOff, Trash2, Users } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { cx } from '@/lib/cx';
 import { eventClock } from '@/lib/scoring/format';
 import { linkedExtras, type PenaltyExtra } from '@/lib/scoring/reducer';
 import { classOf, currentGoalie, goalieAt, lastRealGoalie, suggestStrength } from '@/lib/scoring/strength';
+import { spotWords } from '@/lib/scoring/spots';
 import { gameTime, periodLabel, periodLen, periodName } from '@/lib/scoring/time';
 import { type SheetEvent, STRENGTH_LABEL, type Strength } from '@/lib/scoring/types';
 import { useConsoleApi } from './context';
 import { Btn, Field, inputCls, PlayerGrid, Segmented, Sheet, TeamChip, TimeEntry } from './parts';
+import { colorOnIce, HalfRink } from './rink';
 
 /** Where a new event goes: the current period, at the console clock's time (or the last time typed). */
 function defaultMoment(api: ReturnType<typeof useConsoleApi>): { period: number; elapsed: number } {
@@ -77,6 +79,11 @@ export function GoalForm({ teamId: initialTeam, event, onClose }: { teamId: numb
   const [againstIds, setAgainstIds] = useState<number[]>(savedAgainst);
   const [onIceTouched, setOnIceTouched] = useState(false);
   const [note, setNote] = useState(event?.note ?? '');
+  // where it was scored from, for a league that records shot locations
+  const savedSpot = event ? api.sheet.spots?.find(x => x.eventId === event.id) ?? null : null;
+  const [spot, setSpot] = useState<{ x: number; y: number } | null>(savedSpot ? { x: savedSpot.x, y: savedSpot.y } : null);
+  const [spotTouched, setSpotTouched] = useState(false);
+  const [spotOpen, setSpotOpen] = useState(false);
   const t = api.team(teamId);
   const opp = api.other(teamId);
   const players = api.dressed(teamId);
@@ -109,11 +116,11 @@ export function GoalForm({ teamId: initialTeam, event, onClose }: { teamId: numb
       ? api.run({
         type: 'event.update', eventId: event.id,
         patch: { teamId, period, elapsed, playerId: scorer, assist1Id: assists[0] ?? null, assist2Id: assists[1] ?? null, strength: st, note: note || null },
-        ...onIce,
+        ...onIce, ...(spotTouched ? { spot } : {}),
       }, `${label} changed`)
       : api.run({
         type: 'goal.add', teamId, period, elapsed, playerId: scorer, assist1Id: assists[0] ?? null, assist2Id: assists[1] ?? null, strength: st,
-        note: note || null, addShot: true, shooterShot: api.shooters && !!scorer, ...onIce,
+        note: note || null, addShot: true, shooterShot: api.shooters && !!scorer, ...onIce, ...(spot ? { spot } : {}),
       }, label, { undo: true });
     if (ok) onClose();
   };
@@ -163,6 +170,21 @@ export function GoalForm({ teamId: initialTeam, event, onClose }: { teamId: numb
           </Field>
         </div>
       </div>
+      {(api.rules.shotMap || savedSpot) && <section className="mt-4 rounded-2xl bg-white/[0.04] ring-1 ring-inset ring-white/10">
+        <button type="button" className="flex w-full items-center gap-2 px-4 py-3 text-left font-semibold" aria-expanded={spotOpen} onClick={() => setSpotOpen(o => !o)}>
+          <MapPin className="size-5 text-slate-400" /> Where was it scored from?
+          <span className="text-sm font-normal text-slate-400">{spot ? spotWords(spot) : 'optional'}</span>
+          <ChevronDown className={cx('ml-auto size-5 transition-transform', spotOpen && 'rotate-180')} />
+        </button>
+        {spotOpen && (
+          <div className="grid gap-3 px-4 pb-4 md:grid-cols-[minmax(0,1fr)_auto] md:items-end">
+            <HalfRink value={spot} onPick={p => { setSpot(p); setSpotTouched(true); }} kind="goal"
+              color={colorOnIce(api.team(teamId).primaryColor, api.team(teamId).secondaryColor)}
+              label={`Where ${t.city} scored from: the half of the ice ${t.abbr} attacks, net on the right`} className="max-w-xl" />
+            {spot && <Btn className="h-12" onClick={() => { setSpot(null); setSpotTouched(true); }}>Clear the spot</Btn>}
+          </div>
+        )}
+      </section>}
       {/* who was on the ice only counts for plus/minus: asked while the league shows it, or to fix a goal that has it */}
       {(api.rules.stats.plusMinus || savedFor.length > 0 || savedAgainst.length > 0) && <section className="mt-4 rounded-2xl bg-white/[0.04] ring-1 ring-inset ring-white/10">
         <button type="button" className="flex w-full items-center gap-2 px-4 py-3 text-left font-semibold" aria-expanded={onIceOpen} onClick={() => setOnIceOpen(o => !o)}>

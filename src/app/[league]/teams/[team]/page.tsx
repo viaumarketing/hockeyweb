@@ -6,6 +6,7 @@ import { href } from '@/lib/leagues';
 import { mediaUrl } from '@/lib/storage-url';
 import { siteOr404 } from '@/lib/site/params';
 import { findTeam } from '@/lib/site/teams';
+import { siteCanonical } from '@/lib/site/teamsite';
 
 export async function generateMetadata({ params }: PageProps<'/[league]/teams/[team]'>): Promise<Metadata> {
   const { league: seg, team: key } = await params;
@@ -16,7 +17,8 @@ export async function generateMetadata({ params }: PageProps<'/[league]/teams/[t
   return {
     title: `${team.city} ${team.name}`,
     description: `${team.city} ${team.name} of the ${site.league.name}: schedule, results, roster and stats.`,
-    alternates: { canonical: href(site, `/teams/${team.slug}`) },
+    // on the site's main address (a league's subdomain or domain, a team site's primary address)
+    alternates: { canonical: await siteCanonical(site, `/teams/${team.slug}`) },
     openGraph: logo ? { images: [logo] } : undefined,
   };
 }

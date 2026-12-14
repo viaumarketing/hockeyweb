@@ -127,7 +127,8 @@ export async function revenueByPackage(days = 90, opts: { leagueId?: number } = 
   const league = opts.leagueId ? sql`and pay.league_id = ${opts.leagueId}` : sql``;
   const data = await rows<{ package_id: number | null; name: string; sales: string; net: string; active: string }>(sql`
     select pk.id as package_id,
-      coalesce(pk.name, case when p.kind = 'game_pass' then 'Game passes · ' || coalesce(l.short_name, l.name, 'league') else 'Other' end) as name,
+      coalesce(pk.name, case when p.kind = 'game_pass' then 'Game passes · ' || coalesce(l.short_name, l.name, 'league')
+        when p.kind = 'registration' then 'Registrations · ' || coalesce(l.short_name, l.name, 'league') else 'Other' end) as name,
       count(distinct p.id) filter (where pay.kind = 'charge') as sales,
       sum(case when pay.kind = 'refund' then -pay.amount else pay.amount end) as net,
       (select count(*) from purchases ap where ap.package_id = pk.id and ap.status in ('active', 'trialing', 'past_due')
@@ -301,6 +302,7 @@ export async function leagueStoreNumbers(leagueId: number): Promise<LeagueStoreN
         where league_id = ${leagueId} and currency = ${currency} and occurred_at >= now() - interval '60 days' and occurred_at < now() - interval '30 days') as prev30,
       (select count(distinct p.user_id) from purchases p
         where (p.league_id = ${leagueId} or p.package_id in (select id from packages where owner_league_id = ${leagueId}))
+          and p.kind <> 'registration'
           and p.status in ('active', 'trialing', 'past_due', 'canceled') and (p.access_until is null or p.access_until > now())) as buyers,
       (select count(*) from purchases where league_id = ${leagueId} and kind = 'game_pass' and status <> 'pending' and created_at >= now() - interval '30 days') as passes30,
       (select count(*) from purchases p where p.kind = 'comp' and p.status = 'active' and (p.access_until is null or p.access_until > now())
