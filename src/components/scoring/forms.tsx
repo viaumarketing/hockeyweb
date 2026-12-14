@@ -205,6 +205,8 @@ export function PenaltyForm({ teamId, event, onClose }: { teamId: number; event?
   const [classId, setClassId] = useState<number | null>(event ? classOf(api.rules, event)?.id ?? null : null);
   const [lengthTouched, setLengthTouched] = useState(!!event);
   const [servedBy, setServedBy] = useState<number | null>(event?.servedById ?? null);
+  // another player serves it (an injured player's penalty, say): open for any penalty
+  const [serveOpen, setServeOpen] = useState(!!event?.servedById);
   const [filter, setFilter] = useState('');
   const [note, setNote] = useState(event?.note ?? '');
   // connected penalties the scorekeeper unticked
@@ -232,6 +234,9 @@ export function PenaltyForm({ teamId, event, onClose }: { teamId: number; event?
   // with a misconduct the player sits longer than the penalty: a teammate serves it
   const withMisconduct = extrasOn.some(x => outOfGame(classById(x.penaltyClassId))) || came.some(e => outOfGame(classOf(api.rules, e)));
   const needsServer = playerId === null || isGoalie || outOfGame(cls) || withMisconduct;
+  const showServer = needsServer || serveOpen;
+  const serverReason = playerId === null ? 'a bench penalty' : isGoalie ? "a goalie's penalty" : withMisconduct && !outOfGame(cls) ? 'it comes with a misconduct'
+    : 'a misconduct';
 
   const chooseType = (name: string) => {
     setInfraction(name);
@@ -243,7 +248,7 @@ export function PenaltyForm({ teamId, event, onClose }: { teamId: number; event?
     if (playerId === undefined) return api.store.toast('Pick the player (or Bench).', 'error');
     const plus = extrasOn.map(x => ` + ${classById(x.penaltyClassId)?.name.toLowerCase() ?? 'penalty'}`).join('');
     const label = `Penalty ${t.abbr} ${playerId ? api.names.short(playerId) : 'bench'} · ${called}${plus}`;
-    const body = { period, elapsed, playerId, infraction: called, penaltyClassId: savedClassId, servedById: needsServer ? servedBy : null, note: note || null };
+    const body = { period, elapsed, playerId, infraction: called, penaltyClassId: savedClassId, servedById: showServer ? servedBy : null, note: note || null };
     const more = extrasOn.length ? extrasOn : undefined;
     const ok = event
       ? api.run({ type: 'event.update', eventId: event.id, patch: { ...body, teamId }, extras: more }, `${label} changed`)
@@ -262,7 +267,7 @@ export function PenaltyForm({ teamId, event, onClose }: { teamId: number; event?
         <>
           {event && <Btn t="danger" className="h-14" onClick={remove}><Trash2 className="size-5" /> Delete</Btn>}
           <span className="mr-auto hidden text-sm text-slate-400 md:block">
-            {playerId === undefined ? 'Tap the player, the infraction and the length.' : `${playerId ? api.names.short(playerId) : 'Bench'}${infraction ? ` · ${infraction}` : ''}${cls ? ` · ${cls.name} ${cls.minutes}:00` : ''}${extrasOn.map(x => ` + ${classById(x.penaltyClassId)?.name ?? 'penalty'}`).join('')}`}
+            {playerId === undefined ? 'Tap the player, the infraction and the length.' : `${playerId ? api.names.short(playerId) : 'Bench'}${infraction ? ` · ${infraction}` : ''}${cls ? ` · ${cls.name} ${cls.minutes}:00` : ''}${extrasOn.map(x => ` + ${classById(x.penaltyClassId)?.name ?? 'penalty'}`).join('')}${showServer && servedBy ? ` · served by ${api.names.short(servedBy)}` : ''}`}
           </span>
           <Btn className="h-14 px-6" onClick={onClose}>Cancel</Btn>
           <Btn t="penalty" className="h-14 min-w-44 px-8 text-lg" onClick={save}>{event ? 'Save changes' : extrasOn.length ? `Save ${extrasOn.length + 1} penalties` : 'Save penalty'}</Btn>
@@ -277,13 +282,20 @@ export function PenaltyForm({ teamId, event, onClose }: { teamId: number; event?
             </Btn>
           </div>
           <PlayerGrid players={skaters} marks={playerId ? { [playerId]: '✓' } : {}} onPick={pid => setPlayerId(pid === playerId ? undefined : pid)} keys />
-          {needsServer && (
+          {showServer ? (
             <div>
-              <p className="mb-2 mt-4 text-sm font-semibold">Served by <span className="font-normal text-slate-400">({playerId === null ? 'a bench penalty' : isGoalie ? "a goalie's penalty" : withMisconduct && !outOfGame(cls) ? 'it comes with a misconduct' : 'a misconduct'}: optional)</span></p>
+              <div className="mb-2 mt-4 flex flex-wrap items-center justify-between gap-2">
+                <p className="text-sm font-semibold">Served by <span className="font-normal text-slate-400">{needsServer ? `(${serverReason}: optional)` : '(the teammate who sits in the box)'}</span></p>
+                {!needsServer && (
+                  <Btn className="h-10" onClick={() => { setServeOpen(false); setServedBy(null); }}>The player serves it</Btn>
+                )}
+              </div>
               <PlayerGrid size="md" players={api.dressed(teamId, { skatersOnly: true }).filter(p => p.playerId !== playerId)}
                 marks={servedBy ? { [servedBy]: 'S' } : {}} onPick={pid => setServedBy(pid === servedBy ? null : pid)} />
             </div>
-          )}
+          ) : playerId ? (
+            <Btn className="mt-3 h-11" onClick={() => setServeOpen(true)}>Served by another player</Btn>
+          ) : null}
         </div>
         <div className="space-y-3">
           <MomentBlock period={period} elapsed={elapsed} onPeriod={setPeriod} onElapsed={setElapsed} startOpen={api.elapsedNow() == null && !event} />

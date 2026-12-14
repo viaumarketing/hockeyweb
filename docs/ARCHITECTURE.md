@@ -122,12 +122,38 @@ played, goals, assists and points (wins and losses for goalies) are always on.
   stays a rookie. The office sets it on the roster table, the roster spreadsheet (a Rookie column)
   and the player's page; `rookieIds()` in `queries.ts` reads it for the stats, the rosters and the
   API (`rookies=1`).
+- **Served by.** `game_events.served_by_id` is the player who sits in the box for a penalty. The
+  console asks for one on a bench penalty, a goalie's penalty or a misconduct, and offers it on any
+  other ("Served by another player"); the reducer drops it when it is the player who took it.
 - **Connected penalties.** `penalty_links` says what comes with a penalty: an infraction, a length or
   both, bring another length (for the same infraction or another). `loadRules()` gives them to the
   console as `rules.links`, by name. The penalty form ticks what `linkedExtras()` finds, the
   scorekeeper can untick it, and `penalty.add` (or `event.update`) saves each one as a penalty of its
   own with `game_events.linked_to_id` pointing at the first. They move with it when its player or
   time changes, and go when it is deleted (also by the foreign key).
+
+## Players of the week and month: `src/lib/people/stars.ts`
+
+- **The rules** are in `star-rules.ts` (no database): a week runs Monday to Sunday and a month is a
+  calendar month, on the league's own calendar. `rankBoard()` ranks who played in the period's
+  regular-season games: skaters by points, then goals, game-winners and plus-minus; goalies by wins
+  plus shutouts, then save percentage (a goalie needs 60% of a regulation game in net). `pickStars()`
+  then gives the forward, defence, goalie and rookie picks, in that order, to four different
+  players, so a rookie already picked as the forward leaves the rookie pick to the next rookie.
+- **The numbers** come from the season's analysed games (`seasonData()`), cut to the period's dates,
+  through the same `skaterTotals()` and `goalieTotals()` as the stats pages. A player traded during
+  the period has one line, for the team they ended it with.
+- **Storage.** `star_picks` holds one row per league, period, start day and pick (`slot`), with the
+  numbers (`line`). `auto` means it is still the stats' pick; the office's own choice (or a pick left
+  out: no player) is never replaced. `approved_at` puts the period on the site.
+- **When.** The `people.stars` job (every 3 hours) suggests the week and the month that just ended,
+  and keeps the stats' picks up to date with games scored late until the office approves them. The
+  first time a period gets picks, the league's admins get an office alert (`office-stars`). The
+  office can also pick any earlier week or month of the season. The job writes outside `withActor`,
+  so only the office's own changes are in the change history.
+- **Where it shows.** `/<league>/players-of-the-week` (`?period=month`), a block on the home page
+  while the latest week (or month) is recent, the player's Honours, and
+  `/api/v2/leagues/<slug>/players-of-the-week`. `settings.stars` turns the weekly or monthly picks off.
 
 ## Who can watch: `src/lib/commerce/access.ts`
 
@@ -181,6 +207,7 @@ on a schedule:
 | `video.sync` | Every 2 minutes | Checks cameras and recordings with Cloudflare Stream. |
 | `people.news-due` | Every 5 minutes | Publishes scheduled news. |
 | `people.waivers` | Every 5 minutes | Closes waiver claims: a claimed player goes to the league to decide, an unclaimed one is released. |
+| `people.stars` | Every 3 hours | Picks the players of the week and month that just ended, for each league's office to approve. |
 | `commerce.reconcile` | Every 10 minutes | Checks pending checkouts and subscriptions with Stripe. |
 | `accounts.game-day` | Every 15 minutes | Sends fans' game-day emails. |
 | `housekeeping` | Hourly | Clears expired sessions, sign-in links and rate limits, and old email and Stripe records. |
@@ -211,6 +238,12 @@ statement from `0002_audit.sql` into its migration.
 Without a bucket it writes to `DATA_DIR/media`. Files are served at `/media/<key>`, either through
 the app with long cache headers or as presigned redirects (`MEDIA_DELIVERY=redirect`). Images are
 checked by their content, not their name.
+
+Score pictures are drawn, not stored: `/api/og/game/<id>` (`gameShareImage()` in
+`src/lib/site/share-image.tsx`), 1200×630 or square. With `?v=<game version>` the picture is cached
+for good, and a corrected score gets a new address. `storyImage()` in `src/lib/site/story-image.ts`
+gives a recap without a photo its game's score picture, everywhere a story's picture shows (news,
+home page, RSS, the API, embeds, My Hockey); the final-score email carries it too.
 
 ## Start-up
 

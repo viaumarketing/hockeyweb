@@ -4,7 +4,7 @@ import { absolute, apiBase, apiLeague, file, preflight, route } from '@/lib/site
 import { rssFeed } from '@/lib/site/feeds';
 import { newsList } from '@/lib/site/news';
 import { findTeam } from '@/lib/site/teams';
-import { mediaUrl } from '@/lib/storage-url';
+import { storyImage } from '@/lib/site/story-image';
 
 export const dynamic = 'force-dynamic';
 export const OPTIONS = preflight;
@@ -26,7 +26,7 @@ export const GET = route<{ slug: string }>(async (url, { slug }) => {
       publishedAt: n.publishedAt,
       author: n.author,
       category: n.kind === 'recap' ? 'Game recap' : n.team ? `${n.team.city} ${n.team.name}` : null,
-      image: absolute(mediaUrl(n.imageKey)),
+      image: absolute(storyImage(n)),
     })),
   });
   return file(body, 'application/rss+xml; charset=utf-8', 600);

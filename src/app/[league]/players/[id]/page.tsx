@@ -3,7 +3,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { Award } from 'lucide-react';
+import { Award, Star } from 'lucide-react';
 import { TeamLogo } from '@/components/hockey/TeamLogo';
 import { AutoSelect } from '@/components/site/AutoSelect';
 import { DisciplineTable, SuspensionBanner } from '@/components/site/Discipline';
@@ -23,6 +23,8 @@ import { leagueTeams } from '@/lib/hockey/queries';
 import { type PlayerStatSettings, statShown } from '@/lib/hockey/stat-catalog';
 import { combineGoalies, combineSkaters, type GoalieTotals, type SkaterTotals } from '@/lib/hockey/stats';
 import { href } from '@/lib/leagues';
+import { slotTitle } from '@/lib/people/star-rules';
+import { playerStars } from '@/lib/people/stars';
 import { publicSuspensions, versus, type GameBrief } from '@/lib/site/discipline';
 import { playerMilestones } from '@/lib/site/milestones';
 import { playerMovement } from '@/lib/site/movement';
@@ -74,12 +76,13 @@ export default async function PlayerPage({ params, searchParams }: PageProps<'/[
   const p = await getPlayer(league.id, intParam(id, 0));
   if (!p) notFound();
   const askedSeason = intParam(sp.season, 0);
-  const [d, discipline, movement, teamMap, milestones] = await Promise.all([
+  const [d, discipline, movement, teamMap, milestones, stars] = await Promise.all([
     playerPageData(league, p, { seasonId: askedSeason || null, type: one(sp.type) === 'playoff' ? 'playoff' : 'regular' }),
     publicSuspensions(league.id, { playerId: p.id }),
     playerMovement(league.id, p.id),
     leagueTeams(league.id),
     playerMilestones(league, p.id, 10),
+    playerStars(league.id, p.id),
   ]);
   const susp = discipline.find(s => s.current) ?? null;
   const abbr = (tid: number) => { const t = teamMap.get(tid); return t ? t.abbr || t.name : '?'; };
@@ -211,7 +214,7 @@ export default async function PlayerPage({ params, searchParams }: PageProps<'/[
                 <p className="whitespace-pre-line p-5 text-sm leading-relaxed text-slate-700">{p.bio}</p>
               </Card>
             )}
-            {d.honours.length > 0 && (
+            {(d.honours.length > 0 || stars.length > 0) && (
               <Card>
                 <CardHeader title="Honours" />
                 <ul className="divide-y divide-slate-100 px-5">
@@ -224,7 +227,19 @@ export default async function PlayerPage({ params, searchParams }: PageProps<'/[
                       </span>
                     </li>
                   ))}
+                  {stars.slice(0, 12).map(h => (
+                    <li key={`${h.period}:${h.start}:${h.slot}`} className="flex items-start gap-3 py-3 text-sm">
+                      <Star className="mt-0.5 size-4 shrink-0 text-accent" aria-hidden />
+                      <span className="min-w-0">
+                        <Link href={href(site, `/players-of-the-week${qs({ period: h.period === 'month' ? 'month' : null, season: h.seasonId })}`)} className="font-semibold text-slate-900 hover:text-brand hover:underline">
+                          {slotTitle(h.slot, h.period)}
+                        </Link>
+                        <span className="block text-slate-500">{h.name}</span>
+                      </span>
+                    </li>
+                  ))}
                 </ul>
+                {stars.length > 12 && <p className="border-t border-slate-100 px-5 py-2.5 text-xs text-slate-500">And {stars.length - 12} more weeks and months.</p>}
               </Card>
             )}
             {milestones.length > 0 && (

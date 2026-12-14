@@ -16,7 +16,7 @@ import { managedTeamIds } from '@/lib/auth/permissions';
 import { formatStamp, relativeTime } from '@/lib/dates';
 import { editsAllNews, newsOffice } from '@/lib/people/context';
 import { newsState } from '@/lib/people/news-status';
-import { mediaUrl } from '@/lib/storage-url';
+import { storyImage } from '@/lib/site/story-image';
 import { togglePinned } from './actions';
 
 export const metadata: Metadata = { title: 'News' };
@@ -67,6 +67,7 @@ export default async function NewsPage({ params, searchParams }: PageProps<'/off
     db.select({
       id: news.id, title: news.title, summary: news.summary, status: news.status, publishedAt: news.publishedAt, kind: news.kind,
       featured: news.featured, teamId: news.teamId, author: news.author, imageKey: news.imageKey, updatedAt: news.updatedAt, slug: news.slug,
+      gameId: news.gameId,
     }).from(news).where(and(...base, tabWhere[tab]))
       .orderBy(desc(sql`coalesce(${news.publishedAt}, ${news.updatedAt})`), desc(news.id))
       .limit(PAGE + 1).offset((page - 1) * PAGE),
@@ -134,7 +135,7 @@ export default async function NewsPage({ params, searchParams }: PageProps<'/off
           <ul className="divide-y divide-slate-100">
             {list.map(n => {
               const st = newsState(n);
-              const img = mediaUrl(n.imageKey);
+              const img = storyImage(n);
               return (
                 <li key={n.id} className="flex items-start gap-3 px-4 py-3 sm:gap-4 sm:px-5">
                   <Link href={`${o.base}/news/${n.id}`} className="hidden shrink-0 sm:block" tabIndex={-1} aria-hidden>

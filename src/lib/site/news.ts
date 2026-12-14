@@ -22,6 +22,8 @@ export interface NewsItem {
   publishedAt: Date | null;
   teamId: number | null;
   gameId: number | null;
+  /** a recap's game version, for its score picture */
+  gameVersion: number | null;
   team: TeamLite | null;
 }
 
@@ -48,7 +50,7 @@ export function newsList(leagueId: number, q: NewsQuery = {}): Promise<NewsItem[
     if (q.teamId) where.push(or(eq(news.teamId, q.teamId), eq(g.homeTeamId, q.teamId), eq(g.awayTeamId, q.teamId))!);
     const rows = await db.select({
       id: news.id, slug: news.slug, title: news.title, summary: news.summary, imageKey: news.imageKey, author: news.author,
-      kind: news.kind, featured: news.featured, publishedAt: news.publishedAt, teamId: news.teamId, gameId: news.gameId,
+      kind: news.kind, featured: news.featured, publishedAt: news.publishedAt, teamId: news.teamId, gameId: news.gameId, gameVersion: g.version,
     }).from(news).leftJoin(g, eq(g.id, news.gameId)).where(and(...where))
       .orderBy(desc(news.publishedAt), desc(news.id)).limit(limit).offset(offset);
     const tm = await leagueTeams(leagueId);

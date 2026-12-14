@@ -10,6 +10,7 @@ import { linkWords } from '@/lib/hockey/penalties';
 import { DEFAULT_SETTINGS } from '@/lib/hockey/settings';
 import { TIEBREAKER_BY_KEY } from '@/lib/hockey/standings';
 import { formatMoney } from '@/lib/money';
+import { isSlot, periodName, slotTitle, type StarPeriod, type StarSlot } from './star-rules';
 
 export type Op = 'insert' | 'update' | 'delete';
 export type Data = Record<string, unknown>;
@@ -86,7 +87,7 @@ export const AREAS = {
   movement: { label: 'Trades, waivers, lists and drafts', tables: ['trades', 'trade_items', 'waivers', 'waiver_claims', 'player_lists', 'list_entries', 'drafts', 'draft_picks'] },
   league: { label: 'Teams, seasons and schedule', tables: ['teams', 'seasons', 'divisions', 'season_teams', 'venues', 'home_dates', 'playoff_teams', 'playoff_series'] },
   content: { label: 'News, sponsors and media', tables: ['news', 'sponsors', 'media_files'] },
-  awards: { label: 'Awards', tables: ['awards', 'award_types'] },
+  awards: { label: 'Awards', tables: ['awards', 'award_types', 'star_picks'] },
   settings: { label: 'Settings and rules', tables: ['leagues', 'league_domains', 'penalty_classes', 'penalty_types', 'penalty_links'] },
   staff: { label: 'Office staff and accounts', tables: ['league_members', 'users'] },
   video: { label: 'Cameras and video', tables: ['cameras', 'videos'] },
@@ -168,6 +169,7 @@ const TABLE_HIDE: Record<string, string[]> = {
   game_shots: ['game_id', 'team_id', 'period'],
   game_player_stats: ['game_id', 'team_id', 'player_id'],
   awards: ['award_type_id'],
+  star_picks: ['period', 'starts_on', 'ends_on', 'slot', 'season_id', 'line', 'auto', 'approved_by', 'approved_at', 'player_id', 'team_id'],
   trades: ['executed'],
   penalty_reviews: ['event_id', 'decided_by', 'decided_at'],
   incident_reports: ['decided_by', 'decided_at'],
@@ -726,6 +728,25 @@ function lineFor(c: Change, N: Names): Built | null {
       L.href = `${b}/awards`;
       L.text = c.op === 'insert' ? `Named ${winner} the winner of the ${award}${season}` : c.op === 'delete' ? `Took ${winner} off the winners of the ${award}${season}` : `Changed a winner of the ${award}${season}`;
       if (c.op === 'update') L.details = details(c, N);
+      break;
+    }
+    case 'star_picks': {
+      const period: StarPeriod = str(was.period) === 'month' ? 'month' : 'week';
+      const slot: StarSlot = isSlot(was.slot) ? was.slot : 'forward';
+      const title = slotTitle(slot, period).toLowerCase();
+      const start = str(was.starts_on);
+      const when = start ? periodName(period, start, str(was.ends_on) || undefined) : '';
+      const now = { ...was, ...n };
+      const who = (v: unknown) => (v != null ? playerText(N, v) : null);
+      L.href = start ? `${b}/awards/stars?${period === 'month' ? 'period=month&' : ''}start=${start}` : `${b}/awards/stars`;
+      L.playerId = now.player_id == null ? null : Number(now.player_id);
+      if (c.op === 'insert') L.text = who(n.player_id) ? `Named ${who(n.player_id)} the ${title}, ${when}` : `Left out the ${title}, ${when}`;
+      else if (c.op === 'delete') L.text = `Took back the ${title} pick${who(was.player_id) ? ` (${who(was.player_id)})` : ''}, ${when}`;
+      else if (changed('player_id')) {
+        L.text = who(n.player_id) ? `Made ${who(n.player_id)} the ${title} instead of ${who(o.player_id) ?? 'nobody'}, ${when}` : `Left out the ${title}, ${when} (it was ${who(o.player_id) ?? 'nobody'})`;
+      } else if (changed('approved_at')) {
+        L.text = n.approved_at ? `Approved ${who(now.player_id) ?? 'nobody'} as the ${title}, ${when}` : `Took the ${title}, ${when}, off the site`;
+      } else L.text = `Changed the ${title} pick, ${when}`;
       break;
     }
     case 'league_members': {

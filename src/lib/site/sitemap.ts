@@ -12,7 +12,7 @@ import { newsList } from './news';
 
 const PAGES: [string, number][] = [
   ['/', 1], ['/scores', 0.9], ['/schedule', 0.8], ['/standings', 0.8], ['/stats', 0.7], ['/teams', 0.7],
-  ['/playoffs', 0.6], ['/news', 0.7], ['/records', 0.5], ['/awards', 0.5], ['/transactions', 0.5], ['/about', 0.4],
+  ['/playoffs', 0.6], ['/news', 0.7], ['/records', 0.5], ['/awards', 0.5], ['/players-of-the-week', 0.5], ['/transactions', 0.5], ['/about', 0.4],
   ['/suspensions', 0.4], ['/lists', 0.4], ['/seasons', 0.5],
 ];
 /** A past season's pages, by ?season= */

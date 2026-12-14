@@ -14,7 +14,9 @@
 | League rules, playoff format, clinching | Yes |
 | Suspensions, penalty review, incident reports | Yes |
 | Officials, crews, signed game sheets | Yes |
-| Game recaps (template or Claude) | Yes |
+| Game recaps (template or Claude) | Yes, with the score picture on every recap |
+| Players of the week and month | Yes: forward, defence, rookie and goalie picked from the stats, approved by the league before they show |
+| Penalty served by another player | Yes, for any penalty, on the game sheet, box score and API |
 | Score pictures for social media | Yes: every game link shows one; wide and square downloads |
 | Records book | Yes: career, season and game records, regular season and playoffs |
 | Awards | Yes: filled in from the stats, or named by the league |
@@ -43,6 +45,8 @@
    site's three addresses.
 4. **Push on iPhone** needs the site added to the Home Screen (iOS 16.4 or later); a short guide
    for fans.
+5. **Players of the week on social media**: a square picture of each week's picks, like the score
+   pictures, to download or post.
 
 ## Before going live
 

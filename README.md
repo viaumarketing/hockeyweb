@@ -14,7 +14,10 @@ A platform for hockey leagues: many leagues on one site, live scoring, stats, ga
 - It works on a league's own subdomain or domain. A team can have a domain of its own.
 - Pages update live while games are on, with no refresh.
 - Every game link shows a picture of the score when it is shared, and leagues can download it for
-  Instagram, Facebook or X.
+  Instagram, Facebook or X. Game recaps carry the same picture, in the news, on the home page and
+  in the final-score email.
+- Players of the week and of the month: a forward, a defenceman, a rookie and a goalie, on their
+  own page, on the home page and on each player's page.
 - One account across every league: follow teams, get a game-day email and finals, and see "My
   Hockey" on a phone.
 - Live games and replays, unlocked by a package (one league, a bundle, or every league), a pass
@@ -36,12 +39,16 @@ A platform for hockey leagues: many leagues on one site, live scoring, stats, ga
 - Discipline: suspensions, a penalty review list and referees' incident reports.
 - Trades (two to four teams, with undo), waivers with the league's own rule, protected and
   affiliate lists, and awards that fill in from the stats.
+- Players of the week and month picked by the stats when each week (Monday to Sunday) or month
+  ends. The league's admins get an email, swap any pick they like, and approve them: nothing shows
+  on the site before that. Either can be turned off.
 - Cameras and video, its own passes and packages, sales and watch-time reports, and a history of
   every change.
 
 **For scorekeepers**
 - A start page (`/score`) with today's games, then a tablet console for the clock, goals,
-  assists, penalties, shots, goalies and shootouts, and the numbers the league keeps for each
+  assists, penalties (with the player serving it, when someone else does), shots, goalies and
+  shootouts, and the numbers the league keeps for each
   player (time on ice, hits, blocked shots, faceoffs, takeaways, giveaways). It asks only for the
   stats the league has turned on, and keeps working through a weak connection.
 - A signed game sheet, and a recap written when the game goes final (by a template, or by Claude

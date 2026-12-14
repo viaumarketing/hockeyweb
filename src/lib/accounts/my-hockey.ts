@@ -3,7 +3,7 @@
 import 'server-only';
 import { and, desc, eq, inArray, isNull, lte, or } from 'drizzle-orm';
 import { db } from '@/db';
-import { leagues as leaguesTable, news, teams, videos } from '@/db/schema';
+import { games, leagues as leaguesTable, news, teams, videos } from '@/db/schema';
 import { toSummary, type GameSummary } from '@/components/hockey/summary';
 import type { Viewer } from '@/lib/auth/permissions';
 import { entitlementsFor, packagesCovering, videoAccess, type Access, type Entitlement, type PackageOffer } from '@/lib/commerce/access';
@@ -34,6 +34,9 @@ export interface NewsItem {
   title: string;
   summary: string | null;
   imageKey: string | null;
+  kind: string;
+  gameId: number | null;
+  gameVersion: number | null;
   publishedAt: Date | null;
   href: string;
   league: string;
@@ -162,10 +165,12 @@ export async function loadMyHockey(viewer: Viewer, userTz: string | null): Promi
   // news: the teams' own stories and league-wide ones from their leagues
   const newsRows = leagues.length ? await db.select({
     id: news.id, slug: news.slug, title: news.title, summary: news.summary, imageKey: news.imageKey, publishedAt: news.publishedAt,
+    kind: news.kind, gameId: news.gameId, gameVersion: games.version,
     leagueSlug: leaguesTable.slug, leagueName: leaguesTable.name, teamCity: teams.city, teamName: teams.name,
   }).from(news)
     .innerJoin(leaguesTable, eq(leaguesTable.id, news.leagueId))
     .leftJoin(teams, eq(teams.id, news.teamId))
+    .leftJoin(games, eq(games.id, news.gameId))
     .where(and(
       inArray(news.leagueId, leagues.map(l => l.id)), eq(news.status, 'published'), lte(news.publishedAt, new Date()),
       teamIds.size ? or(isNull(news.teamId), inArray(news.teamId, [...teamIds]), inArray(news.leagueId, leagueFollowIds.length ? leagueFollowIds : [-1])) : undefined,
@@ -193,7 +198,7 @@ export async function loadMyHockey(viewer: Viewer, userTz: string | null): Promi
     cards,
     strips,
     news: newsRows.map(n => ({
-      id: n.id, title: n.title, summary: n.summary, imageKey: n.imageKey, publishedAt: n.publishedAt,
+      id: n.id, title: n.title, summary: n.summary, imageKey: n.imageKey, kind: n.kind, gameId: n.gameId, gameVersion: n.gameVersion, publishedAt: n.publishedAt,
       href: `/${n.leagueSlug}/news/${n.slug}`, league: n.leagueName, team: n.teamName ? `${n.teamCity} ${n.teamName}` : null,
     })),
     watch,

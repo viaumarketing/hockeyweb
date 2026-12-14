@@ -29,8 +29,8 @@ async function fan(opts: { verified?: boolean; tz?: string } = {}): Promise<User
   if (opts.tz) await updateProfile(u.id, { name: u.name, timezone: opts.tz });
   return u;
 }
-async function mails(to: string, kind: string): Promise<{ subject: string; body_text: string }[]> {
-  const { rows } = await pool.query('select subject, body_text from email_log where to_addr = $1 and kind = $2 order by id', [to, kind]);
+async function mails(to: string, kind: string): Promise<{ subject: string; body_text: string; body_html: string | null }[]> {
+  const { rows } = await pool.query('select subject, body_text, body_html from email_log where to_addr = $1 and kind = $2 order by id', [to, kind]);
   return rows;
 }
 type G = { id: number; date: string; time: string | null; home_team_id: number; away_team_id: number };
@@ -54,6 +54,10 @@ describe.skipIf(!ready)('final-score emails', () => {
     expect((await sendFinalEmails(g.id, evening + 4 * DAY)).sent).toBe(0); // days later: old news
     expect((await sendFinalEmails(g.id, evening)).sent).toBeGreaterThanOrEqual(2);
     expect((await sendFinalEmails(g.id, evening)).sent).toBe(0); // a retried job sends nothing twice
+    const [sent] = await mails(a.email, 'alert-finals');
+    expect(sent).toBeTruthy();
+    // the final score as a picture, under the heading
+    expect(sent.body_html ?? '').toContain(`/api/og/game/${g.id}`);
     expect(await mails(a.email, 'alert-finals')).toHaveLength(1);
     expect(await mails(b.email, 'alert-finals')).toHaveLength(1);
     expect(await mails(quiet.email, 'alert-finals')).toHaveLength(0);

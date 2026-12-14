@@ -33,8 +33,30 @@ export interface LeagueSettings {
   waivers?: Record<string, unknown>;
   /** Who must use two-step sign-in for the office: its admins, or its whole staff (src/lib/accounts/twostep-rule.ts). */
   twoStepRequired?: 'admin' | 'all';
+  /** Players of the week and month picked from the stats for the league to approve (on unless turned off). */
+  stars?: { week?: boolean; month?: boolean };
   /** Free-form extras a module keeps for itself. */
   [key: string]: unknown;
+}
+
+/** The period's numbers behind a player of the week or month (src/lib/people/stars.ts). */
+export interface StarLine {
+  gp: number;
+  g?: number;
+  a?: number;
+  pts?: number;
+  pm?: number;
+  gwg?: number;
+  ppg?: number;
+  shg?: number;
+  w?: number;
+  l?: number;
+  otl?: number;
+  so?: number;
+  sa?: number;
+  ga?: number;
+  svPct?: number | null;
+  gaa?: number | null;
 }
 
 export interface SocialLinks {

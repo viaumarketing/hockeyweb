@@ -8,6 +8,7 @@ import { sponsors } from '@/db/schema';
 import { platformName } from '@/lib/commerce/settings';
 import { env } from '@/lib/env';
 import { href, type Site } from '@/lib/leagues';
+import { starsOn } from '@/lib/people/star-rules';
 import { mediaUrl } from '@/lib/storage-url';
 import { LeagueMark } from './LeagueMark';
 
@@ -35,6 +36,7 @@ export async function LeagueFooter({ site }: { site: Site }) {
       links: [
         { label: 'Records', to: href(site, '/records') },
         { label: 'Awards', to: href(site, '/awards') },
+        ...(starsOn(league, 'week') || starsOn(league, 'month') ? [{ label: starsOn(league, 'week') ? 'Players of the week' : 'Players of the month', to: href(site, `/players-of-the-week${starsOn(league, 'week') ? '' : '?period=month'}`) }] : []),
         { label: 'Season archive', to: href(site, '/seasons') },
         { label: 'Suspensions', to: href(site, '/suspensions') },
         { label: 'Player lists', to: href(site, '/lists') },

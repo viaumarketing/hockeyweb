@@ -8,6 +8,7 @@ import { onGameEvent } from '@/lib/game-events';
 import { defineJob, enqueue } from '@/lib/jobs';
 import { sendDailyReports } from '@/lib/people/daily-report';
 import { reviewAlert, sweepOfficeAlerts } from '@/lib/people/staff-alerts';
+import { suggestDueStars } from '@/lib/people/stars';
 import { settleWaivers } from '@/lib/people/waivers';
 
 // ---------------------------------------------------------------------------------------------
@@ -98,5 +99,20 @@ defineJob({
       invalidateLeague(leagueId);
       await sweepOfficeAlerts(new Date(), leagueId);
     }
+  },
+});
+
+// ---------------------------------------------------------------------------------------------
+// Players of the week and month: the week (Monday to Sunday) and the month that just ended are
+// picked from the stats for each league's office to approve, and kept up to date with games scored
+// late until it does. The league's admins hear when a period's picks are ready.
+// ---------------------------------------------------------------------------------------------
+
+defineJob({
+  name: 'people.stars',
+  cron: '41 */3 * * *',
+  retryLimit: 0,
+  async run() {
+    await suggestDueStars();
   },
 });

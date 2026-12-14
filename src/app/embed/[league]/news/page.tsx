@@ -8,7 +8,7 @@ import { embedLimit, showHeader } from '@/lib/site/embed';
 import { newsList } from '@/lib/site/news';
 import { one } from '@/lib/site/params';
 import { findTeam } from '@/lib/site/teams';
-import { mediaUrl } from '@/lib/storage-url';
+import { storyImage } from '@/lib/site/story-image';
 
 export const metadata: Metadata = { title: 'News' };
 
@@ -31,7 +31,7 @@ export default async function EmbedNews({ params, searchParams }: PageProps<'/em
       ) : (
         <ul className="divide-y divide-slate-100">
           {stories.map(n => {
-            const img = mediaUrl(n.imageKey);
+            const img = storyImage(n);
             return (
               <li key={n.id}>
                 <a href={`${site}/news/${n.slug}`} target="_blank" rel="noopener" className="group flex gap-3 px-3 py-2.5 hover:bg-slate-50">

@@ -1,11 +1,12 @@
 // What needs the league office's attention right now, for the counts in the office menu and the
 // dashboard: trades waiting for the league or a team, waiver claims to decide or to make, the next
-// playoff round, incident reports, game sheets left unsigned, a live draft and fans watching live.
+// playoff round, incident reports, game sheets left unsigned, players of the week or month to
+// approve, a live draft and fans watching live.
 // One cached read per league (kept a minute, dropped when the league changes).
 import 'server-only';
 import { and, eq, gt, gte, inArray, isNotNull, isNull, lt, lte, sql } from 'drizzle-orm';
 import { db } from '@/db';
-import { drafts, games, teams, trades, tradeTeams, videoViews, waiverClaims, waivers } from '@/db/schema';
+import { drafts, games, starPicks, teams, trades, tradeTeams, videoViews, waiverClaims, waivers } from '@/db/schema';
 import { cached, scopes } from '@/lib/cache';
 import { addDays, todayIn } from '@/lib/dates';
 import type { League, SeasonRow } from '@/lib/leagues';
@@ -29,6 +30,8 @@ export interface Attention {
   unsignedSheets: number;
   /** every series of the last round is over and no champion yet */
   nextRound: boolean;
+  /** weeks and months whose players of the week (or month) wait for the league's approval */
+  starsToApprove: { week: number; month: number };
   liveDraft: { id: number; name: string; slug: string } | null;
   /** people watching live video now */
   watching: number;
@@ -38,7 +41,7 @@ const UNSIGNED_AFTER_DAYS = 7;
 
 async function compute(league: League, season: SeasonRow | null, now: Date): Promise<Attention> {
   const today = todayIn(league.timezone, now);
-  const [approve, answer, decide, open, teamRows, reports, reviews, live, watching, unsigned, signedAny, playoffs] = await Promise.all([
+  const [approve, answer, decide, open, teamRows, reports, reviews, live, watching, unsigned, signedAny, playoffs, stars] = await Promise.all([
     db.select({ n: sql<number>`count(*)`.mapWith(Number) }).from(trades).where(and(eq(trades.leagueId, league.id), eq(trades.status, 'league'))),
     db.select({ teamId: tradeTeams.teamId, n: sql<number>`count(*)`.mapWith(Number) }).from(tradeTeams).innerJoin(trades, eq(trades.id, tradeTeams.tradeId))
       .where(and(eq(trades.leagueId, league.id), eq(trades.status, 'pending'), eq(tradeTeams.status, 'pending'))).groupBy(tradeTeams.teamId),
@@ -60,6 +63,8 @@ async function compute(league: League, season: SeasonRow | null, now: Date): Pro
     )) : [],
     season ? db.select({ id: games.id }).from(games).where(and(eq(games.seasonId, season.id), isNotNull(games.officialAt))).limit(1) : [],
     season ? playoffState(league, season).catch(() => null) : null,
+    db.selectDistinct({ period: starPicks.period, start: starPicks.startsOn }).from(starPicks)
+      .where(and(eq(starPicks.leagueId, league.id), isNull(starPicks.approvedAt), isNotNull(starPicks.playerId), gte(starPicks.endsOn, addDays(today, -60)))),
   ]);
   const claimable: Record<number, number> = {};
   for (const w of open) {
@@ -74,6 +79,10 @@ async function compute(league: League, season: SeasonRow | null, now: Date): Pro
     reviewPenalties: reviews,
     unsignedSheets: signedAny.length ? unsigned[0]?.n ?? 0 : 0,
     nextRound: !!playoffs && playoffs.started && playoffs.roundDone && !playoffs.champion,
+    starsToApprove: {
+      week: league.settings?.stars?.week === false ? 0 : stars.filter(r => r.period === 'week').length,
+      month: league.settings?.stars?.month === false ? 0 : stars.filter(r => r.period === 'month').length,
+    },
     liveDraft: live[0] ?? null,
     watching: watching[0]?.n ?? 0,
   };
@@ -100,6 +109,7 @@ export function officeBadges(a: Attention, who: Who): Record<string, string | nu
   if (who.isAdmin) {
     if (a.nextRound) b.playoffs = '!';
     if (a.openReports + a.reviewPenalties) b.discipline = a.openReports + a.reviewPenalties;
+    if (a.starsToApprove.week + a.starsToApprove.month) b.awards = a.starsToApprove.week + a.starsToApprove.month;
   }
   if ((who.isAdmin || who.isScorekeeper) && a.unsignedSheets) b.games = a.unsignedSheets;
   if (a.liveDraft) b.drafts = 'Live';
@@ -139,6 +149,13 @@ export function attentionItems(a: Attention, who: Who, base: string): ActionItem
   if ((who.isAdmin || who.isScorekeeper) && a.unsignedSheets) {
     items.push({ key: 'unsigned', tone: 'warning', count: a.unsignedSheets, href: `${base}/games?status=unsigned`,
       title: `${plural(a.unsignedSheets, 'game sheet')} not signed`, detail: `Final for more than ${UNSIGNED_AFTER_DAYS} days and still waiting for the sign-off.` });
+  }
+  for (const period of ['week', 'month'] as const) {
+    const n = a.starsToApprove[period];
+    if (!who.isAdmin || !n) continue;
+    items.push({ key: `stars-${period}`, tone: 'info', count: n, href: `${base}/awards/stars${period === 'month' ? '?period=month' : ''}`,
+      title: n === 1 ? `Players of the ${period} to approve` : `Players of the ${period} to approve: ${n} ${period}s`,
+      detail: 'The stats picked them: check them, swap any you like, and approve them for the site.' });
   }
   if (a.liveDraft) {
     items.push({ key: 'draft', tone: 'info', count: 1, href: `${base}/drafts`, title: `${a.liveDraft.name} is live`, detail: 'The draft is on now.' });

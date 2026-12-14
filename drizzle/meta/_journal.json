@@ -64,6 +64,13 @@
       "when": 1797203935847,
       "tag": "0008_rookies_penalty_links",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797206732793,
+      "tag": "0009_star_picks",
+      "breakpoints": true
     }
   ]
 }

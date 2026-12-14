@@ -36,7 +36,7 @@ export const EXPORT_PARTS: ExportPart[] = [
   own('player_lists'), own('list_entries'), own('waivers'), child('waiver_claims', 'waiver_id', 'waivers'),
   own('trades'), child('trade_teams', 'trade_id', 'trades'), child('trade_items', 'trade_id', 'trades'),
   own('drafts'), child('draft_order', 'draft_id', 'drafts'), child('draft_prospects', 'draft_id', 'drafts'), child('draft_picks', 'draft_id', 'drafts'),
-  own('award_types'), own('awards'), own('news'), own('recaps'), own('sponsors'), own('media_files'), own('league_domains'),
+  own('award_types'), own('awards'), own('star_picks'), own('news'), own('recaps'), own('sponsors'), own('media_files'), own('league_domains'),
   own('videos'), own('cameras', ['ingest', 'input_id', 'old_inputs']),
   { table: 'packages', key: 'owner_league_id' }, child('package_prices', 'package_id', 'packages', 'owner_league_id'),
 ];

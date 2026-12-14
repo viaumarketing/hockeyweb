@@ -43,6 +43,8 @@ export interface MessageParts {
   lines?: string[];
   sections?: { title: string; items: string[] }[];
   button?: { label: string; url: string };
+  /** a picture under the heading (a game's score picture): an absolute address */
+  image?: { url: string; alt: string; width: number; height: number } | null;
   after?: string[];
   /** the page that turns this kind of email off (alerts), linked at the bottom */
   unsubscribe?: string | null;
@@ -54,7 +56,7 @@ const LOGO_W = Math.round((LOGO_H * BRAND.logo.width) / BRAND.logo.height);
 
 /** One plain layout for every message. Values are escaped here; pass plain text. */
 export function compose(brand: Brand, m: MessageParts): { html: string; text: string } {
-  const { heading, lines = [], sections = [], button, after = [], unsubscribe } = m;
+  const { heading, lines = [], sections = [], button, image, after = [], unsubscribe } = m;
   const p = (t: string) => `<p style="margin:0 0 14px;font-size:15px;line-height:1.55;color:#1e293b">${esc(t)}</p>`;
   const sec = (x: { title: string; items: string[] }) =>
     `<h2 style="margin:22px 0 8px;font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:${brand.primary}">${esc(x.title)}</h2>`
@@ -67,6 +69,7 @@ export function compose(brand: Brand, m: MessageParts): { html: string; text: st
     : esc(brand.name)}</td></tr>
 <tr><td style="padding:26px 24px 10px">
 <h1 style="margin:0 0 16px;font-size:22px;color:#0f172a">${esc(heading)}</h1>
+${image ? `<p style="margin:0 0 16px"><img src="${esc(image.url)}" width="472" height="${Math.round((472 * image.height) / image.width)}" alt="${esc(image.alt)}" style="display:block;border:0;width:100%;max-width:472px;height:auto;border-radius:8px"></p>` : ''}
 ${lines.map(p).join('\n')}
 ${sections.map(sec).join('\n')}
 ${button ? `<p style="margin:22px 0"><a href="${esc(button.url)}" style="display:inline-block;background:${brand.accent};color:#ffffff;text-decoration:none;font-weight:bold;padding:12px 22px;border-radius:8px">${esc(button.label)}</a></p>

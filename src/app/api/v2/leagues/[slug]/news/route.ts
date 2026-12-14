@@ -3,7 +3,7 @@ import { leagueAbsoluteUrl } from '@/lib/leagues';
 import { absolute, ApiError, apiLeague, intQuery, json, preflight, route, teamJson } from '@/lib/site/api';
 import { newsList } from '@/lib/site/news';
 import { findTeam } from '@/lib/site/teams';
-import { mediaUrl } from '@/lib/storage-url';
+import { storyImage } from '@/lib/site/story-image';
 
 export const dynamic = 'force-dynamic';
 export const OPTIONS = preflight;
@@ -23,7 +23,7 @@ export const GET = route<{ slug: string }>(async (url, { slug }) => {
     news: items.slice(0, limit).map(n => ({
       id: n.id, slug: n.slug, title: n.title, summary: n.summary, kind: n.kind, author: n.author,
       publishedAt: n.publishedAt ? n.publishedAt.toISOString() : null,
-      image: absolute(mediaUrl(n.imageKey)), team: n.team ? teamJson(n.team) : null, gameId: n.gameId,
+      image: absolute(storyImage(n)), team: n.team ? teamJson(n.team) : null, gameId: n.gameId,
       url: `${site}/news/${n.slug}`,
     })),
     more: items.length > limit,

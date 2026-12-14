@@ -15,6 +15,7 @@ import { NewsFeature, NewsRow, NewsTile } from '@/components/site/NewsCard';
 import { ScoreCard } from '@/components/site/ScoreCard';
 import { Page, SectionTitle } from '@/components/site/Section';
 import { StandingsTable } from '@/components/site/StandingsTable';
+import { StarCard } from '@/components/site/StarCards';
 import { TeamSiteHome } from '@/components/site/teamsite/TeamSiteHome';
 import { Empty } from '@/components/ui/Empty';
 import { DAYS, addDays, dayOfWeek, formatDay, formatTime, todayIn } from '@/lib/dates';
@@ -23,6 +24,8 @@ import { clinchFor, gamesAround, leadersFor, leagueTeams, standingsFor, type Sch
 import { statShown } from '@/lib/hockey/stat-catalog';
 import { getCurrentSeason, href, resolveSite } from '@/lib/leagues';
 import { leagueFeatures } from '@/lib/leagues/features';
+import { PERIOD_TITLE } from '@/lib/people/star-rules';
+import { latestStars } from '@/lib/people/stars';
 import { newsList } from '@/lib/site/news';
 import { withExtras } from '@/lib/site/scores';
 import { findTeam } from '@/lib/site/teams';
@@ -81,7 +84,7 @@ export default async function LeagueHome({ params }: PageProps<'/[league]'>) {
   const season = await getCurrentSeason(league.id);
   const today = todayIn(league.timezone);
   const regulation = league.rules.periods.count;
-  const [around, sd, clinch, leaders, stories, features, teamRows] = await Promise.all([
+  const [around, sd, clinch, leaders, stories, features, teamRows, lastStars] = await Promise.all([
     gamesAround(league, season?.id ?? null, { back: 7, ahead: 10 }),
     season ? standingsFor(league, season.id) : null,
     season ? clinchFor(league, season.id) : null,
@@ -89,7 +92,10 @@ export default async function LeagueHome({ params }: PageProps<'/[league]'>) {
     newsList(league.id, { limit: 8 }),
     leagueFeatures(league.id, season?.id ?? null),
     leagueTeams(league.id),
+    latestStars(league),
   ]);
+  // the latest players of the week (or month), while they're recent
+  const stars = lastStars && lastStars.end >= addDays(today, lastStars.period === 'week' ? -21 : -45) ? lastStars : null;
 
   const gameHref = (id: number) => href(site, `/games/${id}`);
   const card = (g: (typeof around)[number]) => toSummary(g, gameHref(g.id), regulation);
@@ -163,6 +169,17 @@ export default async function LeagueHome({ params }: PageProps<'/[league]'>) {
                   {results.map(g => (
                     <ScoreCard key={g.id} g={g} gameHref={gameHref(g.id)} watchHref={features.hasVideo ? `${gameHref(g.id)}#video` : null} regulation={regulation} showDate />
                   ))}
+                </div>
+              </section>
+            )}
+
+            {stars && (
+              <section aria-labelledby="stars-title">
+                <SectionTitle id="stars-title" title={PERIOD_TITLE[stars.period]}
+                  action={<Link href={href(site, `/players-of-the-week${stars.period === 'month' ? '?period=month' : ''}`)} className="text-slate-700 hover:underline">All of them</Link>} />
+                <p className="-mt-1 mb-3 text-sm font-semibold text-slate-500">{stars.name}</p>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {stars.picks.map(p => <StarCard key={p.slot} site={site} pick={p} period={stars.period} compact />)}
                 </div>
               </section>
             )}

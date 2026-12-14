@@ -115,6 +115,17 @@ describe('penalties', () => {
     expect(r.effects[0].kind).toBe('penalty');
   });
 
+  it('keeps who serves any penalty for the player who took it, but never that player', () => {
+    const r = run(liveGame(), { type: 'penalty.add', teamId: A, period: 1, elapsed: 300, playerId: 201, infraction: 'Tripping', pim: 2, servedById: 202 });
+    expect(r.sheet.events.at(-1)).toMatchObject({ type: 'penalty', playerId: 201, servedById: 202 });
+    const same = run(liveGame(), { type: 'penalty.add', teamId: A, period: 1, elapsed: 300, playerId: 201, infraction: 'Tripping', pim: 2, servedById: 201 });
+    expect(same.sheet.events.at(-1)).toMatchObject({ playerId: 201, servedById: null });
+    fails(liveGame(), { type: 'penalty.add', teamId: A, period: 1, elapsed: 300, playerId: 201, infraction: 'Tripping', pim: 2, servedById: 101 }, /not on that team/);
+    // taken back off: the player serves it himself again
+    const id = r.sheet.events.at(-1)!.id;
+    expect(run(r.sheet, { type: 'event.update', eventId: id, patch: { servedById: null } }).sheet.events.at(-1)).toMatchObject({ playerId: 201, servedById: null });
+  });
+
   it('knows the penalties a league connects to one', () => {
     expect(linkedExtras(rules, 'fighting', 3)).toEqual([{ penaltyClassId: 5, infraction: 'fighting' }]);
     expect(linkedExtras(rules, 'Fighting', 1)).toEqual([]); // a fighting minor comes alone

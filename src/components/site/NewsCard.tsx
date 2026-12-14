@@ -5,10 +5,10 @@ import { TeamLogo } from '@/components/hockey/TeamLogo';
 import { cx } from '@/lib/cx';
 import { relativeTime } from '@/lib/dates';
 import type { NewsItem } from '@/lib/site/news';
-import { mediaUrl } from '@/lib/storage-url';
+import { isScorePicture, storyImage } from '@/lib/site/story-image';
 
 function Picture({ item, logo = 56, className }: { item: NewsItem; logo?: number; className?: string }) {
-  const url = mediaUrl(item.imageKey);
+  const url = storyImage(item);
   if (url) {
     // eslint-disable-next-line @next/next/no-img-element
     return <img src={url} alt="" loading="lazy" className={cx('h-full w-full object-cover', className)} />;
@@ -44,11 +44,13 @@ function Meta({ item, onDark }: { item: NewsItem; onDark?: boolean }) {
 
 /** The lead story: its photo large with the headline set over it, or the headline on the league's colour. */
 export function NewsFeature({ item, href }: { item: NewsItem; href: string }) {
-  const url = mediaUrl(item.imageKey);
+  const url = storyImage(item);
+  // a recap's score picture carries the score: the headline goes under it, not over it
+  const score = isScorePicture(item);
   return (
     <Link href={href} className="group relative block overflow-hidden rounded-card bg-brand-deep text-white">
       {url ? (
-        <div className="aspect-[16/10] sm:aspect-[16/9]">
+        <div className={score ? 'aspect-[1200/630]' : 'aspect-[16/10] sm:aspect-[16/9]'}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={url} alt="" className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.015]" />
         </div>
@@ -63,7 +65,7 @@ export function NewsFeature({ item, href }: { item: NewsItem; href: string }) {
           <div className="absolute inset-0 bg-gradient-to-t from-brand-deep via-brand-deep/40 to-transparent" />
         </div>
       )}
-      <div className={cx('absolute inset-x-0 bottom-0 p-5 sm:p-8', url && 'bg-gradient-to-t from-black/90 via-black/55 to-transparent pt-24')}>
+      <div className={cx(score ? 'relative p-5 sm:p-8' : 'absolute inset-x-0 bottom-0 p-5 sm:p-8', url && !score && 'bg-gradient-to-t from-black/90 via-black/55 to-transparent pt-24')}>
         <Meta item={item} onDark />
         <h3 className="mt-2 max-w-3xl text-[1.75rem] leading-[1.05] font-extrabold font-stretch-semi-condensed text-balance group-hover:underline sm:text-[2.5rem]">{item.title}</h3>
         {item.summary && <p className="mt-3 line-clamp-2 hidden max-w-2xl text-white/85 sm:block">{item.summary}</p>}

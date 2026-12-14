@@ -16,6 +16,7 @@ import { cached, invalidateLeague, scopes } from '@/lib/cache';
 import { leaguePlayers } from '@/lib/hockey/queries';
 import { href, listSeasons, pickSeason, type Site } from '@/lib/leagues';
 import { awardHistory, ensureAwards, seasonAwards, type SeasonAward, type Winner } from '@/lib/people/awards';
+import { starsOn } from '@/lib/people/star-rules';
 import { intParam, siteOr404 } from '@/lib/site/params';
 
 export async function generateMetadata({ params }: PageProps<'/[league]/awards'>): Promise<Metadata> {
@@ -125,7 +126,16 @@ export default async function AwardsPage({ params, searchParams }: PageProps<'/[
       <PageHeader
         title="Awards"
         subtitle={season?.name}
-        actions={season && seasons.length > 1 ? <FilterForm action={href(site, '/awards')}><SeasonSelect seasons={seasons} value={season.id} /></FilterForm> : undefined}
+        actions={(
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+            {(starsOn(league, 'week') || starsOn(league, 'month')) && (
+              <Link href={href(site, `/players-of-the-week${qs({ period: starsOn(league, 'week') ? null : 'month', season: seasonParam })}`)} className="text-sm font-semibold text-brand hover:underline">
+                {starsOn(league, 'week') ? 'Players of the week' : 'Players of the month'}
+              </Link>
+            )}
+            {season && seasons.length > 1 && <FilterForm action={href(site, '/awards')}><SeasonSelect seasons={seasons} value={season.id} /></FilterForm>}
+          </div>
+        )}
       />
       {list.length === 0 ? (
         <Empty icon={<Award />} title={season ? 'No awards this season' : 'No season yet'}>

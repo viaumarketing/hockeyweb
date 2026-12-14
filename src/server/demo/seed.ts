@@ -20,6 +20,7 @@ import { createDefaultPenalties, DEFAULT_TYPES } from '@/lib/hockey/penalties';
 import { playerSearchName } from '@/lib/text';
 import { writeRecap } from '@/lib/scoring/recap';
 import type { DemoContext } from './context';
+import { seedDemoStars, upgradeDemoStars } from './stars';
 import * as accountsDemo from './modules/accounts';
 import * as billingDemo from './modules/billing';
 import * as commerceDemo from './modules/commerce';
@@ -183,6 +184,7 @@ export async function seedDemo(): Promise<void> {
   const t0 = Date.now();
   const passwordHash = await hashPassword(DEMO_PASSWORD);
   const recapGames: number[] = [];
+  const builtIds: number[] = [];
   await db.transaction(async tx => {
     // ---- people ----
     const mk = async (email: string, name: string, platformRole: string | null = null) => {
@@ -206,6 +208,7 @@ export async function seedDemo(): Promise<void> {
     for (const [li, def] of LEAGUES.entries()) {
       const built = await buildLeague(tx, def, { sortOrder: li, liveAt: li < 2 ? '13:00' : null, editorId, social: true, freeVideo: false, splitRounds: false });
       leagueIds.push(built.leagueId);
+      builtIds.push(built.leagueId);
       if (li === 0) firstTeamOfFirstLeague = built.teamIds[0];
       followTeams.push({ teamId: built.teamIds[1], leagueId: built.leagueId });
       if (built.lastFinal) recapGames.push(built.lastFinal);
@@ -278,6 +281,8 @@ export async function seedDemo(): Promise<void> {
       console.warn(`[demo] no recap for game ${gameId}: ${(err as Error).message}`);
     }
   }
+  // players of the week and month, from the games just played
+  for (const id of builtIds) await seedDemoStars(id);
   console.log(`[demo] demo leagues loaded in ${Date.now() - t0} ms (sign in as owner@example.com, commissioner@example.com, scorekeeper@example.com, coach@example.com or fan@example.com with the password "${DEMO_PASSWORD}")`);
 }
 
@@ -332,12 +337,16 @@ export async function seedShowcase(slug: string): Promise<{ loaded: boolean; lea
     const t1 = Date.now();
     const roles = await upgradeShowcaseRoles(built.leagueId);
     if (roles) console.log(`[demo-league] ${def.name}: ${roles.rookies} rookies, ${roles.assistants} assistant captains and ${roles.fights} fight misconducts added in ${Date.now() - t1} ms`);
+    const t2 = Date.now();
+    const stars = await upgradeDemoStars(built.leagueId).catch(err => { console.warn(`[demo-league] no players of the week: ${(err as Error).message}`); return null; });
+    if (stars) console.log(`[demo-league] ${def.name}: players of the week and month picked for ${stars} weeks and months in ${Date.now() - t2} ms`);
     return { loaded: false, leagueId: built.leagueId };
   }
   if (built.lastFinal) {
     await writeRecap(built.lastFinal, { create: true })
       .catch(err => console.warn(`[demo-league] no recap for game ${built.lastFinal}: ${(err as Error).message}`));
   }
+  await seedDemoStars(built.leagueId).catch(err => console.warn(`[demo-league] no players of the week: ${(err as Error).message}`));
   console.log(`[demo-league] ${def.name} loaded at /${slug} in ${Date.now() - t0} ms`);
   return { loaded: true, leagueId: built.leagueId };
 }

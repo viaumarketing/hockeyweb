@@ -92,6 +92,7 @@ export const ALERT_KINDS: Record<string, string> = {
   'office-waiver': 'Office: waivers',
   'office-suspension': 'Office: suspension',
   'office-review': 'Office: penalty to review',
+  'office-stars': 'Office: players of the week or month to approve',
   'discipline-review': 'Office: penalty to review',
   report: 'Daily report',
   test: 'Test alert',

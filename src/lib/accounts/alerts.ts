@@ -12,7 +12,8 @@ import { hmac, safeEqual } from '@/lib/auth/tokens';
 import { addDays, formatDay, formatTime, localParts, todayIn } from '@/lib/dates';
 import { env } from '@/lib/env';
 import { leagueAbsoluteUrl } from '@/lib/leagues';
-import { mailConfigured, sendMail } from '@/lib/mail';
+import { mailConfigured, sendMail, type MessageParts } from '@/lib/mail';
+import { scorePicture } from '@/lib/site/story-image';
 import { teamName } from '@/lib/text';
 import { platformKey } from './keys';
 
@@ -162,10 +163,10 @@ async function followersWanting(teamIds: number[], pref: EmailPref): Promise<Fan
   return rows.filter(r => deliverable(r.email));
 }
 
-async function sendAlert(fan: Fan, kind: EmailAlertKind, m: { subject: string; heading: string; lines: string[]; sections?: { title: string; items: string[] }[]; button?: { label: string; url: string }; leagueId?: number | null }) {
+async function sendAlert(fan: Fan, kind: EmailAlertKind, m: { subject: string; heading: string; lines: string[]; sections?: { title: string; items: string[] }[]; button?: { label: string; url: string }; image?: MessageParts['image']; leagueId?: number | null }) {
   await sendMail({
     to: fan.email, userId: fan.id, kind: `alert-${kind}`, leagueId: m.leagueId ?? null,
-    subject: m.subject, heading: m.heading, lines: m.lines, sections: m.sections, button: m.button,
+    subject: m.subject, heading: m.heading, lines: m.lines, sections: m.sections, button: m.button, image: m.image,
     unsubscribe: unsubscribeUrl(await unsubscribeToken(fan.id, kind)),
   });
 }
@@ -241,6 +242,8 @@ export async function sendFinalEmails(gameId: number, now = Date.now()): Promise
   if (!fans.length) return { sent: 0 };
   const f = await finalStory(x);
   const url = await leagueAbsoluteUrl(x.league, `/games/${x.g.id}`);
+  // the score picture the game's link shows, under the heading (served from the platform's own address)
+  const picture = `${env.appUrl}${scorePicture(x.g.id, { version: x.g.version })}`;
   let sent = 0;
   for (const fan of fans) {
     const key = `final:${x.g.id}:u${fan.id}`;
@@ -248,6 +251,7 @@ export async function sendFinalEmails(gameId: number, now = Date.now()): Promise
     try {
       await sendAlert(fan, 'finals', {
         leagueId: x.league.id, subject: f.title, heading: f.title,
+        image: { url: picture, alt: f.title, width: 1200, height: 630 },
         lines: [`${teamName(x.away)} at ${teamName(x.home)}, ${formatDay(x.g.date, 'long')}.`, ...f.lines, ...(f.scorers.length ? [`Goals: ${f.scorers.join(' · ')}`] : [])],
         button: { label: 'See the box score', url },
       });

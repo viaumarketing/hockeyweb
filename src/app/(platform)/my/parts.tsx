@@ -12,7 +12,7 @@ import { packagesUrl } from '@/lib/commerce/access';
 import { cx } from '@/lib/cx';
 import { formatDay, formatTime, relativeTime } from '@/lib/dates';
 import { intervalLabel, formatMoney } from '@/lib/money';
-import { mediaUrl } from '@/lib/storage-url';
+import { storyImage } from '@/lib/site/story-image';
 import { ordinal } from '@/lib/text';
 
 export function Section({ id, title, icon, action, children, className }: {
@@ -111,7 +111,7 @@ export function NewsGrid({ items }: { items: NewsItem[] }) {
   return (
     <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2">
       {items.map((n, i) => {
-        const img = mediaUrl(n.imageKey);
+        const img = storyImage(n);
         return (
           <li key={n.id} className={cx(i === 0 && img ? 'sm:col-span-2' : '')}>
             <Link href={n.href} className="group flex h-full flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-card transition-shadow hover:shadow-lift">

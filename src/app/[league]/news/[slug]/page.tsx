@@ -17,7 +17,7 @@ import { href, type Site } from '@/lib/leagues';
 import { plainText, renderMarkdown } from '@/lib/markdown';
 import { newsList, newsStory } from '@/lib/site/news';
 import { siteOr404 } from '@/lib/site/params';
-import { mediaUrl } from '@/lib/storage-url';
+import { isScorePicture, storyImage } from '@/lib/site/story-image';
 
 async function load(site: Site, slug: string) {
   const found = await newsStory(site.league.id, decodeURIComponent(slug));
@@ -35,7 +35,9 @@ export async function generateMetadata({ params }: PageProps<'/[league]/news/[sl
   if (!found) return {};
   const s = found.story;
   const description = s.summary || plainText(s.body, 200);
-  const image = mediaUrl(s.imageKey);
+  // a recap shares as its score picture (1200×630)
+  const gameRow = s.gameId && !s.imageKey ? await getGame(s.gameId) : null;
+  const image = storyImage({ ...s, gameVersion: gameRow?.version });
   return {
     title: s.title,
     description,
@@ -62,7 +64,7 @@ export default async function StoryPage({ params }: PageProps<'/[league]/news/[s
   ]);
   const team = s.teamId ? teams.get(s.teamId) ?? null : null;
   const game = gameRow && gameRow.leagueId === league.id ? (await decorate(league.id, [gameRow]))[0] : null;
-  const image = mediaUrl(s.imageKey);
+  const image = storyImage({ ...s, gameVersion: gameRow?.version });
   const more = latest.filter(n => n.id !== s.id).slice(0, 5);
   const html = renderMarkdown(s.body);
 
@@ -101,7 +103,7 @@ export default async function StoryPage({ params }: PageProps<'/[league]/news/[s
           {image && (
             <figure className="mt-6 overflow-hidden rounded-card bg-slate-100">
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={image} alt="" className="w-full object-cover" />
+              <img src={image} alt={isScorePicture(s) ? `Final score: ${s.title}` : ''} width={isScorePicture(s) ? 1200 : undefined} height={isScorePicture(s) ? 630 : undefined} className="h-auto w-full object-cover" />
             </figure>
           )}
           {html ? (
