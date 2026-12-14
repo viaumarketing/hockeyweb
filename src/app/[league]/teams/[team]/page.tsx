@@ -12,7 +12,10 @@ import { Page, SectionTitle } from '@/components/site/Section';
 import { Card, CardHeader } from '@/components/ui/Card';
 import type { Site } from '@/lib/leagues';
 import { teamDraftPicks, type TeamDraft } from '@/lib/site/draft-history';
-import { ordinal, plural, teamName } from '@/lib/text';
+import { teamName } from '@/lib/text';
+import type { Translator } from '@/lib/i18n';
+import { ordinal } from '@/lib/i18n/format';
+import { siteT } from '@/lib/i18n/server';
 
 export async function generateMetadata({ params }: PageProps<'/[league]/teams/[team]'>): Promise<Metadata> {
   const { league: seg, team: key } = await params;
@@ -20,9 +23,10 @@ export async function generateMetadata({ params }: PageProps<'/[league]/teams/[t
   const team = await findTeam(site.league.id, key);
   if (!team) return {};
   const logo = mediaUrl(team.logoKey);
+  const t = await siteT(site.league);
   return {
     title: `${team.city} ${team.name}`,
-    description: `${team.city} ${team.name} of the ${site.league.name}: schedule, results, roster and stats.`,
+    description: t('{team} of the {league}: schedule, results, roster and stats.', { team: `${team.city} ${team.name}`.trim(), league: site.league.name }),
     // on the site's main address (a league's subdomain or domain, a team site's primary address)
     alternates: { canonical: await siteCanonical(site, `/teams/${team.slug}`) },
     openGraph: logo ? { images: [logo] } : undefined,
@@ -46,23 +50,24 @@ export default async function TeamRoute({ params, searchParams }: PageProps<'/[l
   return (
     <>
       <TeamPage site={site} teamKey={key} searchParams={sp} />
-      {drafts.length > 0 && <TeamDraftPicks site={site} drafts={drafts} />}
+      {drafts.length > 0 && <TeamDraftPicks site={site} drafts={drafts} t={await siteT(site.league)} />}
     </>
   );
 }
 
 /** The team's picks in its recent drafts: who they took, where, and the picks that came in trades. */
-function TeamDraftPicks({ site, drafts }: { site: Site; drafts: TeamDraft[] }) {
+function TeamDraftPicks({ site, drafts, t }: { site: Site; drafts: TeamDraft[]; t: Translator }) {
+  const l = t.locale;
   return (
     <Page className="!pt-0">
       <section aria-labelledby="draft-picks-title">
-        <SectionTitle id="draft-picks-title" title="Draft picks" action={<Link href={href(site, '/draft')} className="link">All drafts</Link>} />
+        <SectionTitle id="draft-picks-title" title={t('Draft picks')} action={<Link href={href(site, '/draft')} className="link">{t('All drafts')}</Link>} />
         <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
           {drafts.map(dr => (
             <Card key={dr.draftId}>
               <CardHeader
                 title={<Link href={href(site, `/draft/${dr.draftSlug}`)} className="hover:underline">{dr.draft}</Link>}
-                subtitle={dr.status === 'complete' ? plural(dr.picks.length, 'pick') : `Under way: ${plural(dr.picks.length, 'pick')} so far`}
+                subtitle={dr.status === 'complete' ? t.n(dr.picks.length, '{n} pick', '{n} picks') : t('Under way: {picks} so far', { picks: t.n(dr.picks.length, '{n} pick', '{n} picks') })}
               />
               <ol className="divide-y divide-slate-100 px-5">
                 {dr.picks.map(k => (
@@ -72,9 +77,11 @@ function TeamDraftPicks({ site, drafts }: { site: Site; drafts: TeamDraft[] }) {
                       {k.playerId
                         ? <Link href={href(site, `/players/${k.playerId}`)} className="font-medium text-slate-900 hover:underline">{k.name}</Link>
                         : <span className="font-medium text-slate-900">{k.name}</span>}
-                      {k.position && <span className="text-slate-500"> · {k.position}</span>}
+                      {k.position && <span className="text-slate-500"> · {t(`${k.position}|position`)}</span>}
                       <span className="block text-xs text-slate-500">
-                        Round {k.round}, {ordinal(k.pick)} pick ({ordinal(k.overall)} overall){k.from ? `, from the ${teamName(k.from)}` : ''}
+                        {k.from
+                          ? t('Round {round}, {pick} pick ({overall} overall), from the {team}', { round: k.round, pick: ordinal(l, k.pick), overall: ordinal(l, k.overall), team: teamName(k.from) })
+                          : t('Round {round}, {pick} pick ({overall} overall)', { round: k.round, pick: ordinal(l, k.pick), overall: ordinal(l, k.overall) })}
                       </span>
                     </span>
                   </li>

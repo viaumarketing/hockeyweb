@@ -9,6 +9,8 @@ import { Avatar } from '@/components/ui/Avatar';
 import { SubmitButton } from '@/components/ui/SubmitButton';
 import { cx } from '@/lib/cx';
 import type { FormState } from '@/lib/forms';
+import { num } from '@/lib/i18n';
+import { useT } from '@/lib/i18n/client';
 import type { Candidate } from '@/lib/site/ballots';
 
 export interface PickerGroup {
@@ -23,6 +25,7 @@ const POS: Record<string, string> = { C: 'Centre', LW: 'Left wing', RW: 'Right w
 const fold = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
 function GroupPicker({ g, picked, toggle }: { g: PickerGroup; picked: number[]; toggle: (id: number) => void }) {
+  const t = useT();
   const [q, setQ] = useState('');
   const [team, setTeam] = useState('');
   const teams = useMemo(() => {
@@ -41,15 +44,18 @@ function GroupPicker({ g, picked, toggle }: { g: PickerGroup; picked: number[]; 
       <div className="mb-3 flex flex-wrap items-end justify-between gap-2 border-b-2 border-brand pb-2">
         <h2 id={`grp-${g.id}`} className="font-display text-2xl font-extrabold uppercase leading-none text-slate-900">{g.label}</h2>
         <p className={cx('text-sm font-semibold', full ? 'text-emerald-700' : 'text-slate-600')} aria-live="polite">
-          {full ? <span className="inline-flex items-center gap-1"><Check className="size-4" aria-hidden />{g.need} of {g.need} picked</span> : `Pick ${g.need}: ${picked.length} of ${g.need} picked`}
+          {full
+            ? <span className="inline-flex items-center gap-1"><Check className="size-4" aria-hidden />{t.n(g.need, '{n} of {need} picked|one', '{n} of {need} picked', { need: g.need })}</span>
+            : t.n(picked.length, 'Pick {need}: {n} of {need} picked|one', 'Pick {need}: {n} of {need} picked', { need: g.need })}
         </p>
       </div>
       {picked.length > 0 && (
-        <ul className="mb-3 flex flex-wrap gap-1.5" aria-label={`Your picks in ${g.label}`}>
+        <ul className="mb-3 flex flex-wrap gap-1.5" aria-label={t('Your picks in {group}', { group: g.label })}>
           {picked.map(id => (
             <li key={id}>
               <button type="button" onClick={() => toggle(id)} className="inline-flex items-center gap-1 rounded-full bg-brand px-2.5 py-1 text-xs font-semibold text-brand-contrast hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">
-                {byId.get(id)?.name ?? 'Player'}<X className="size-3.5" aria-hidden /><span className="sr-only">: take off your picks</span>
+                <span aria-hidden>{byId.get(id)?.name ?? t('Player')}</span><X className="size-3.5" aria-hidden />
+                <span className="sr-only">{t('{name}: take off your picks', { name: byId.get(id)?.name ?? t('Player') })}</span>
               </button>
             </li>
           ))}
@@ -58,24 +64,24 @@ function GroupPicker({ g, picked, toggle }: { g: PickerGroup; picked: number[]; 
       {long && (
         <div className="mb-3 flex flex-wrap gap-2">
           <label className="relative min-w-0 flex-1 basis-56">
-            <span className="sr-only">Find a player in {g.label}</span>
+            <span className="sr-only">{t('Find a player in {group}', { group: g.label })}</span>
             <Search aria-hidden className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-slate-400" />
-            <input type="search" value={q} onChange={e => setQ(e.target.value)} placeholder="Find a player"
+            <input type="search" value={q} onChange={e => setQ(e.target.value)} placeholder={t('Find a player')}
               className="h-10 w-full rounded-lg border border-slate-300 bg-white pl-8 pr-3 text-sm shadow-sm focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20" />
           </label>
           {teams.length > 1 && (
             <label className="min-w-0 basis-48">
-              <span className="sr-only">Team</span>
+              <span className="sr-only">{t('Team')}</span>
               <select value={team} onChange={e => setTeam(e.target.value)}
                 className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 pr-8 text-sm shadow-sm focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20">
-                <option value="">Every team</option>
+                <option value="">{t('Every team')}</option>
                 {teams.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
               </select>
             </label>
           )}
         </div>
       )}
-      {full && g.candidates.length > g.need && <p className="mb-3 text-xs text-slate-500">To pick someone else, take one of your picks off first.</p>}
+      {full && g.candidates.length > g.need && <p className="mb-3 text-xs text-slate-500">{t('To pick someone else, take one of your picks off first.')}</p>}
       <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
         {g.candidates.map(c => {
           const on = picked.includes(c.playerId);
@@ -97,11 +103,11 @@ function GroupPicker({ g, picked, toggle }: { g: PickerGroup; picked: number[]; 
                   </span>
                   <span className="mt-0.5 flex items-center gap-1.5 text-xs text-slate-500">
                     {c.team && <TeamLogo team={c.team} size={14} />}
-                    {[c.team ? c.team.abbr || c.team.name : null, c.number ? `#${c.number}` : null, POS[c.position] ?? c.position].filter(Boolean).join(' · ')}
+                    {[c.team ? c.team.abbr || c.team.name : null, c.number ? `#${c.number}` : null, POS[c.position] ? t(POS[c.position]) : c.position].filter(Boolean).join(' · ')}
                   </span>
                   {c.stats.length > 0 && (
                     <span className="mt-1.5 flex flex-wrap gap-x-2.5 text-xs tabular-nums text-slate-700">
-                      {c.stats.map(s => <span key={s.label}><span className="text-slate-500">{s.label}</span> {s.value}</span>)}
+                      {c.stats.map(s => <span key={s.label}><span className="text-slate-500">{s.label === 'G' ? t('G|goals') : t(s.label)}</span> {num(t.locale, s.value)}</span>)}
                     </span>
                   )}
                 </span>
@@ -110,7 +116,7 @@ function GroupPicker({ g, picked, toggle }: { g: PickerGroup; picked: number[]; 
           );
         })}
       </ul>
-      {visible === 0 && <p className="mt-2 text-sm text-slate-500">No player matches. Clear the search or pick every team.</p>}
+      {visible === 0 && <p className="mt-2 text-sm text-slate-500">{t('No player matches. Clear the search or pick every team.')}</p>}
     </section>
   );
 }
@@ -121,6 +127,7 @@ export function BallotPicker({ action, groups, blocked }: {
   /** why this fan can't send a ballot (signed out...), with where to go; the cards still show */
   blocked?: { text: string; href: string; label: string } | null;
 }) {
+  const t = useT();
   const [state, formAction] = useActionState(action, {} as FormState);
   const [picks, setPicks] = useState<Record<string, number[]>>({});
   const toggle = (gid: string, need: number) => (id: number) => setPicks(p => {
@@ -137,12 +144,12 @@ export function BallotPicker({ action, groups, blocked }: {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <p className="text-sm text-slate-600" aria-live="polite">
             {blocked ? blocked.text : missing.length
-              ? `Still to pick: ${missing.map(g => `${g.need - (picks[g.id]?.length ?? 0)} in ${g.label}`).join(', ')}.`
-              : 'Your ballot is complete.'}
+              ? t('Still to pick: {list}.', { list: missing.map(g => t('{n} in {group}', { n: g.need - (picks[g.id]?.length ?? 0), group: g.label })).join(', ') })
+              : t('Your ballot is complete.')}
           </p>
           {blocked
             ? <a href={blocked.href} className="inline-flex h-10 items-center justify-center rounded-lg bg-brand px-4 text-sm font-semibold text-brand-contrast shadow-sm hover:brightness-110">{blocked.label}</a>
-            : <SubmitButton disabled={missing.length > 0} pendingText="Sending…">Send my ballot</SubmitButton>}
+            : <SubmitButton disabled={missing.length > 0} pendingText={t('Sending…')}>{t('Send my ballot')}</SubmitButton>}
         </div>
       </div>
     </form>

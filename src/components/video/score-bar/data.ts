@@ -11,10 +11,13 @@ import { db } from '@/db';
 import { teams } from '@/db/schema';
 import { leaguePlanState } from '@/lib/billing/standing';
 import { cached, scopes } from '@/lib/cache';
-import { addDays, formatDay, formatTime, todayIn } from '@/lib/dates';
+import { addDays, todayIn } from '@/lib/dates';
 import { env } from '@/lib/env';
+import { translator } from '@/lib/i18n';
+import { leagueLocale } from '@/lib/i18n/server';
 import { getLeagueBySlug, type League } from '@/lib/leagues';
 import { loadRules, loadSheet } from '@/lib/scoring/server';
+import { dayText, timeText } from '@/lib/site/i18n';
 import { penaltyWindows } from '@/lib/scoring/strength';
 import { periodLengths } from '@/lib/scoring/time';
 import { mediaUrl } from '@/lib/storage-url';
@@ -41,28 +44,30 @@ export async function overlayLeague(slug: string): Promise<League | null> {
   return league;
 }
 
-/** A game's bar, or null when the league has no such game. Kept until the game changes. */
+/** A game's bar, or null when the league has no such game. Kept until the game changes. Its words are in the league's language. */
 export function scoreBarState(league: League, gameId: number): Promise<ScoreBarState | null> {
   if (!Number.isInteger(gameId) || gameId <= 0 || gameId >= 2 ** 31) return Promise.resolve(null);
-  return cached(`scorebar:${league.id}:${gameId}`, [scopes.game(gameId), scopes.league(league.id)], () => build(league, gameId), 15_000);
+  const locale = leagueLocale(league.settings);
+  return cached(`scorebar:${league.id}:${gameId}:${locale}`, [scopes.game(gameId), scopes.league(league.id)], () => build(league, gameId), 15_000);
 }
 
 async function build(league: League, gameId: number): Promise<ScoreBarState | null> {
   const loaded = await loadSheet(db, gameId);
   if (!loaded || loaded.row.leagueId !== league.id) return null;
   const { row, sheet } = loaded;
+  const t = translator(leagueLocale(league.settings));
   const teamRows = await db.select({ id: teams.id, city: teams.city, name: teams.name, abbr: teams.abbr, primaryColor: teams.primaryColor, logoKey: teams.logoKey })
     .from(teams).where(inArray(teams.id, [row.homeTeamId, row.awayTeamId]));
   const side = (id: number): ScoreBarTeam => {
-    const t = teamRows.find(x => x.id === id);
-    const color = safeColor(t?.primaryColor, '#334155');
+    const tm = teamRows.find(x => x.id === id);
+    const color = safeColor(tm?.primaryColor, '#334155');
     return {
       id,
-      abbr: (t?.abbr.trim() || t?.name.slice(0, 3) || '?').toUpperCase(),
-      fullName: t ? teamName(t).trim() : 'Team',
+      abbr: (tm?.abbr.trim() || tm?.name.slice(0, 3) || '?').toUpperCase(),
+      fullName: tm ? teamName(tm).trim() : t('Team'),
       color,
       text: contrastText(color),
-      logo: mediaUrl(t?.logoKey),
+      logo: mediaUrl(tm?.logoKey),
     };
   };
 
@@ -89,7 +94,7 @@ async function build(league: League, gameId: number): Promise<ScoreBarState | nu
     ? { home: scored(row.homeTeamId), away: scored(row.awayTeamId) }
     : null;
   const today = todayIn(league.timezone);
-  const start = row.date === today ? formatTime(row.time, 'Today') : formatDay(row.date, 'day');
+  const start = row.date === today ? timeText(t, row.time, 'Today') : dayText(t, row.date, 'day');
 
   return {
     id: row.id,

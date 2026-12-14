@@ -6,6 +6,7 @@ import { usePathname } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { Menu, Search, X } from 'lucide-react';
 import { cx } from '@/lib/cx';
+import { useT } from '@/lib/i18n/client';
 
 export interface NavItem { href: string; label: string; exact?: boolean }
 
@@ -13,8 +14,9 @@ const isActive = (path: string, n: NavItem) => (n.exact ? path === n.href : path
 
 export function LeagueNav({ items }: { items: NavItem[] }) {
   const path = usePathname();
+  const t = useT();
   return (
-    <nav aria-label="League" className="hidden bg-brand-deep md:block">
+    <nav aria-label={t('League')} className="hidden bg-brand-deep md:block">
       <ul className="no-scrollbar mx-auto flex max-w-7xl overflow-x-auto px-2 sm:px-4">
         {items.map(n => {
           const active = isActive(path, n);
@@ -38,9 +40,10 @@ export function LeagueNav({ items }: { items: NavItem[] }) {
   );
 }
 
-/** The phone menu: a button in the header that opens the sections below it. */
-export function MobileMenu({ items, searchAction }: { items: NavItem[]; searchAction?: string }) {
+/** The phone menu: a button in the header that opens the sections below it (and `extra`, like the language switch, at its foot). */
+export function MobileMenu({ items, searchAction, extra }: { items: NavItem[]; searchAction?: string; extra?: React.ReactNode }) {
   const path = usePathname();
+  const t = useT();
   const [open, setOpen] = useState(false);
   const [at, setAt] = useState(path);
   if (at !== path) {
@@ -64,18 +67,18 @@ export function MobileMenu({ items, searchAction }: { items: NavItem[]; searchAc
         className="flex size-10 items-center justify-center rounded hover:bg-white/10"
       >
         {open ? <X className="size-6" aria-hidden /> : <Menu className="size-6" aria-hidden />}
-        <span className="sr-only">{open ? 'Close menu' : 'Menu'}</span>
+        <span className="sr-only">{open ? t('Close menu') : t('Menu')}</span>
       </button>
       <nav
         id="league-menu"
-        aria-label="League"
+        aria-label={t('League')}
         hidden={!open}
         className="absolute inset-x-0 top-full z-40 max-h-[calc(100dvh-4.5rem)] overflow-y-auto bg-brand-deep pb-4 text-brand-contrast shadow-2xl"
       >
         {searchAction && <form action={searchAction} method="get" role="search" className="relative border-b border-white/10 px-5 py-4">
-          <label htmlFor="league-search-m" className="sr-only">Search players, teams and news</label>
+          <label htmlFor="league-search-m" className="sr-only">{t('Search players, teams and news')}</label>
           <Search aria-hidden className="pointer-events-none absolute top-1/2 left-8 size-4 -translate-y-1/2 opacity-70" />
-          <input id="league-search-m" name="q" type="search" placeholder="Players, teams, news" maxLength={80}
+          <input id="league-search-m" name="q" type="search" placeholder={t('Players, teams, news')} maxLength={80}
             className="h-11 w-full rounded border border-white/20 bg-white/10 pr-3 pl-9 text-base text-inherit placeholder:text-current placeholder:opacity-60 focus:bg-white focus:text-slate-900 focus:outline-none" />
         </form>}
         <ul>
@@ -98,6 +101,7 @@ export function MobileMenu({ items, searchAction }: { items: NavItem[]; searchAc
             );
           })}
         </ul>
+        {extra && <div className="px-3 pt-3">{extra}</div>}
       </nav>
     </div>
   );

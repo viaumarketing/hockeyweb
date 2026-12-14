@@ -14,6 +14,7 @@ import {
 } from '@/db/schema';
 import type { LeagueSettings } from '@/db/schema/types';
 import { hashPassword } from '@/lib/auth/password';
+import { invalidateLeague } from '@/lib/cache';
 import { addDays, localParts, todayIn, zonedToUtc } from '@/lib/dates';
 import { demoCounts } from '@/lib/hockey/demo-counts';
 import { createDefaultPenalties, DEFAULT_TYPES } from '@/lib/hockey/penalties';
@@ -371,9 +372,10 @@ export async function seedShowcase(slug: string): Promise<{ loaded: boolean; lea
  * The demo data of the features added after a league is built, each safe to run again (a league
  * loaded by an earlier version gets what it lacks at the next start): roster limits and automatic
  * suspension rules (the junior league), officials' fees and pay, shot locations, a lineup sent by a
- * team, a camp with registrations, pages, staff bios and a photo album, fan voting and a Spiideo
- * camera. A step that fails is logged and the others still run. `money: false` keeps pretend
- * payments out (the public demo league sells nothing). Returns what was added, in words.
+ * team, a camp with registrations, pages, staff bios and a photo album, fan voting, a Spiideo
+ * camera, and the English and French switch. A step that fails is logged and the others still run.
+ * `money: false` keeps pretend payments out (the public demo league sells nothing). Returns what was
+ * added, in words.
  */
 async function seedExtras(leagueId: number, slug: string, o: { money: boolean; registration: boolean; log: string }): Promise<string[]> {
   const added: string[] = [];
@@ -399,7 +401,19 @@ async function seedExtras(leagueId: number, slug: string, o: { money: boolean; r
   await step('pages and photos', () => seedDemoSite(leagueId, now), r => (r.pages || r.photos || r.bios) && `${n(r.pages, 'page')}, ${n(r.bios, 'staff bio')} and ${n(r.photos, 'photo')}`);
   await step('fan voting', () => seedDemoFans(leagueId, now), r => (r.games || r.ballotId) && `fan votes in ${n(r.games, 'game')}${r.ballotId ? ' and an all-star ballot' : ''}`);
   await step('Spiideo camera', () => seedDemoSpiideo(leagueId), r => r != null && 'a Spiideo camera');
+  await step('language switch', () => demoLanguages(leagueId), r => r && 'the English and French switch');
   return added;
+}
+
+/** A demo league's site offers English and French, for visitors to switch, unless it has chosen. */
+async function demoLanguages(leagueId: number): Promise<boolean> {
+  const languages: NonNullable<LeagueSettings['languages']> = { default: 'en', switcher: true };
+  const done = await db.update(leagues)
+    .set({ settings: sql`coalesce(${leagues.settings}, '{}'::jsonb) || ${JSON.stringify({ languages })}::jsonb` })
+    .where(and(eq(leagues.id, leagueId), sql`(${leagues.settings} ->> 'demo') = 'true'`, sql`${leagues.settings} -> 'languages' is null`))
+    .returning({ id: leagues.id });
+  if (done.length) invalidateLeague(leagueId);
+  return done.length > 0;
 }
 
 /**

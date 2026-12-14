@@ -1,15 +1,20 @@
-// A score card: both teams, the score, and the clock or start time. Used on its own in pages and
-// inside the live lists (LiveGames) that update it as goals go in.
+'use client';
+// A score card: both teams, the score, and the clock or start time. Used inside the live lists
+// (LiveGames) that update it as goals go in. In the site's language (useT).
 import Link from 'next/link';
 import { Video } from 'lucide-react';
 import { LiveDot } from '@/components/ui/Badge';
 import { GameClock } from '@/components/live/GameClock';
 import { cx } from '@/lib/cx';
-import { DAYS, addDays, dayOfWeek, formatDay, formatTime } from '@/lib/dates';
+import { addDays, dayOfWeek } from '@/lib/dates';
+import type { Locale } from '@/lib/i18n';
+import { useT } from '@/lib/i18n/client';
+import { siteDay, siteTime, weekdayName } from '@/lib/i18n/format';
 import type { GameSummary } from './summary';
 import { TeamLogo } from './TeamLogo';
 
 function StatusLine({ g, compact }: { g: GameSummary; compact?: boolean }) {
+  const t = useT();
   if (g.status === 'live') {
     return (
       <span className="flex items-center gap-1.5 font-semibold text-live">
@@ -19,17 +24,13 @@ function StatusLine({ g, compact }: { g: GameSummary; compact?: boolean }) {
     );
   }
   if (g.status === 'final') {
-    return <span className="font-semibold text-slate-700">{g.finalType === 'OT' ? 'Final/OT' : g.finalType === 'SO' ? 'Final/SO' : 'Final'}</span>;
+    return <span className="font-semibold text-slate-700">{g.finalType === 'OT' ? t('Final/OT') : g.finalType === 'SO' ? t('Final/SO') : t('Final')}</span>;
   }
-  if (g.status === 'postponed') return <span className="font-semibold text-amber-600">Postponed</span>;
-  if (g.status === 'cancelled') return <span className="font-semibold text-slate-400">Cancelled</span>;
-  return (
-    <span className="text-slate-500">
-      {!compact && `${formatDay(g.date, 'short')}, `}
-      {formatTime(g.time)}
-      {g.ifNecessary && ', if necessary'}
-    </span>
-  );
+  if (g.status === 'postponed') return <span className="font-semibold text-amber-600">{t('Postponed')}</span>;
+  if (g.status === 'cancelled') return <span className="font-semibold text-slate-400">{t('Cancelled')}</span>;
+  const time = siteTime(t.locale, g.time);
+  const when = compact ? time : t('{day}, {time}', { day: siteDay(t.locale, g.date, 'short'), time });
+  return <span className="text-slate-500">{g.ifNecessary ? t('{when}, if necessary', { when }) : when}</span>;
 }
 
 function Row({ team, score, show, dim, compact }: { team: GameSummary['home']; score: number; show: boolean; dim: boolean; compact?: boolean }) {
@@ -45,6 +46,7 @@ function Row({ team, score, show, dim, compact }: { team: GameSummary['home']; s
 }
 
 export function GameCard({ g, compact, className }: { g: GameSummary; compact?: boolean; className?: string }) {
+  const t = useT();
   const show = g.status === 'live' || g.status === 'final';
   const homeWon = g.status === 'final' && g.homeScore > g.awayScore;
   const awayWon = g.status === 'final' && g.awayScore > g.homeScore;
@@ -61,9 +63,9 @@ export function GameCard({ g, compact, className }: { g: GameSummary; compact?: 
       <div className={cx('mb-2 flex items-center justify-between gap-2', compact ? 'text-[0.6875rem]' : 'text-xs')}>
         <StatusLine g={g} compact={compact} />
         <span className="flex items-center gap-1.5 text-slate-400">
-          {g.hasVideo && <Video className="size-3.5" aria-label="Video" />}
+          {g.hasVideo && <Video className="size-3.5" aria-label={t('Video')} />}
           {g.leagueLabel && <span className="font-semibold">{g.leagueLabel}</span>}
-          {!g.leagueLabel && g.gameType === 'playoff' && <span className="rounded-sm bg-accent px-1.5 py-px font-bold text-accent-contrast">Playoffs</span>}
+          {!g.leagueLabel && g.gameType === 'playoff' && <span className="rounded-sm bg-accent px-1.5 py-px font-bold text-accent-contrast">{t('Playoffs|badge')}</span>}
         </span>
       </div>
       <div className="space-y-1.5">
@@ -74,18 +76,20 @@ export function GameCard({ g, compact, className }: { g: GameSummary; compact?: 
   );
 }
 
-/** The day a run of games in the score ticker is played: "Today", "Yesterday" or "Sat Dec 12". */
-export function tickerDay(date: string, today?: string): { top: string; bottom?: string } {
+/** The day a run of games in the score ticker is played: "Today", "Yesterday" or "Sat Dec 12" (in French with `l`). */
+export function tickerDay(date: string, today?: string, l: Locale = 'en'): { top: string; bottom?: string } {
   if (today) {
-    if (date === today) return { top: 'Today' };
-    if (date === addDays(today, -1)) return { top: 'Yesterday' };
-    if (date === addDays(today, 1)) return { top: 'Tomorrow' };
+    const fr = l === 'fr';
+    if (date === today) return { top: fr ? 'Auj.' : 'Today' };
+    if (date === addDays(today, -1)) return { top: fr ? 'Hier' : 'Yesterday' };
+    if (date === addDays(today, 1)) return { top: fr ? 'Demain' : 'Tomorrow' };
   }
-  return { top: DAYS[dayOfWeek(date)], bottom: formatDay(date, 'day') };
+  return { top: weekdayName(l, dayOfWeek(date)), bottom: siteDay(l, date, 'day') };
 }
 
 /** A game in the score ticker across the top of the league site: flat, two lines, the score at the right. */
 export function TickerGame({ g }: { g: GameSummary }) {
+  const t = useT();
   const show = g.status === 'live' || g.status === 'final';
   const homeWon = g.status === 'final' && g.homeScore > g.awayScore;
   const awayWon = g.status === 'final' && g.awayScore > g.homeScore;
@@ -110,15 +114,15 @@ export function TickerGame({ g }: { g: GameSummary }) {
         {g.status === 'live' ? (
           <span className="flex items-center gap-1 text-live"><LiveDot /><GameClock clock={g} regulation={g.regulation} className="tabular-nums" /></span>
         ) : g.status === 'final' ? (
-          <span className="text-slate-700">{g.finalType === 'OT' ? 'Final/OT' : g.finalType === 'SO' ? 'Final/SO' : 'Final'}</span>
+          <span className="text-slate-700">{g.finalType === 'OT' ? t('Final/OT') : g.finalType === 'SO' ? t('Final/SO') : t('Final')}</span>
         ) : g.status === 'postponed' ? (
-          <span className="text-amber-700">Postponed</span>
+          <span className="text-amber-700">{t('Postponed')}</span>
         ) : g.status === 'cancelled' ? (
-          <span className="text-slate-400">Cancelled</span>
+          <span className="text-slate-400">{t('Cancelled')}</span>
         ) : (
-          <span className="text-slate-600">{formatTime(g.time)}</span>
+          <span className="text-slate-600">{siteTime(t.locale, g.time)}</span>
         )}
-        {g.hasVideo && <Video className="size-3.5 text-slate-400" aria-label="Video" />}
+        {g.hasVideo && <Video className="size-3.5 text-slate-400" aria-label={t('Video')} />}
       </span>
       <span className="block space-y-1">
         {line(g.away, g.awayScore, awayWon)}

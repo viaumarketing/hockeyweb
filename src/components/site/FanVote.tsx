@@ -11,18 +11,21 @@ import { Avatar } from '@/components/ui/Avatar';
 import { buttonClass } from '@/components/ui/Button';
 import { Card, CardHeader } from '@/components/ui/Card';
 import { getViewer } from '@/lib/auth/viewer';
-import { formatStamp } from '@/lib/dates';
 import { env } from '@/lib/env';
 import type { GameDetail } from '@/lib/hockey/queries';
+import type { Translator } from '@/lib/i18n';
+import { siteT } from '@/lib/i18n/server';
 import type { Site } from '@/lib/leagues';
 import { gameFanVote, myGameVote, voteChoices, voteShareText, type FanVoteResult } from '@/lib/site/fan-vote';
-import { plural } from '@/lib/text';
+import { pctIn, richText, stampText } from '@/lib/site/i18n';
+import { siteText } from '@/lib/site/language';
 import { FanVoteForm } from './FanVoteForm';
 
 const SHOWN = 8;
 
 /** The results as thin bars, the share and votes as text beside each name. */
-export function FanVoteResults({ results, total, mine, playerHref }: { results: FanVoteResult[]; total: number; mine?: number | null; playerHref: (id: number) => string }) {
+export async function FanVoteResults({ results, total, mine, playerHref, t: given }: { results: FanVoteResult[]; total: number; mine?: number | null; playerHref: (id: number) => string; t?: Translator }) {
+  const t = await siteText(given);
   const shown = results.slice(0, SHOWN);
   return (
     <div className="px-5 py-4">
@@ -33,11 +36,11 @@ export function FanVoteResults({ results, total, mine, playerHref }: { results: 
               <span className="min-w-0 truncate">
                 <Link href={playerHref(r.playerId)} className="font-medium text-slate-900 hover:underline">{r.name}</Link>
                 {r.team && <span className="text-slate-500"> · {r.team.abbr || r.team.name}</span>}
-                {mine === r.playerId && <span className="text-slate-500"> · your vote</span>}
+                {mine === r.playerId && <span className="text-slate-500"> · {t('your vote')}</span>}
               </span>
               <span className="shrink-0 tabular-nums text-slate-700">
-                <span className="font-semibold text-slate-900">{voteShareText(r.share)}</span>
-                <span className="text-slate-500"> · {plural(r.votes, 'vote')}</span>
+                <span className="font-semibold text-slate-900">{pctIn(t, voteShareText(r.share))}</span>
+                <span className="text-slate-500"> · {t.n(r.votes, '{n} vote', '{n} votes')}</span>
               </span>
             </div>
             <div aria-hidden className="mt-1 h-2 overflow-hidden rounded-full bg-slate-100">
@@ -46,8 +49,8 @@ export function FanVoteResults({ results, total, mine, playerHref }: { results: 
           </li>
         ))}
       </ol>
-      {results.length > SHOWN && <p className="mt-3 text-xs text-slate-500">And {plural(results.length - SHOWN, 'other player')} with fewer votes.</p>}
-      <p className="mt-3 text-xs text-slate-500">{plural(total, 'fan')} voted.</p>
+      {results.length > SHOWN && <p className="mt-3 text-xs text-slate-500">{t.n(results.length - SHOWN, 'And {n} other player with fewer votes.', 'And {n} other players with fewer votes.')}</p>}
+      <p className="mt-3 text-xs text-slate-500">{t.n(total, '{n} fan voted.', '{n} fans voted.')}</p>
     </div>
   );
 }
@@ -57,16 +60,17 @@ export async function FanVote({ site, d, playerHref }: { site: Site; d: GameDeta
   const v = await gameFanVote(league, d);
   if (!v) return null;
   const tz = league.timezone;
-  const title = <span className="flex items-center gap-2"><Trophy className="size-4 text-accent" aria-hidden />Fans’ player of the game</span>;
+  const t = await siteT(league);
+  const title = <span className="flex items-center gap-2"><Trophy className="size-4 text-accent" aria-hidden />{t('Fans’ player of the game')}</span>;
 
   if (v.state === 'closed') {
     const w = v.winners;
     return (
       <Card>
-        <CardHeader title={title} subtitle="Voting is closed" />
+        <CardHeader title={title} subtitle={t('Voting is closed')} />
         {w.length > 0 && (
           <div className="border-b border-slate-100 px-5 py-4">
-            <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">{w.length > 1 ? 'Tied for the fans’ vote' : 'The fans chose'}</p>
+            <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">{w.length > 1 ? t('Tied for the fans’ vote') : t('The fans chose')}</p>
             <ul className="mt-2 space-y-2">
               {w.map(r => (
                 <li key={r.playerId} className="flex items-center gap-3">
@@ -76,7 +80,7 @@ export async function FanVote({ site, d, playerHref }: { site: Site; d: GameDeta
                     <p className="flex items-center gap-1.5 text-xs text-slate-500">
                       {r.team && <TeamLogo team={r.team} size={14} />}
                       {r.team ? `${r.team.city} ${r.team.name}`.trim() : null}
-                      <span className="tabular-nums">{r.team ? ' · ' : ''}{voteShareText(r.share)} of the vote</span>
+                      <span className="tabular-nums">{r.team ? ' · ' : ''}{t('{share} of the vote', { share: pctIn(t, voteShareText(r.share)) })}</span>
                     </p>
                   </div>
                 </li>
@@ -84,14 +88,14 @@ export async function FanVote({ site, d, playerHref }: { site: Site; d: GameDeta
             </ul>
           </div>
         )}
-        <FanVoteResults results={v.results} total={v.total} playerHref={playerHref} />
+        <FanVoteResults results={v.results} total={v.total} playerHref={playerHref} t={t} />
       </Card>
     );
   }
 
-  const until = `Vote until ${formatStamp(v.closesAt, tz)}`;
-  const intro = <p className="px-5 pt-4 text-sm text-slate-600">Who was the best player in this game? Pick one player: you get one vote.</p>;
-  const soFar = <p className="px-5 pb-4 pt-2 text-xs text-slate-500">{v.total ? `${plural(v.total, 'fan')} voted so far. ` : ''}The results show once you vote.</p>;
+  const until = t('Vote until {when}', { when: stampText(t, v.closesAt, tz) });
+  const intro = <p className="px-5 pt-4 text-sm text-slate-600">{t('Who was the best player in this game? Pick one player: you get one vote.')}</p>;
+  const soFar = <p className="px-5 pb-4 pt-2 text-xs text-slate-500">{v.total ? `${t.n(v.total, '{n} fan voted so far.', '{n} fans voted so far.')} ` : ''}{t('The results show once you vote.')}</p>;
 
   // a league's own domain: sign-in lives on the platform's address
   if (site.mode === 'domain') {
@@ -100,7 +104,7 @@ export async function FanVote({ site, d, playerHref }: { site: Site; d: GameDeta
         <CardHeader title={title} subtitle={until} />
         {intro}
         <div className="px-5 pt-3">
-          <a href={`${env.appUrl}/${encodeURIComponent(league.slug)}/games/${d.game.id}`} className={buttonClass('primary', 'sm')}>Vote on the league’s main site</a>
+          <a href={`${env.appUrl}/${encodeURIComponent(league.slug)}/games/${d.game.id}`} className={buttonClass('primary', 'sm')}>{t('Vote on the league’s main site')}</a>
         </div>
         {soFar}
       </Card>
@@ -115,7 +119,7 @@ export async function FanVote({ site, d, playerHref }: { site: Site; d: GameDeta
         <CardHeader title={title} subtitle={until} />
         {intro}
         <div className="px-5 pt-3">
-          <a href={`/login?next=${encodeURIComponent(back)}`} className={buttonClass('primary', 'sm')}>Sign in to vote</a>
+          <a href={`/login?next=${encodeURIComponent(back)}`} className={buttonClass('primary', 'sm')}>{t('Sign in to vote')}</a>
         </div>
         {soFar}
       </Card>
@@ -123,12 +127,14 @@ export async function FanVote({ site, d, playerHref }: { site: Site; d: GameDeta
   }
   const mine = await myGameVote(d.game.id, viewer.id);
   if (mine) {
-    const who = v.results.find(r => r.playerId === mine)?.name ?? 'your pick';
+    const who = v.results.find(r => r.playerId === mine)?.name ?? t('your pick');
     return (
       <Card>
         <CardHeader title={title} subtitle={until} />
-        <p className="px-5 pt-4 text-sm text-slate-700">Thanks for voting. You voted for <span className="font-semibold text-slate-900">{who}</span>. The fans’ player of the game is named when voting closes.</p>
-        <FanVoteResults results={v.results} total={v.total} mine={mine} playerHref={playerHref} />
+        <p className="px-5 pt-4 text-sm text-slate-700">
+          {richText(t, 'Thanks for voting. You voted for {who}. The fans’ player of the game is named when voting closes.', { who: <span className="font-semibold text-slate-900">{who}</span> })}
+        </p>
+        <FanVoteResults results={v.results} total={v.total} mine={mine} playerHref={playerHref} t={t} />
       </Card>
     );
   }
@@ -138,14 +144,15 @@ export async function FanVote({ site, d, playerHref }: { site: Site; d: GameDeta
         <CardHeader title={title} subtitle={until} />
         {intro}
         <p className="px-5 pb-4 pt-3 text-sm text-slate-700">
-          Confirm your email address to vote: open the link we sent you when you signed up, or{' '}
-          <a href={site.mode === 'path' ? '/account' : `${env.appUrl}/account`} className="link">send a new one from your account</a>.
+          {richText(t, 'Confirm your email address to vote: open the link we sent you when you signed up, or {link}.', {
+            link: <a href={site.mode === 'path' ? '/account' : `${env.appUrl}/account`} className="link">{t('send a new one from your account')}</a>,
+          })}
         </p>
       </Card>
     );
   }
   const teams = await voteChoices(league, d);
-  if (!teams.some(t => t.players.length)) return null;
+  if (!teams.some(x => x.players.length)) return null;
   return (
     <Card>
       <CardHeader title={title} subtitle={until} />

@@ -17,11 +17,15 @@ import { Card, CardHeader } from '@/components/ui/Card';
 import { Empty } from '@/components/ui/Empty';
 import { PillLinks } from '@/components/ui/Tabs';
 import { cx } from '@/lib/cx';
-import { ageOn, formatDay } from '@/lib/dates';
+import { ageOn, formatDay, MONTHS_LONG } from '@/lib/dates';
 import { fixed, LETTER_LABEL, pct, plusMinus, posName, toi } from '@/lib/hockey/format';
 import { leagueTeams } from '@/lib/hockey/queries';
 import { type PlayerStatSettings, statShown } from '@/lib/hockey/stat-catalog';
 import { combineGoalies, combineSkaters, type GoalieTotals, type SkaterTotals } from '@/lib/hockey/stats';
+import { num, type Translator } from '@/lib/i18n';
+import { monthName, ordinal, siteDay, starPeriodName } from '@/lib/i18n/format';
+import { resultText, statLabel } from '@/lib/i18n/hockey';
+import { siteT } from '@/lib/i18n/server';
 import { href } from '@/lib/leagues';
 import { slotTitle } from '@/lib/people/star-rules';
 import { playerStars } from '@/lib/people/stars';
@@ -33,7 +37,7 @@ import { getPlayer, playerPageData, type CareerLine, type PlayerPageData } from 
 import type { SplitRow } from '@/lib/site/splits';
 import { cellText, GOALIE_COLUMNS, SKATER_COLUMNS, type StatColumn, visibleColumns } from '@/lib/site/stat-columns';
 import { mediaUrl } from '@/lib/storage-url';
-import { contrastText, safeColor } from '@/lib/text';
+import { contrastText, safeColor, teamName } from '@/lib/text';
 import { PhotoStrip } from '@/components/site/photos/PhotoStrip';
 import { playerPhotos } from '@/lib/site/photos';
 import { ShotMap } from '@/components/site/ShotMap';
@@ -46,9 +50,10 @@ export async function generateMetadata({ params }: PageProps<'/[league]/players/
   const p = await getPlayer(site.league.id, intParam(id, 0));
   if (!p) return {};
   const photo = mediaUrl(p.photoKey);
+  const t = await siteT(site.league);
   return {
     title: `${p.firstName} ${p.lastName}`,
-    description: `${p.firstName} ${p.lastName}, ${posName(p.position).toLowerCase()} in the ${site.league.name}: stats, game log and career.`,
+    description: t('{name}, {position} in the {league}: stats, game log and career.', { name: `${p.firstName} ${p.lastName}`, position: t(posName(p.position)).toLowerCase(), league: site.league.name }),
     openGraph: photo ? { images: [photo] } : undefined,
   };
 }
@@ -77,6 +82,8 @@ export default async function PlayerPage({ params, searchParams }: PageProps<'/[
   const site = await siteOr404(seg);
   const sp = await searchParams;
   const { league } = site;
+  const t = await siteT(league);
+  const l = t.locale;
   const stats = league.rules.playerStats;
   const p = await getPlayer(league.id, intParam(id, 0));
   if (!p) notFound();
@@ -112,6 +119,9 @@ export default async function PlayerPage({ params, searchParams }: PageProps<'/[
   const logLink = (extra: Record<string, string | number | null>) => `${base}${qs({ season: d.logSeason && !d.logSeason.isCurrent ? d.logSeason.seasonId : null, type: d.type === 'playoff' ? 'playoff' : null, ...extra })}`;
   const sk = d.line?.skater;
   const gl = d.line?.goalie;
+  const born = p.birthdate ? (l === 'fr' ? `${siteDay(l, p.birthdate, 'day')} ${p.birthdate.slice(0, 4)}` : `${formatDay(p.birthdate, 'day')}, ${p.birthdate.slice(0, 4)}`) : null;
+  // the game log season, and "playoffs" when it shows the playoffs
+  const logSeasonName = d.logSeason ? (d.type === 'playoff' ? t('{season} playoffs', { season: d.logSeason.seasonName }) : d.logSeason.seasonName) : '';
 
   return (
     <>
@@ -128,11 +138,11 @@ export default async function PlayerPage({ params, searchParams }: PageProps<'/[
           <div className="min-w-0 flex-1">
             <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm font-semibold uppercase tracking-[0.14em] opacity-85">
               {entry?.number && <span className="font-display text-2xl tracking-normal">#{entry.number}</span>}
-              <span>{posName(p.position)}</span>
-              {entry?.letter && <span>· {LETTER_LABEL[entry.letter] ?? entry.letter}</span>}
-              {entry?.rookie && <span>· Rookie</span>}
+              <span>{t(posName(p.position))}</span>
+              {entry?.letter && <span>· {LETTER_LABEL[entry.letter] ? t(LETTER_LABEL[entry.letter]) : entry.letter}</span>}
+              {entry?.rookie && <span>· {t('Rookie')}</span>}
               {entry && entry.status !== 'active' && <RosterStatus status={entry.status} />}
-              {susp?.state === 'active' && <span className="rounded bg-red-600 px-2 py-0.5 text-xs font-bold tracking-wider text-white">Suspended</span>}
+              {susp?.state === 'active' && <span className="rounded bg-red-600 px-2 py-0.5 text-xs font-bold tracking-wider text-white">{t('Suspended')}</span>}
             </p>
             <h1 className="mt-1 font-display text-4xl font-extrabold uppercase leading-none tracking-tight sm:text-5xl">
               <span className="block text-2xl font-bold opacity-90 sm:text-3xl">{p.firstName}</span>
@@ -145,16 +155,23 @@ export default async function PlayerPage({ params, searchParams }: PageProps<'/[
               </Link>
             )}
             <Link href={href(site, `/compare?p=${p.id}`)} className={cx('mt-3 inline-flex items-center rounded-full bg-white/15 px-3 py-1.5 text-sm font-semibold ring-1 ring-inset ring-white/25 hover:bg-white/25 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current', team && 'ml-2')}>
-              Compare
+              {t('Compare')}
             </Link>
-            {drafted.map(x => <p key={`${x.draftId}:${x.overall}`} className="mt-3 text-sm font-semibold opacity-90">{x.text}</p>)}
+            {drafted.map(x => (
+              <p key={`${x.draftId}:${x.overall}`} className="mt-3 text-sm font-semibold opacity-90">
+                {t('Drafted by {team}, {draft}, round {round}, {pick} pick ({overall} overall)', {
+                  team: x.team ? teamName(x.team) : t('a team that has left the league'),
+                  draft: x.draft, round: x.round, pick: ordinal(l, x.pick), overall: ordinal(l, x.overall),
+                })}
+              </p>
+            ))}
             <dl className="mt-5 grid grid-cols-2 gap-x-6 gap-y-3 text-sm sm:flex sm:flex-wrap">
-              <Fact label={p.position === 'G' ? 'Catches' : 'Shoots'} value={p.shoots === 'L' ? 'Left' : p.shoots === 'R' ? 'Right' : p.shoots} />
-              <Fact label="Height" value={p.height} />
-              <Fact label="Weight" value={p.weight ? `${p.weight} lb` : null} />
-              <Fact label="Born" value={p.birthdate ? `${formatDay(p.birthdate, 'day')}, ${p.birthdate.slice(0, 4)}${age != null ? ` (${age})` : ''}` : null} />
-              <Fact label="Hometown" value={p.hometown} />
-              <Fact label="Nationality" value={p.nationality} />
+              <Fact label={p.position === 'G' ? t('Catches') : t('Shoots')} value={p.shoots === 'L' ? t('Left') : p.shoots === 'R' ? t('Right') : p.shoots} />
+              <Fact label={t('Height')} value={p.height} />
+              <Fact label={t('Weight')} value={p.weight ? t('{n} lb', { n: p.weight }) : null} />
+              <Fact label={t('Born')} value={born ? (age != null ? t('{date} ({age})', { date: born, age }) : born) : null} />
+              <Fact label={t('Hometown')} value={p.hometown} />
+              <Fact label={t('Nationality')} value={p.nationality} />
             </dl>
           </div>
         </div>
@@ -164,22 +181,22 @@ export default async function PlayerPage({ params, searchParams }: PageProps<'/[
         {susp && <SuspensionBanner s={susp} gameHref={gameHref} vs={vs} suspensionsHref={href(site, '/suspensions')} />}
         {(sk || gl) && d.current && (
           <Card className="mb-8">
-            <CardHeader title={`${d.current.seasonName} season`} subtitle="Regular season" />
+            <CardHeader title={t('{season} season', { season: d.current.seasonName })} subtitle={t('Regular season')} />
             <div className="grid grid-cols-3 divide-x divide-y divide-slate-100 sm:grid-cols-6 sm:divide-y-0">
               {sk && (
                 <>
-                  <StatBox label="Games" value={sk.gp} />
-                  <StatBox label="Goals" value={sk.g} />
-                  <StatBox label="Assists" value={sk.a} />
-                  <StatBox label="Points" value={sk.pts} />
-                  {seasonBoxes(sk, stats, sk.pm !== 0 || d.career.some(c => c.skater && c.skater.pm !== 0)).map(b => <StatBox key={b.label} label={b.label} value={b.value} />)}
+                  <StatBox label={t('Games')} value={sk.gp} />
+                  <StatBox label={t('Goals')} value={sk.g} />
+                  <StatBox label={t('Assists')} value={sk.a} />
+                  <StatBox label={t('Points')} value={sk.pts} />
+                  {seasonBoxes(sk, stats, sk.pm !== 0 || d.career.some(c => c.skater && c.skater.pm !== 0)).map(b => <StatBox key={b.label} label={t(b.label)} value={b.value} />)}
                 </>
               )}
               {gl && (
                 <>
-                  <StatBox label="Games" value={gl.gp} />
-                  <StatBox label="Record" value={`${gl.w}-${gl.l}-${gl.otl + gl.sol}`} />
-                  {goalieBoxes(gl, stats).map(b => <StatBox key={b.label} label={b.label} value={b.value} />)}
+                  <StatBox label={t('Games')} value={gl.gp} />
+                  <StatBox label={t('Record')} value={`${gl.w}-${gl.l}-${gl.otl + gl.sol}`} />
+                  {goalieBoxes(gl, stats).map(b => <StatBox key={b.label} label={statLabel(t, b.label)} value={num(l, b.value)} />)}
                 </>
               )}
             </div>
@@ -189,17 +206,17 @@ export default async function PlayerPage({ params, searchParams }: PageProps<'/[
         <div className="grid gap-8 lg:grid-cols-3">
           <div className="min-w-0 space-y-8 lg:col-span-2">
             <section aria-labelledby="career-title">
-              <SectionTitle id="career-title" title="Career" />
-              {d.career.length ? <CareerTable d={d} teamHref={teamHref} gameLen={league.rules.periods.count * league.rules.periods.minutes * 60} stats={stats} /> : <Empty title="No seasons yet">{name}'s seasons appear here once on a roster.</Empty>}
+              <SectionTitle id="career-title" title={t('Career')} />
+              {d.career.length ? <CareerTable d={d} teamHref={teamHref} gameLen={league.rules.periods.count * league.rules.periods.minutes * 60} stats={stats} t={t} /> : <Empty title={t('No seasons yet')}>{t('{name}’s seasons appear here once on a roster.', { name })}</Empty>}
             </section>
 
             <section aria-labelledby="log-title">
               <SectionTitle
                 id="log-title"
-                title="Game log"
+                title={t('Game log')}
                 action={d.seasons.length > 1 ? (
                   <FilterForm action={base} keep={{ type: d.type === 'playoff' ? 'playoff' : null }}>
-                    <AutoSelect key={d.logSeason?.seasonId} label="Season" name="season" defaultValue={String(d.logSeason?.seasonId ?? '')}>
+                    <AutoSelect key={d.logSeason?.seasonId} label={t('Season')} name="season" defaultValue={String(d.logSeason?.seasonId ?? '')}>
                       {d.seasons.map(s => <option key={s.seasonId} value={s.seasonId}>{s.seasonName}</option>)}
                     </AutoSelect>
                   </FilterForm>
@@ -209,17 +226,21 @@ export default async function PlayerPage({ params, searchParams }: PageProps<'/[
                 <PillLinks
                   className="mb-3"
                   items={[
-                    { href: logLink({ type: null }), label: 'Regular season', active: d.type !== 'playoff' },
-                    { href: logLink({ type: 'playoff' }), label: 'Playoffs', active: d.type === 'playoff' },
+                    { href: logLink({ type: null }), label: t('Regular season'), active: d.type !== 'playoff' },
+                    { href: logLink({ type: 'playoff' }), label: t('Playoffs'), active: d.type === 'playoff' },
                   ]}
                 />
               )}
-              {d.log.length ? <GameLog d={d} gameHref={gameHref} stats={stats} /> : <Empty title="No games yet">{d.logSeason ? `No ${d.type === 'playoff' ? 'playoff' : ''} games in ${d.logSeason.seasonName} yet.` : 'No games yet.'}</Empty>}
+              {d.log.length ? <GameLog d={d} gameHref={gameHref} stats={stats} t={t} /> : (
+                <Empty title={t('No games yet')}>
+                  {d.logSeason ? (d.type === 'playoff' ? t('No playoff games in {season} yet.', { season: d.logSeason.seasonName }) : t('No games in {season} yet.', { season: d.logSeason.seasonName })) : t('No games yet.')}
+                </Empty>
+              )}
             </section>
 
             {shots && d.logSeason && (
               <section aria-labelledby="shots-title">
-                <SectionTitle id="shots-title" title="Shot map" action={<span className="font-medium text-slate-500">{d.logSeason.seasonName}{d.type === 'playoff' ? ' playoffs' : ''}</span>} />
+                <SectionTitle id="shots-title" title={t('Shot map')} action={<span className="font-medium text-slate-500">{logSeasonName}</span>} />
                 <Card className="p-5"><ShotMap data={shots} id="player-shots" areas /></Card>
               </section>
             )}
@@ -231,7 +252,7 @@ export default async function PlayerPage({ params, searchParams }: PageProps<'/[
 
             <PhotoStrip
               id="player-photos-title"
-              title={tagged.total > tagged.photos.length ? `Photos (${tagged.total})` : 'Photos'}
+              title={tagged.total > tagged.photos.length ? t('Photos ({n})', { n: tagged.total }) : t('Photos')}
               photos={tagged.photos.map(ph => ({ ...ph, href: href(site, `/photos/${ph.album.slug}?photo=${ph.id}`) }))}
             />
           </div>
@@ -239,13 +260,13 @@ export default async function PlayerPage({ params, searchParams }: PageProps<'/[
           <aside className="min-w-0 space-y-6">
             {p.bio && (
               <Card>
-                <CardHeader title="Profile" />
+                <CardHeader title={t('Profile')} />
                 <p className="whitespace-pre-line p-5 text-sm leading-relaxed text-slate-700">{p.bio}</p>
               </Card>
             )}
             {(d.honours.length > 0 || stars.length > 0) && (
               <Card>
-                <CardHeader title="Honours" />
+                <CardHeader title={t('Honours')} />
                 <ul className="divide-y divide-slate-100 px-5">
                   {d.honours.map(h => (
                     <li key={h.id} className="flex items-start gap-3 py-3 text-sm">
@@ -261,19 +282,19 @@ export default async function PlayerPage({ params, searchParams }: PageProps<'/[
                       <Star className="mt-0.5 size-4 shrink-0 text-accent" aria-hidden />
                       <span className="min-w-0">
                         <Link href={href(site, `/players-of-the-week${qs({ period: h.period === 'month' ? 'month' : null, season: h.seasonId })}`)} className="font-semibold text-slate-900 hover:text-brand hover:underline">
-                          {slotTitle(h.slot, h.period)}
+                          {t(slotTitle(h.slot, h.period))}
                         </Link>
-                        <span className="block text-slate-500">{h.name}</span>
+                        <span className="block text-slate-500">{starPeriodName(l, h.period, h.start, h.end)}</span>
                       </span>
                     </li>
                   ))}
                 </ul>
-                {stars.length > 12 && <p className="border-t border-slate-100 px-5 py-2.5 text-xs text-slate-500">And {stars.length - 12} more weeks and months.</p>}
+                {stars.length > 12 && <p className="border-t border-slate-100 px-5 py-2.5 text-xs text-slate-500">{t('And {n} more weeks and months.', { n: stars.length - 12 })}</p>}
               </Card>
             )}
             {milestones.length > 0 && (
               <Card>
-                <CardHeader title="Milestones" />
+                <CardHeader title={t('Milestones')} />
                 <MilestoneList items={milestones} playerHref={pid => href(site, `/players/${pid}`)} gameHref={gameHref} showPlayer={false} showGame />
               </Card>
             )}
@@ -281,8 +302,8 @@ export default async function PlayerPage({ params, searchParams }: PageProps<'/[
               transactionsHref={sid => href(site, `/transactions${qs({ season: sid })}`)} />
             {d.splits.map(g => (
               <Card key={g.title}>
-                <CardHeader title={g.title} subtitle={d.logSeason ? `${d.logSeason.seasonName}${d.type === 'playoff' ? ' playoffs' : ''}` : undefined} />
-                <SplitTable rows={g.rows} goalie={d.isGoalie} stats={stats} />
+                <CardHeader title={t(g.title)} subtitle={d.logSeason ? logSeasonName : undefined} />
+                <SplitTable rows={g.rows} goalie={d.isGoalie} stats={stats} t={t} />
               </Card>
             ))}
           </aside>
@@ -312,7 +333,7 @@ function goalieBoxes(gl: GoalieTotals, stats: PlayerStatSettings): { label: stri
   return ['gaa', 'svPct', 'so', 'sv', 'gs', 'min', 'sa'].filter(k => statShown(stats, 'goalie', k)).slice(0, 4).map(k => all[k]);
 }
 
-function CareerTable({ d, teamHref, gameLen, stats }: { d: PlayerPageData; teamHref: (slug: string) => string; gameLen: number; stats: PlayerStatSettings }) {
+function CareerTable({ d, teamHref, gameLen, stats, t }: { d: PlayerPageData; teamHref: (slug: string) => string; gameLen: number; stats: PlayerStatSettings; t: Translator }) {
   const goalie = d.isGoalie;
   const groups: [string, CareerLine[]][] = [
     ['Regular season', d.career.filter(c => c.type === 'regular')],
@@ -331,20 +352,20 @@ function CareerTable({ d, teamHref, gameLen, stats }: { d: PlayerPageData; teamH
           : combineSkaters(rows.flatMap(c => (c.skater ? [c.skater] : [])));
         const seasonsPlayed = new Set(rows.map(r => r.seasonId)).size;
         const cells = (r: object) => cols.map((c, i) => (
-          <td key={c.key} className={cx('num', c.key === 'pts' && 'font-semibold text-slate-900', i === cols.length - 1 && '!pr-4')}>{cellText(c, r as never)}</td>
+          <td key={c.key} className={cx('num', c.key === 'pts' && 'font-semibold text-slate-900', i === cols.length - 1 && '!pr-4')}>{num(t.locale, cellText(c, r as never))}</td>
         ));
         return (
           <Card key={title}>
-            <CardHeader title={title} className="py-2.5" />
+            <CardHeader title={t(title)} className="py-2.5" />
             <div className="overflow-x-auto">
               <table className="data-table">
-                <caption className="sr-only">Career, {title.toLowerCase()}</caption>
+                <caption className="sr-only">{t('Career, {type}', { type: t(title).toLowerCase() })}</caption>
                 <thead>
                   <tr>
-                    <th scope="col" className="sticky-col !pl-4">Season</th>
-                    <th scope="col">Team</th>
-                    <th scope="col" className="num"><abbr title="Games played" className="no-underline">GP</abbr></th>
-                    {cols.map((c, i) => <th key={c.key} scope="col" className={cx('num', i === cols.length - 1 && '!pr-4')}><abbr title={c.title} className="no-underline">{c.label}</abbr></th>)}
+                    <th scope="col" className="sticky-col !pl-4">{t('Season')}</th>
+                    <th scope="col">{t('Team')}</th>
+                    <th scope="col" className="num"><abbr title={t('Games played')} className="no-underline">{t('GP')}</abbr></th>
+                    {cols.map((c, i) => <th key={c.key} scope="col" className={cx('num', i === cols.length - 1 && '!pr-4')}><abbr title={t(c.title)} className="no-underline">{statLabel(t, c.label)}</abbr></th>)}
                   </tr>
                 </thead>
                 <tbody>
@@ -358,8 +379,8 @@ function CareerTable({ d, teamHref, gameLen, stats }: { d: PlayerPageData; teamH
                   ))}
                   {seasonsPlayed > 1 && (
                     <tr className="[&>td]:bg-slate-50 [&>td]:font-semibold [&>td]:text-slate-900">
-                      <td className="sticky-col !pl-4">Totals</td>
-                      <td className="text-slate-500">{seasonsPlayed} seasons</td>
+                      <td className="sticky-col !pl-4">{t('Totals')}</td>
+                      <td className="text-slate-500">{t.n(seasonsPlayed, '{n} season', '{n} seasons')}</td>
                       <td className="num">{sum.gp}</td>
                       {cells(sum)}
                     </tr>
@@ -397,7 +418,8 @@ const LOG_COLUMNS: { key: string; stat: string; label: string; title: string; te
   { key: 'toi', stat: 'atoi', label: 'TOI', title: 'Time on ice', text: x => toi(x.toi), has: x => x.toi != null },
 ];
 
-function GameLog({ d, gameHref, stats }: { d: PlayerPageData; gameHref: (id: number) => string; stats: PlayerStatSettings }) {
+function GameLog({ d, gameHref, stats, t }: { d: PlayerPageData; gameHref: (id: number) => string; stats: PlayerStatSettings; t: Translator }) {
+  const l = t.locale;
   const goalie = d.isGoalie;
   const cols = LOG_COLUMNS.filter(c => statShown(stats, 'skater', c.stat) && (!c.has || d.log.some(c.has)));
   const gSv = statShown(stats, 'goalie', 'svPct');
@@ -405,18 +427,18 @@ function GameLog({ d, gameHref, stats }: { d: PlayerPageData; gameHref: (id: num
     <Card>
       <div className="overflow-x-auto">
         <table className="data-table">
-          <caption className="sr-only">Game log</caption>
+          <caption className="sr-only">{t('Game log')}</caption>
           <thead>
             <tr>
-              <th scope="col" className="sticky-col !pl-4">Date</th>
-              <th scope="col">Opponent</th>
-              <th scope="col">Result</th>
+              <th scope="col" className="sticky-col !pl-4">{t('Date')}</th>
+              <th scope="col">{t('Opponent')}</th>
+              <th scope="col">{t('Result')}</th>
               {goalie ? (
                 <>
-                  <th scope="col" title="Decision">Dec</th><th scope="col" className="num">SA</th><th scope="col" className="num">GA</th>
-                  {gSv && <th scope="col" className="num">SV%</th>}<th scope="col" className="num !pr-4">TOI</th>
+                  <th scope="col" title={t('Decision')}>{t('Dec')}</th><th scope="col" className="num">{t('SA')}</th><th scope="col" className="num">{t('GA')}</th>
+                  {gSv && <th scope="col" className="num">{t('SV%')}</th>}<th scope="col" className="num !pr-4">{t('TOI')}</th>
                 </>
-              ) : cols.map((c, i) => <th key={c.key} scope="col" className={cx('num', i === cols.length - 1 && '!pr-4')}><abbr title={c.title} className="no-underline">{c.label}</abbr></th>)}
+              ) : cols.map((c, i) => <th key={c.key} scope="col" className={cx('num', i === cols.length - 1 && '!pr-4')}><abbr title={t(c.title)} className="no-underline">{statLabel(t, c.label)}</abbr></th>)}
             </tr>
           </thead>
           <tbody>
@@ -425,23 +447,23 @@ function GameLog({ d, gameHref, stats }: { d: PlayerPageData; gameHref: (id: num
               const tied = x.result.startsWith('T');
               return (
                 <tr key={x.game.id}>
-                  <td className="sticky-col !pl-4 text-slate-600">{formatDay(x.game.date, 'short')}</td>
+                  <td className="sticky-col !pl-4 text-slate-600">{siteDay(l, x.game.date, 'short')}</td>
                   <td>
                     <span className="flex items-center gap-2">
-                      <span className="w-5 text-xs font-semibold uppercase text-slate-400">{x.home ? 'vs' : '@'}</span>
+                      <span className="w-5 text-xs font-semibold uppercase text-slate-400">{x.home ? t('vs|home game') : '@'}</span>
                       <TeamLogo team={x.opp} size={18} />
                       <span className="font-medium text-slate-800">{x.opp.abbr || x.opp.name}</span>
                     </span>
                   </td>
                   <td>
-                    <Link href={gameHref(x.game.id)} className={cx('font-semibold hover:underline', won ? 'text-emerald-700' : tied ? 'text-slate-700' : 'text-red-700')}>{x.result.replace(/^(OTL|SOL) /, 'L ')}</Link>
+                    <Link href={gameHref(x.game.id)} className={cx('font-semibold hover:underline', won ? 'text-emerald-700' : tied ? 'text-slate-700' : 'text-red-700')}>{resultText(t, x.result)}</Link>
                   </td>
                   {goalie && x.goalie ? (
                     <>
-                      <td>{x.goalie.decision ?? ''}</td><td className="num">{x.goalie.sa}</td><td className="num">{x.goalie.ga}</td>
-                      {gSv && <td className="num">{pct(x.goalie.svPct)}</td>}<td className="num !pr-4">{toi(x.goalie.toi)}</td>
+                      <td>{x.goalie.decision ? t(x.goalie.decision) : ''}</td><td className="num">{x.goalie.sa}</td><td className="num">{x.goalie.ga}</td>
+                      {gSv && <td className="num">{num(l, pct(x.goalie.svPct))}</td>}<td className="num !pr-4">{toi(x.goalie.toi)}</td>
                     </>
-                  ) : cols.map((c, i) => <td key={c.key} className={cx('num', c.strong && 'font-semibold text-slate-900', i === cols.length - 1 && '!pr-4')}>{c.text(x)}</td>)}
+                  ) : cols.map((c, i) => <td key={c.key} className={cx('num', c.strong && 'font-semibold text-slate-900', i === cols.length - 1 && '!pr-4')}>{num(l, c.text(x))}</td>)}
                 </tr>
               );
             })}
@@ -452,30 +474,41 @@ function GameLog({ d, gameHref, stats }: { d: PlayerPageData; gameHref: (id: num
   );
 }
 
-function SplitTable({ rows, goalie, stats }: { rows: SplitRow[]; goalie: boolean; stats: PlayerStatSettings }) {
+function SplitTable({ rows, goalie, stats, t }: { rows: SplitRow[]; goalie: boolean; stats: PlayerStatSettings; t: Translator }) {
   const gaa = statShown(stats, 'goalie', 'gaa');
   const sv = statShown(stats, 'goalie', 'svPct');
+  const l = t.locale;
+  // the split's name: home and away, a month, an opponent ("vs Stallions"), recent games
+  const splitName = (label: string) => {
+    if (label === 'Home') return t('Home|record');
+    if (label === 'Away') return t('Away|record');
+    const m = /^([A-Z][a-z]+) (\d{4})$/.exec(label);
+    const mi = m ? MONTHS_LONG.indexOf(m[1]) : -1;
+    if (m && mi >= 0) return `${monthName(l, mi)} ${m[2]}`;
+    if (label.startsWith('vs ')) return t('vs {team}', { team: label.slice(3) });
+    return t(label);
+  };
   return (
     <div className="overflow-x-auto">
       <table className="data-table">
         <thead>
           <tr>
-            <th scope="col" className="sticky-col !pl-4"><span className="sr-only">Split</span></th>
-            <th scope="col" className="num">GP</th>
+            <th scope="col" className="sticky-col !pl-4"><span className="sr-only">{t('Split')}</span></th>
+            <th scope="col" className="num">{t('GP')}</th>
             {goalie ? (
-              <><th scope="col" className={cx('num', !gaa && !sv && '!pr-4')}>W</th>{gaa && <th scope="col" className={cx('num', !sv && '!pr-4')}>GAA</th>}{sv && <th scope="col" className="num !pr-4">SV%</th>}</>
+              <><th scope="col" className={cx('num', !gaa && !sv && '!pr-4')}>{t('W')}</th>{gaa && <th scope="col" className={cx('num', !sv && '!pr-4')}>{t('GAA')}</th>}{sv && <th scope="col" className="num !pr-4">{t('SV%')}</th>}</>
             ) : (
-              <><th scope="col" className="num">G</th><th scope="col" className="num">A</th><th scope="col" className="num !pr-4">PTS</th></>
+              <><th scope="col" className="num">{t('G|goals')}</th><th scope="col" className="num">{t('A')}</th><th scope="col" className="num !pr-4">{t('PTS')}</th></>
             )}
           </tr>
         </thead>
         <tbody>
           {rows.map(r => (
             <tr key={r.label}>
-              <td className="sticky-col max-w-44 truncate !pl-4 font-medium text-slate-800">{r.label}</td>
+              <td className="sticky-col max-w-44 truncate !pl-4 font-medium text-slate-800">{splitName(r.label)}</td>
               <td className="num">{r.gp}</td>
               {goalie ? (
-                <><td className={cx('num', !gaa && !sv && '!pr-4')}>{r.w}</td>{gaa && <td className={cx('num', !sv && '!pr-4')}>{fixed(r.gaa, 2)}</td>}{sv && <td className="num !pr-4">{pct(r.svPct)}</td>}</>
+                <><td className={cx('num', !gaa && !sv && '!pr-4')}>{r.w}</td>{gaa && <td className={cx('num', !sv && '!pr-4')}>{num(l, fixed(r.gaa, 2))}</td>}{sv && <td className="num !pr-4">{num(l, pct(r.svPct))}</td>}</>
               ) : (
                 <><td className="num">{r.g}</td><td className="num">{r.a}</td><td className="num !pr-4 font-semibold text-slate-900">{r.pts}</td></>
               )}

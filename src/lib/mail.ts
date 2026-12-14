@@ -7,6 +7,7 @@ import { emailLog, leagues } from '@/db/schema';
 import { BRAND, isSportnex } from '@/lib/brand';
 import { platformName } from '@/lib/commerce/settings';
 import { env } from '@/lib/env';
+import { translator, type Locale } from '@/lib/i18n';
 import { defineJob, enqueue } from '@/lib/jobs';
 import { waitMailTurn } from '@/lib/mail-pace';
 import { escapeHtml as esc, isEmail, safeColor } from '@/lib/text';
@@ -48,6 +49,8 @@ export interface MessageParts {
   after?: string[];
   /** the page that turns this kind of email off (alerts), linked at the bottom */
   unsubscribe?: string | null;
+  /** the language of the layout's own words (fans' emails); English when not given */
+  locale?: Locale | null;
 }
 
 /** The logo in the top band: 40 pixels tall. */
@@ -57,11 +60,12 @@ const LOGO_W = Math.round((LOGO_H * BRAND.logo.width) / BRAND.logo.height);
 /** One plain layout for every message. Values are escaped here; pass plain text. */
 export function compose(brand: Brand, m: MessageParts): { html: string; text: string } {
   const { heading, lines = [], sections = [], button, image, after = [], unsubscribe } = m;
+  const tr = translator(m.locale ?? 'en');
   const p = (t: string) => `<p style="margin:0 0 14px;font-size:15px;line-height:1.55;color:#1e293b">${esc(t)}</p>`;
   const sec = (x: { title: string; items: string[] }) =>
     `<h2 style="margin:22px 0 8px;font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:${brand.primary}">${esc(x.title)}</h2>`
     + `<ul style="margin:0 0 6px;padding:0 0 0 20px">${x.items.map(i => `<li style="margin:0 0 8px;font-size:15px;line-height:1.5;color:#1e293b">${esc(i)}</li>`).join('')}</ul>`;
-  const html = `<!doctype html><html><body style="margin:0;background:#f1f5f9;font-family:Arial,Helvetica,sans-serif">
+  const html = `<!doctype html><html${m.locale ? ` lang="${m.locale}"` : ''}><body style="margin:0;background:#f1f5f9;font-family:Arial,Helvetica,sans-serif">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f1f5f9;padding:24px 12px"><tr><td align="center">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;background:#ffffff;border-radius:12px;overflow:hidden">
 <tr><td style="background:${brand.primary};color:#ffffff;padding:${brand.logo ? '14px 24px' : '16px 24px'};font-size:16px;font-weight:bold">${brand.logo
@@ -73,10 +77,10 @@ ${image ? `<p style="margin:0 0 16px"><img src="${esc(image.url)}" width="472" h
 ${lines.map(p).join('\n')}
 ${sections.map(sec).join('\n')}
 ${button ? `<p style="margin:22px 0"><a href="${esc(button.url)}" style="display:inline-block;background:${brand.accent};color:#ffffff;text-decoration:none;font-weight:bold;padding:12px 22px;border-radius:8px">${esc(button.label)}</a></p>
-<p style="margin:0 0 14px;font-size:12px;line-height:1.5;color:#64748b">If the button doesn't work, copy this address into your browser:<br><span style="word-break:break-all">${esc(button.url)}</span></p>` : ''}
+<p style="margin:0 0 14px;font-size:12px;line-height:1.5;color:#64748b">${esc(tr("If the button doesn't work, copy this address into your browser:"))}<br><span style="word-break:break-all">${esc(button.url)}</span></p>` : ''}
 ${after.map(p).join('\n')}
 </td></tr>
-<tr><td style="padding:14px 24px 22px;font-size:12px;color:#94a3b8">${esc(brand.name)}${brand.contact ? ` · ${esc(brand.contact)}` : ''}${unsubscribe ? `<br>You get these emails because you turned them on in your account. <a href="${esc(unsubscribe)}" style="color:#64748b">Stop these emails</a>` : ''}</td></tr>
+<tr><td style="padding:14px 24px 22px;font-size:12px;color:#94a3b8">${esc(brand.name)}${brand.contact ? ` · ${esc(brand.contact)}` : ''}${unsubscribe ? `<br>${esc(tr('You get these emails because you turned them on in your account.'))} <a href="${esc(unsubscribe)}" style="color:#64748b">${esc(tr('Stop these emails'))}</a>` : ''}</td></tr>
 </table></td></tr></table></body></html>`;
   const text = [
     heading, '',
@@ -85,7 +89,7 @@ ${after.map(p).join('\n')}
     ...(button ? [`${button.label}: ${button.url}`, ''] : []),
     ...after.flatMap(l => [l, '']),
     `— ${brand.name}`,
-    ...(unsubscribe ? ['', `You get these emails because you turned them on in your account. Stop them: ${unsubscribe}`] : []),
+    ...(unsubscribe ? ['', `${tr('You get these emails because you turned them on in your account.')} ${tr('Stop them: {url}', { url: unsubscribe })}`] : []),
   ].join('\n');
   return { html, text };
 }

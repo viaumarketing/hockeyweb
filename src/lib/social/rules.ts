@@ -1,8 +1,10 @@
 // Automatic social media posts, the rules: the networks and what each one posts, what a post says
 // (within each network's limits), which failures are worth another try and when, and which web
 // addresses a webhook may send to. Pure: no database and no network (the rest of src/lib/social
-// has those), so the office, the job and the tests share it.
+// has those), so the office, the job and the tests share it. What a post says is in the league's
+// language: pass its translator (English when none is given).
 import type { SocialPostKinds } from '@/db/schema/types';
+import { translator, type Translator } from '@/lib/i18n';
 
 // ---------------------------------------------------------------------------------------------
 // Networks and kinds of posts
@@ -83,11 +85,12 @@ export interface FinalFacts {
   scorers?: string[];
 }
 
-export function finalText(f: FinalFacts): string {
-  const tag = f.finalType === 'OT' ? ' (OT)' : f.finalType === 'SO' ? ' (SO)' : '';
-  const lines = [`Final${tag}: ${scoreLine(f.home, f.away, f.homeScore, f.awayScore)}${f.playoff ? ' · Playoffs' : ''}`];
+export function finalText(f: FinalFacts, t: Translator = translator('en')): string {
+  const score = scoreLine(f.home, f.away, f.homeScore, f.awayScore);
+  const head = f.finalType === 'OT' ? t('Final (OT): {score}', { score }) : f.finalType === 'SO' ? t('Final (SO): {score}', { score }) : t('Final: {score}', { score });
+  const lines = [`${head}${f.playoff ? ` · ${t('Playoffs')}` : ''}`];
   if (f.decider) lines.push(f.decider);
-  if (f.scorers?.length) lines.push(`Goals: ${f.scorers.join(' · ')}`);
+  if (f.scorers?.length) lines.push(t('Goals: {list}', { list: f.scorers.join(' · ') }));
   return lines.join('\n');
 }
 
@@ -108,8 +111,8 @@ export function starsText(s: StarsFacts): string {
   return [`${s.title} · ${s.name}`, ...s.picks.map(p => `${p.slot}: ${p.name}${p.team ? ` (${p.team})` : ''} · ${p.line}`)].join('\n');
 }
 
-export function testText(leagueName: string): string {
-  return `A test post from the ${leagueName} office: final scores, news and players of the week will show up here by themselves.`;
+export function testText(leagueName: string, t: Translator = translator('en')): string {
+  return t('A test post from the {league} office: final scores, news and players of the week will show up here by themselves.', { league: leagueName });
 }
 
 // ---- each network's limits ----

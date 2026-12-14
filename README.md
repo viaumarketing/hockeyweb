@@ -19,7 +19,8 @@ A platform for hockey leagues: many leagues on one site, live scoring, stats, ga
 - Players of the week and of the month: a forward, a defenceman, a rookie and a goalie, on their
   own page, on the home page and on each player's page, with a picture to download and share.
 - In English or in French: a league runs its site in either language, or lets visitors switch.
-  Fans get their emails in their language.
+  Team sites, embeds, share pictures, the score bar and social posts follow it, and fans get their
+  emails and alerts in their own language.
 - Fans vote for the player of the game after each game, and on the league's ballots (all-star
   teams and more), with results.
 - Shot maps on game and player pages, a player comparison (up to three, this season and career),

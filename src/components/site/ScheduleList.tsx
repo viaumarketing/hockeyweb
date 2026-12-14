@@ -5,8 +5,10 @@ import { TeamLogo } from '@/components/hockey/TeamLogo';
 import { GameClock } from '@/components/live/GameClock';
 import { LiveDot } from '@/components/ui/Badge';
 import { cx } from '@/lib/cx';
-import { formatDay, formatTime } from '@/lib/dates';
 import type { ScheduleGame } from '@/lib/hockey/queries';
+import type { Translator } from '@/lib/i18n';
+import { dayText, finalText, timeText } from '@/lib/site/i18n';
+import { siteText } from '@/lib/site/language';
 
 export function groupByDay<G extends { date: string }>(list: G[]): { date: string; games: G[] }[] {
   const out: { date: string; games: G[] }[] = [];
@@ -18,7 +20,7 @@ export function groupByDay<G extends { date: string }>(list: G[]): { date: strin
   return out;
 }
 
-function Status({ g, regulation }: { g: ScheduleGame; regulation: number }) {
+function Status({ g, regulation, t }: { g: ScheduleGame; regulation: number; t: Translator }) {
   if (g.status === 'live') {
     return (
       <span className="flex items-center gap-1.5 font-semibold text-live">
@@ -30,10 +32,10 @@ function Status({ g, regulation }: { g: ScheduleGame; regulation: number }) {
       </span>
     );
   }
-  if (g.status === 'final') return <span className="font-semibold text-slate-800">{g.finalType === 'OT' || g.finalType === 'SO' ? `Final/${g.finalType}` : 'Final'}</span>;
-  if (g.status === 'postponed') return <span className="font-semibold text-amber-700">Postponed</span>;
-  if (g.status === 'cancelled') return <span className="font-semibold text-slate-400">Cancelled</span>;
-  return <span className="font-medium text-slate-700">{formatTime(g.time)}</span>;
+  if (g.status === 'final') return <span className="font-semibold text-slate-800">{finalText(t, g.finalType === 'OT' || g.finalType === 'SO' ? g.finalType : null)}</span>;
+  if (g.status === 'postponed') return <span className="font-semibold text-amber-700">{t('Postponed')}</span>;
+  if (g.status === 'cancelled') return <span className="font-semibold text-slate-400">{t('Cancelled')}</span>;
+  return <span className="font-medium text-slate-700">{timeText(t, g.time)}</span>;
 }
 
 function Side({ team, score, show, won, teamHref }: { team: ScheduleGame['home']; score: number; show: boolean; won: boolean; teamHref?: string }) {
@@ -47,7 +49,7 @@ function Side({ team, score, show, won, teamHref }: { team: ScheduleGame['home']
   );
 }
 
-export function ScheduleDay({ date, games, gameHref, teamHref, regulation, today, id }: {
+export async function ScheduleDay({ date, games, gameHref, teamHref, regulation, today, id, t: given }: {
   date: string;
   games: ScheduleGame[];
   gameHref: (id: number) => string;
@@ -55,12 +57,14 @@ export function ScheduleDay({ date, games, gameHref, teamHref, regulation, today
   regulation: number;
   today?: string;
   id?: string;
+  t?: Translator;
 }) {
+  const t = await siteText(given);
   return (
     <section id={id} aria-labelledby={`day-${date}`} className="card scroll-mt-24 overflow-hidden">
       <h3 id={`day-${date}`} className="flex items-center justify-between border-b border-slate-100 bg-slate-50/80 px-4 py-2 font-display text-sm font-bold uppercase tracking-wide text-slate-700">
-        <span>{formatDay(date, 'long')}</span>
-        {today === date && <span className="rounded-full bg-accent px-2 py-0.5 text-[0.6875rem] text-accent-contrast">Today</span>}
+        <span>{dayText(t, date, 'long')}</span>
+        {today === date && <span className="rounded-full bg-accent px-2 py-0.5 text-[0.6875rem] text-accent-contrast">{t('Today')}</span>}
       </h3>
       <ul className="divide-y divide-slate-100">
         {games.map(g => {
@@ -70,10 +74,10 @@ export function ScheduleDay({ date, games, gameHref, teamHref, regulation, today
           return (
             <li key={g.id} className={cx('grid grid-cols-[5.5rem_minmax(0,1fr)] items-center gap-x-4 gap-y-1 px-4 py-3 sm:grid-cols-[6.5rem_minmax(0,1fr)_minmax(0,12rem)_6.5rem]', g.status === 'live' && 'bg-live/[0.04]')}>
               <div className="text-sm">
-                <Status g={g} regulation={regulation} />
+                <Status g={g} regulation={regulation} t={t} />
                 {g.gameType !== 'regular' && (
                   <span className={cx('mt-0.5 block text-[0.6875rem] font-semibold uppercase tracking-wide', g.gameType === 'playoff' ? 'text-accent' : 'text-slate-500')}>
-                    {g.gameType === 'playoff' ? `Playoffs${g.ifNecessary ? ' · if nec.' : ''}` : 'Exhibition'}
+                    {g.gameType === 'playoff' ? (g.ifNecessary ? t('Playoffs · if nec.') : t('Playoffs')) : t('Exhibition')}
                   </span>
                 )}
               </div>
@@ -84,8 +88,8 @@ export function ScheduleDay({ date, games, gameHref, teamHref, regulation, today
               <div className="col-start-2 truncate text-xs text-slate-500 sm:col-start-auto sm:text-sm">{g.venueName ?? ''}</div>
               <div className="col-start-2 sm:col-start-auto sm:text-right">
                 <Link href={gameHref(g.id)} className="text-sm font-semibold text-brand hover:underline">
-                  {played ? 'Box score' : g.status === 'scheduled' ? 'Preview' : 'Details'}
-                  <span className="sr-only">: {g.away.name} at {g.home.name}, {formatDay(g.date, 'medium')}</span>
+                  {played ? t('Box score') : g.status === 'scheduled' ? t('Preview') : t('Details')}
+                  <span className="sr-only">{t(': {away} at {home}, {date}', { away: g.away.name, home: g.home.name, date: dayText(t, g.date, 'medium') })}</span>
                 </Link>
               </div>
             </li>

@@ -1,16 +1,20 @@
 // What each automatic post says, links to and shows: a final score with the score picture, a story
 // with its photo (a recap with the score picture), the players of the week with their picture, and
 // a test post. Pictures are served from the platform's own address, as JPEGs (Instagram takes
-// nothing else): a post's imageUrl is always a public JPEG, or nothing.
+// nothing else): a post's imageUrl is always a public JPEG, or nothing. Posts are in the league's
+// language (the pictures too: src/lib/site/share-image.tsx, src/lib/social/stars-image.tsx).
 import 'server-only';
 import { and, desc, eq, inArray } from 'drizzle-orm';
 import { db } from '@/db';
 import { games, news, teams } from '@/db/schema';
 import { finalStory } from '@/lib/accounts/alerts';
 import { env } from '@/lib/env';
+import { translator } from '@/lib/i18n';
+import { leagueLocale } from '@/lib/i18n/server';
 import { leagueAbsoluteUrl, type League } from '@/lib/leagues';
-import { PERIOD_TITLE, SLOT_LABEL, starShort, type StarPeriod } from '@/lib/people/star-rules';
+import type { StarPeriod } from '@/lib/people/star-rules';
 import { approvedStars, periodPicks } from '@/lib/people/stars';
+import { periodNameIn, slotLabel, starShortIn, starsTitle } from '@/lib/site/star-text';
 import { scorePictureJpeg, starsPictureUrl } from './pictures';
 import { finalText, starsText, storyText, testText } from './rules';
 
@@ -36,11 +40,12 @@ export async function finalContent(league: League, gameId: number): Promise<Fina
   const home = ts.find(t => t.id === g.homeTeamId);
   const away = ts.find(t => t.id === g.awayTeamId);
   if (!home || !away) return null;
-  const f = await finalStory({ g, home, away, league, venue: null });
+  const t = translator(leagueLocale(league.settings));
+  const f = await finalStory({ g, home, away, league, venue: null }, t);
   const text = finalText({
     home, away, homeScore: g.homeScore, awayScore: g.awayScore, finalType: g.finalType, playoff: g.gameType === 'playoff',
     decider: f.lines[0] ?? null, scorers: f.scorers,
-  });
+  }, t);
   return {
     date: g.date,
     content: { text, link: await leagueAbsoluteUrl(league, `/games/${g.id}`), imageUrl: scorePictureJpeg(g.id, g.version) },
@@ -87,10 +92,11 @@ export async function starsContent(league: League, period: StarPeriod, start: st
   if (!approved) return null;
   const shown = (await approvedStars(league, period, rows[0].seasonId)).find(p => p.start === start);
   if (!shown?.picks.length) return null;
+  const t = translator(leagueLocale(league.settings));
   const text = starsText({
-    title: PERIOD_TITLE[period],
-    name: shown.name,
-    picks: shown.picks.map(p => ({ slot: SLOT_LABEL[p.slot], name: p.name, team: p.team ? p.team.name : null, line: starShort(p.line) })),
+    title: starsTitle(t, period),
+    name: periodNameIn(t, period, shown.start, shown.end),
+    picks: shown.picks.map(p => ({ slot: slotLabel(t, p.slot), name: p.name, team: p.team ? p.team.name : null, line: starShortIn(t, p.line) })),
   });
   return {
     end: shown.end,
@@ -106,5 +112,5 @@ export async function starsContent(league: League, period: StarPeriod, start: st
 export async function testContent(league: League): Promise<PostContent> {
   const [g] = await db.select({ id: games.id, version: games.version }).from(games)
     .where(and(eq(games.leagueId, league.id), eq(games.status, 'final'))).orderBy(desc(games.date), desc(games.id)).limit(1);
-  return { text: testText(league.name), link: await leagueAbsoluteUrl(league), imageUrl: g ? scorePictureJpeg(g.id, g.version) : null };
+  return { text: testText(league.name, translator(leagueLocale(league.settings))), link: await leagueAbsoluteUrl(league), imageUrl: g ? scorePictureJpeg(g.id, g.version) : null };
 }

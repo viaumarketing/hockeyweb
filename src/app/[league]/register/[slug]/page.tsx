@@ -15,29 +15,30 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { isLeagueAdmin } from '@/lib/auth/permissions';
 import { getViewer } from '@/lib/auth/viewer';
 import { platformName } from '@/lib/commerce/settings';
-import { shortDate } from '@/lib/commerce/pricing';
-import { formatDay } from '@/lib/dates';
 import { env } from '@/lib/env';
 import { leagueTeams } from '@/lib/hockey/queries';
+import { siteDay, siteMoney, siteShortDate } from '@/lib/i18n/format';
+import { siteT } from '@/lib/i18n/server';
 import { href } from '@/lib/leagues';
 import { plainText, renderMarkdown } from '@/lib/markdown';
-import { formatMoney } from '@/lib/money';
 import { formBySlug, formSeason, takenSpots } from '@/lib/registration/forms';
 import { formPath } from '@/lib/registration/paths';
-import { DEMO_ONLY_TEXT, demoOnly, feeText, formAgeDay, formState, kindLabel, signupState, spotsLeft, spotsText, timingText } from '@/lib/registration/rules';
+import { DEMO_ONLY_TEXT, demoOnly, formAgeDay, formState, spotsLeft } from '@/lib/registration/rules';
 import { signupsFor } from '@/lib/registration/signups';
 import { one, siteOr404 } from '@/lib/site/params';
 import { demoPayments } from '@/lib/stripe';
 import { teamName } from '@/lib/text';
 import { signupAction } from './actions';
 import { SignupForm } from './SignupForm';
+import { feeWords, kindText, spotsWords, stateWords, timingWords } from '../words';
 
 export async function generateMetadata({ params }: PageProps<'/[league]/register/[slug]'>): Promise<Metadata> {
   const { league, slug } = await params;
   const site = await siteOr404(league);
   const form = await formBySlug(site.league.id, slug);
-  if (!form || form.status === 'draft') return { title: 'Register', robots: { index: false } };
-  return { title: form.title, description: plainText(form.intro, 160) || `Register online: ${form.title}, ${site.league.name}.` };
+  const t = await siteT(site.league);
+  if (!form || form.status === 'draft') return { title: t('Register'), robots: { index: false } };
+  return { title: form.title, description: plainText(form.intro, 160) || t('Register online: {form}, {league}.', { form: form.title, league: site.league.name }) };
 }
 
 export default async function RegistrationFormPage({ params, searchParams }: PageProps<'/[league]/register/[slug]'>) {
@@ -51,6 +52,8 @@ export default async function RegistrationFormPage({ params, searchParams }: Pag
   const preview = form.status === 'draft' && one(sp.preview) === '1' && isLeagueAdmin(viewer, site.league.id);
   if (form.status === 'draft' && !preview) notFound();
 
+  const t = await siteT(site.league);
+  const l = t.locale;
   const tz = site.league.timezone;
   const now = new Date();
   const state = formState(form, now);
@@ -70,21 +73,21 @@ export default async function RegistrationFormPage({ params, searchParams }: Pag
   const back = formPath(site.league.slug, form.slug); // on the platform's address, after signing in
   const app = site.mode === 'path' ? '' : env.appUrl;
   const next = encodeURIComponent(back);
-  const facts = [team ? teamName(team) : null, feeText(form.fee, form.currency), timingText(form, tz, now), takes ? spotsText(left) : null].filter(Boolean);
+  const facts = [team ? teamName(team) : null, feeWords(t, form.fee, form.currency), timingWords(t, form, tz, now), takes ? spotsWords(t, left) : null].filter(Boolean);
   const paying = form.fee > 0 && !full;
-  const submitLabel = full ? 'Join the waiting list' : form.fee > 0 ? `Continue to payment (${formatMoney(form.fee, form.currency)})` : 'Send the registration';
+  const submitLabel = full ? t('Join the waiting list') : form.fee > 0 ? t('Continue to payment ({amount})', { amount: siteMoney(l, form.fee, form.currency) }) : t('Send the registration');
 
   return (
     <Page narrow>
       <PageHeader
-        crumbs={[{ href: href(site, '/register'), label: 'Register' }, { label: form.title }]}
-        eyebrow={kindLabel(form.kind)}
+        crumbs={[{ href: href(site, '/register'), label: t('Register') }, { label: form.title }]}
+        eyebrow={kindText(t, form.kind)}
         title={form.title}
         subtitle={facts.join(' · ')}
       />
       <div className="space-y-6">
         {preview && (
-          <Notice tone="warning" title="Preview">This form is a draft: only the league’s admins see it, and it can’t be sent. Open it in the office to take registrations.</Notice>
+          <Notice tone="warning" title={t('Preview|form')}>{t('This form is a draft: only the league’s admins see it, and it can’t be sent. Open it in the office to take registrations.')}</Notice>
         )}
         {form.intro && (
           <Card><CardBody><div className="prose-hw" dangerouslySetInnerHTML={{ __html: renderMarkdown(form.intro) }} /></CardBody></Card>
@@ -93,10 +96,10 @@ export default async function RegistrationFormPage({ params, searchParams }: Pag
         {mine.length > 0 && (
           <Card>
             <CardBody className="space-y-2">
-              <p className="font-semibold text-slate-900">Your registrations for this form</p>
+              <p className="font-semibold text-slate-900">{t('Your registrations for this form')}</p>
               <ul className="divide-y divide-slate-100">
                 {mine.map(r => {
-                  const st = signupState(r);
+                  const st = stateWords(t, r);
                   return (
                     <li key={r.id}>
                       <Link href={href(site, `/register/${form.slug}/signup/${r.id}`)} className="group flex items-center gap-3 py-2.5">
@@ -108,37 +111,37 @@ export default async function RegistrationFormPage({ params, searchParams }: Pag
                   );
                 })}
               </ul>
-              {takes && <p className="text-sm text-slate-500">To register someone else, fill in the form below again.</p>}
+              {takes && <p className="text-sm text-slate-500">{t('To register someone else, fill in the form below again.')}</p>}
             </CardBody>
           </Card>
         )}
 
-        {state === 'closed' && !preview && <Notice tone="info" title="Registration is closed">This form no longer takes registrations. Contact the league with any questions.</Notice>}
-        {state === 'upcoming' && !preview && <Notice tone="info" title="Not open yet">Registration opens {shortDate(form.opensAt, tz)}. Come back then to register.</Notice>}
+        {state === 'closed' && !preview && <Notice tone="info" title={t('Registration is closed')}>{t('This form no longer takes registrations. Contact the league with any questions.')}</Notice>}
+        {state === 'upcoming' && !preview && <Notice tone="info" title={t('Not open yet')}>{t('Registration opens {date}. Come back then to register.', { date: siteShortDate(l, form.opensAt, tz) })}</Notice>}
 
         {takes && full && (
-          <Notice tone="info" title="The form is full">New registrations go on the waiting list, without paying. If a spot opens, the league emails you{form.fee > 0 ? ' a link to pay' : ''}.</Notice>
+          <Notice tone="info" title={t('The form is full')}>{form.fee > 0 ? t('New registrations go on the waiting list, without paying. If a spot opens, the league emails you a link to pay.') : t('New registrations go on the waiting list, without paying. If a spot opens, the league emails you.')}</Notice>
         )}
 
-        {demo && <Notice tone="info" title="Demo league">{DEMO_ONLY_TEXT}</Notice>}
+        {demo && <Notice tone="info" title={t('Demo league')}>{t(DEMO_ONLY_TEXT)}</Notice>}
 
         {takes && !demo && !viewer && site.mode === 'domain' && (
           <Card>
             <CardBody className="space-y-3">
-              <p className="font-semibold text-slate-900">Register on {await platformName()}</p>
-              <p className="text-sm text-slate-600">The league takes registrations on {await platformName()}, where your account keeps your registration, its payment and the league’s emails.</p>
-              <ButtonLink href={`${env.appUrl}${back}`} variant="accent" icon={<ChevronRight />}>Go to the form</ButtonLink>
+              <p className="font-semibold text-slate-900">{t('Register on {platform}', { platform: await platformName() })}</p>
+              <p className="text-sm text-slate-600">{t('The league takes registrations on {platform}, where your account keeps your registration, its payment and the league’s emails.', { platform: await platformName() })}</p>
+              <ButtonLink href={`${env.appUrl}${back}`} variant="accent" icon={<ChevronRight />}>{t('Go to the form')}</ButtonLink>
             </CardBody>
           </Card>
         )}
         {takes && !demo && !viewer && site.mode !== 'domain' && (
           <Card>
             <CardBody className="space-y-3">
-              <p className="font-semibold text-slate-900">Sign in to register</p>
-              <p className="text-sm text-slate-600">Your account keeps your registration, its payment and the league’s emails in one place. It takes a minute to create one, and you come straight back here.</p>
+              <p className="font-semibold text-slate-900">{t('Sign in to register')}</p>
+              <p className="text-sm text-slate-600">{t('Your account keeps your registration, its payment and the league’s emails in one place. It takes a minute to create one, and you come straight back here.')}</p>
               <div className="flex flex-wrap gap-2">
-                <ButtonLink href={`${app}/login?next=${next}`} icon={<LogIn />}>Sign in</ButtonLink>
-                <ButtonLink href={`${app}/signup?next=${next}`} variant="secondary" icon={<UserPlus />}>Create an account</ButtonLink>
+                <ButtonLink href={`${app}/login?next=${next}`} icon={<LogIn />}>{t('Sign in')}</ButtonLink>
+                <ButtonLink href={`${app}/signup?next=${next}`} variant="secondary" icon={<UserPlus />}>{t('Create an account')}</ButtonLink>
               </div>
             </CardBody>
           </Card>
@@ -149,7 +152,7 @@ export default async function RegistrationFormPage({ params, searchParams }: Pag
             questions={form.questions}
             waivers={form.waivers.map(w => ({ id: w.id, title: w.title, html: renderMarkdown(w.body), required: w.required !== false }))}
             ageDay={day}
-            ageDayText={formatDay(day, 'medium')}
+            ageDayText={siteDay(l, day, 'medium')}
             email={demo ? null : viewer?.email ?? null}
             leagueName={site.league.name}
             submitLabel={submitLabel}

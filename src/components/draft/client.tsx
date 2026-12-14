@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react';
 import { Checkbox, Input } from '@/components/ui/Field';
 import { cx } from '@/lib/cx';
 import { countdownText } from '@/lib/draft/logic';
+import { useT } from '@/lib/i18n/client';
 import { words } from '@/lib/text';
 
 /**
@@ -14,6 +15,7 @@ import { words } from '@/lib/text';
  * when the draft moves on, to start again from the server's seconds.
  */
 export function DraftClock({ seconds, running, size = 'md' }: { seconds: number; running: boolean; size?: 'md' | 'lg' }) {
+  const tr = useT();
   const [left, setLeft] = useState(seconds);
   useEffect(() => {
     if (!running) return;
@@ -24,17 +26,17 @@ export function DraftClock({ seconds, running, size = 'md' }: { seconds: number;
   const out = left <= 0;
   const low = !out && left <= 30;
   return (
-    <div className="text-center" role="timer" aria-label={out ? 'Time is up' : `${countdownText(left)} left${running ? '' : ', paused'}`}>
+    <div className="text-center" role="timer" aria-label={out ? tr('Time is up') : running ? tr('{time} left', { time: countdownText(left) }) : tr('{time} left, paused', { time: countdownText(left) })}>
       <p className={cx(
         'font-display font-bold tabular-nums leading-none',
         size === 'lg' ? 'text-5xl' : 'text-4xl',
         out ? 'text-red-600' : low ? 'text-amber-600' : 'text-slate-900',
       )}
       >
-        {out ? 'Time’s up' : countdownText(left)}
+        {out ? tr('Time’s up') : countdownText(left)}
       </p>
       <p className="mt-1 text-xs font-semibold uppercase tracking-wide text-slate-500">
-        {running ? (out ? 'The team can still pick' : 'left to pick') : 'Clock stopped'}
+        {running ? (out ? tr('The team can still pick') : tr('left to pick')) : tr('Clock stopped')}
       </p>
     </div>
   );

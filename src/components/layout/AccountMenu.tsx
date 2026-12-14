@@ -1,4 +1,5 @@
-// The signed-in person's menu (or Sign in), shown in every header.
+// The signed-in person's menu (or Sign in), shown in every header; on a league's site or a team's
+// site, in the site's language (the platform's own pages are in English).
 import { ChevronDown, CreditCard, House, LayoutDashboard, LogOut, Settings, Shield, Star, Timer, User, Whistle } from 'lucide-react';
 import Link from 'next/link';
 import { Avatar } from '@/components/ui/Avatar';
@@ -7,26 +8,30 @@ import { displayName, isPlatformAdmin, type Viewer } from '@/lib/auth/permission
 import { cached } from '@/lib/cache';
 import { cx } from '@/lib/cx';
 import { env } from '@/lib/env';
+import { translator, type Locale } from '@/lib/i18n';
 import { isOfficialUser } from '@/lib/office/officials';
 
 /** Account links always point at the platform (league sites may be on their own domains). */
 const app = (path: string, absolute: boolean) => (absolute ? `${env.appUrl}${path}` : path);
 
-export async function AccountMenu({ viewer, officeLeagues = [], absolute = false, tone = 'dark', next }: {
+export async function AccountMenu({ viewer, officeLeagues = [], absolute = false, tone = 'dark', next, locale = 'en' }: {
   viewer: Viewer | null;
   officeLeagues?: { slug: string; name: string }[];
   /** links to the platform's own address (on custom domains) */
   absolute?: boolean;
   tone?: 'dark' | 'light';
   next?: string;
+  /** the site's language */
+  locale?: Locale;
 }) {
+  const t = translator(locale);
   if (!viewer) {
     return (
       <Link
         href={app(`/login${next ? `?next=${encodeURIComponent(next)}` : ''}`, absolute)}
         className={cx('whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-semibold', tone === 'dark' ? 'bg-white/10 text-white hover:bg-white/20' : 'bg-slate-900 text-white hover:bg-slate-700')}
       >
-        Sign in
+        {t('Sign in')}
       </Link>
     );
   }
@@ -50,29 +55,29 @@ export async function AccountMenu({ viewer, officeLeagues = [], absolute = false
         <p className="truncate text-xs text-slate-500">{viewer.email}</p>
       </div>
       <div className="py-1">
-        <MenuItem href={app('/my', absolute)} icon={<House />}>My Hockey</MenuItem>
-        {official && <MenuItem href={app('/my/officiating', absolute)} icon={<Whistle />}>Officiating</MenuItem>}
-        <MenuItem href={app('/account', absolute)} icon={<User />}>Your account</MenuItem>
-        <MenuItem href={app('/account/following', absolute)} icon={<Star />}>Teams you follow</MenuItem>
-        <MenuItem href={app('/account/purchases', absolute)} icon={<CreditCard />}>Packages &amp; passes</MenuItem>
-        <MenuItem href={app('/account/security', absolute)} icon={<Settings />}>Sign-in &amp; security</MenuItem>
+        <MenuItem href={app('/my', absolute)} icon={<House />}>{t('My Hockey')}</MenuItem>
+        {official && <MenuItem href={app('/my/officiating', absolute)} icon={<Whistle />}>{t('Officiating')}</MenuItem>}
+        <MenuItem href={app('/account', absolute)} icon={<User />}>{t('Your account')}</MenuItem>
+        <MenuItem href={app('/account/following', absolute)} icon={<Star />}>{t('Teams you follow')}</MenuItem>
+        <MenuItem href={app('/account/purchases', absolute)} icon={<CreditCard />}>{t('Packages & passes')}</MenuItem>
+        <MenuItem href={app('/account/security', absolute)} icon={<Settings />}>{t('Sign-in & security')}</MenuItem>
       </div>
       {(officeLeagues.length > 0 || isPlatformAdmin(viewer) || scores) && (
         <>
           <MenuDivider />
-          {officeLeagues.length > 0 && <MenuLabel>League office</MenuLabel>}
+          {officeLeagues.length > 0 && <MenuLabel>{t('League office')}</MenuLabel>}
           {officeLeagues.slice(0, 6).map(l => (
             <MenuItem key={l.slug} href={app(`/office/${l.slug}`, absolute)} icon={<LayoutDashboard />}>{l.name}</MenuItem>
           ))}
-          {scores && <MenuItem href={app('/score', absolute)} icon={<Timer />}>Score games</MenuItem>}
-          {isPlatformAdmin(viewer) && <MenuItem href={app('/admin', absolute)} icon={<Shield />}>Platform console</MenuItem>}
+          {scores && <MenuItem href={app('/score', absolute)} icon={<Timer />}>{t('Score games')}</MenuItem>}
+          {isPlatformAdmin(viewer) && <MenuItem href={app('/admin', absolute)} icon={<Shield />}>{t('Platform console')}</MenuItem>}
         </>
       )}
       <MenuDivider />
       <form action={app('/logout', absolute)} method="post">
         <button type="submit" className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left hover:bg-slate-50 [&_svg]:size-4 [&_svg]:text-slate-400">
           <LogOut />
-          Sign out
+          {t('Sign out')}
         </button>
       </form>
     </Menu>

@@ -1,7 +1,9 @@
 // The score bar for live streams: what it shows and when, as pure functions shared by the overlay
 // page (a browser source in OBS or vMix), the bar over the watch page's player and the office box
-// that gives the address. No React and no database, so it is tested on its own.
-import { periodLabel } from '@/lib/hockey/format';
+// that gives the address. No React and no database, so it is tested on its own. The bar's words
+// are in the league's language: pass its translator (English when none is given).
+import { translator, type Translator } from '@/lib/i18n';
+import { endOfPeriod, finalText, periodText } from '@/lib/site/i18n';
 
 /** Where the bar sits on the 1920×1080 page: ?pos= */
 export const POSITIONS = ['top-left', 'top-right', 'bottom-left', 'bottom-right', 'top'] as const;
@@ -120,23 +122,23 @@ export function clockShown(ms: number): string {
 }
 
 /** The status end of the bar: the period, and the clock when there is one. */
-export function statusOf(s: ScoreBarState, now: number): { period: string; clock: string | null } {
+export function statusOf(s: ScoreBarState, now: number, t: Translator = translator('en')): { period: string; clock: string | null } {
   switch (s.status) {
     case 'final':
-      return { period: s.finalType && s.finalType !== 'REG' ? `Final/${s.finalType}` : 'Final', clock: null };
+      return { period: finalText(t, s.finalType), clock: null };
     case 'live': {
-      if (s.shootout) return { period: 'Shootout', clock: null };
-      const p = periodLabel(s.period || 1, s.regulation) || '1st';
-      if (s.intermission) return { period: `End ${p}`, clock: null };
+      if (s.shootout) return { period: t('Shootout|bar'), clock: null };
+      const p = periodText(t, s.period || 1, s.regulation) || periodText(t, 1);
+      if (s.intermission) return { period: endOfPeriod(t, p), clock: null };
       const ms = clockLeftMs(s, now);
       return { period: p, clock: ms == null ? null : clockShown(ms) };
     }
     case 'postponed':
-      return { period: 'Postponed', clock: null };
+      return { period: t('Postponed'), clock: null };
     case 'cancelled':
-      return { period: 'Cancelled', clock: null };
+      return { period: t('Cancelled'), clock: null };
     default:
-      return { period: s.start || 'Soon', clock: null };
+      return { period: s.start || t('Soon'), clock: null };
   }
 }
 
@@ -173,6 +175,12 @@ export function powerPlayAt(pens: PenaltySpan[], t: number, homeId: number, away
     skaters: `${Math.max(hn, an)} on ${Math.min(hn, an)}`,
     left: Math.max(0, Math.min(...short.map(p => p.end - t))),
   };
+}
+
+/** A power play's skaters in the bar's language: "5 on 3" / "5 contre 3". */
+export function skatersText(t: Translator, skaters: string): string {
+  const m = /^(\d) on (\d)$/.exec(skaters);
+  return m ? t('{a} on {b}|skaters', { a: m[1], b: m[2] }) : skaters;
 }
 
 /** The power play on now, if the bar can tell (a live game with the clock run in the console). */

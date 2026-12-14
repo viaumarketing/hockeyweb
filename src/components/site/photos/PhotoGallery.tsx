@@ -7,6 +7,7 @@ import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { cx } from '@/lib/cx';
+import { useT } from '@/lib/i18n/client';
 
 export interface GalleryPhoto {
   id: number;
@@ -27,6 +28,7 @@ export function PhotoGallery({ photos, credit, playerBase, initial }: {
   /** the photo to open at first (?photo=<id>) */
   initial?: number | null;
 }) {
+  const t = useT();
   const dialog = useRef<HTMLDialogElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   const thumbs = useRef(new Map<number, HTMLButtonElement>());
@@ -87,7 +89,7 @@ export function PhotoGallery({ photos, credit, playerBase, initial }: {
                 else thumbs.current.delete(p.id);
               }}
               onClick={() => setAt(i)}
-              aria-label={`Open photo ${i + 1} of ${n}${p.caption ? `: ${p.caption}` : ''}`}
+              aria-label={p.caption ? t('Open photo {i} of {n}: {caption}', { i: i + 1, n, caption: p.caption }) : t('Open photo {i} of {n}', { i: i + 1, n })}
               className="group relative block aspect-[4/3] w-full overflow-hidden rounded-lg bg-slate-100 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-brand"
             >
               {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -128,34 +130,34 @@ export function PhotoGallery({ photos, credit, playerBase, initial }: {
         {photo && (
           <div className="flex h-full flex-col" data-backdrop="1">
             <div className="flex items-center justify-between gap-3 px-3 py-2 sm:px-5">
-              <p id="photo-viewer-count" className="text-sm font-semibold text-white/80" aria-live="polite">Photo {at! + 1} of {n}</p>
+              <p id="photo-viewer-count" className="text-sm font-semibold text-white/80" aria-live="polite">{t('Photo {i} of {n}', { i: at! + 1, n })}</p>
               <button type="button" ref={closeButton} onClick={() => dialog.current?.close()}
                 className="flex size-11 items-center justify-center rounded-full text-white/85 hover:bg-white/10 hover:text-white focus-visible:outline-2 focus-visible:outline-white">
-                <X className="size-6" aria-hidden /><span className="sr-only">Close</span>
+                <X className="size-6" aria-hidden /><span className="sr-only">{t('Close')}</span>
               </button>
             </div>
             <div className="relative flex min-h-0 flex-1 items-center justify-center px-2 sm:px-16" data-backdrop="1">
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img key={photo.id} src={photo.src} alt={photo.caption || `Photo ${at! + 1} of ${n}`} width={photo.width ?? undefined} height={photo.height ?? undefined}
+              <img key={photo.id} src={photo.src} alt={photo.caption || t('Photo {i} of {n}', { i: at! + 1, n })} width={photo.width ?? undefined} height={photo.height ?? undefined}
                 className="max-h-full max-w-full animate-fade-in object-contain" />
               <button type="button" onClick={() => move(-1)} disabled={at === 0}
                 className={cx('absolute top-1/2 left-1 flex size-11 -translate-y-1/2 items-center justify-center rounded-full bg-black/40 text-white hover:bg-black/60 focus-visible:outline-2 focus-visible:outline-white sm:left-3 sm:size-12', at === 0 && 'invisible')}>
-                <ChevronLeft className="size-7" aria-hidden /><span className="sr-only">Previous photo</span>
+                <ChevronLeft className="size-7" aria-hidden /><span className="sr-only">{t('Previous photo')}</span>
               </button>
               <button type="button" onClick={() => move(1)} disabled={at === n - 1}
                 className={cx('absolute top-1/2 right-1 flex size-11 -translate-y-1/2 items-center justify-center rounded-full bg-black/40 text-white hover:bg-black/60 focus-visible:outline-2 focus-visible:outline-white sm:right-3 sm:size-12', at === n - 1 && 'invisible')}>
-                <ChevronRight className="size-7" aria-hidden /><span className="sr-only">Next photo</span>
+                <ChevronRight className="size-7" aria-hidden /><span className="sr-only">{t('Next photo')}</span>
               </button>
             </div>
             <div className="mx-auto w-full max-w-3xl px-4 py-3 text-center text-sm sm:pb-5">
               {photo.caption && <p className="text-base text-white">{photo.caption}</p>}
               {photo.tags.length > 0 && (
                 <p className="mt-1 text-white/80">
-                  <span className="sr-only">In this photo: </span>
-                  {photo.tags.map((t, k) => (
-                    <span key={t.playerId}>
+                  <span className="sr-only">{t('In this photo:')} </span>
+                  {photo.tags.map((tag, k) => (
+                    <span key={tag.playerId}>
                       {k > 0 && ', '}
-                      <Link href={`${playerBase}${t.playerId}`} className="font-semibold underline-offset-2 hover:underline">{t.name}</Link>
+                      <Link href={`${playerBase}${tag.playerId}`} className="font-semibold underline-offset-2 hover:underline">{tag.name}</Link>
                     </span>
                   ))}
                 </p>

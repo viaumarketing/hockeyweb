@@ -1,16 +1,19 @@
 // Registration emails. To the person who signed up: received, approved (with a link to pay when
 // a spot opened for them on the waiting list), on the waiting list, declined, cancelled, each with
-// what they paid and any refund. To the league's admins: an office alert about a new sign-up (once
-// per sign-up; they turn these off with their other office alerts).
+// what they paid and any refund, in their language (their account's, else the league's). To the
+// league's admins, in English like the rest of the office: an office alert about a new sign-up
+// (once per sign-up; they turn these off with their other office alerts).
 import 'server-only';
 import { and, desc, eq } from 'drizzle-orm';
 import { db } from '@/db';
-import { leagues, payments, purchases, registrationForms, registrations, teams } from '@/db/schema';
-import { formatStamp } from '@/lib/dates';
+import { leagues, payments, purchases, registrationForms, registrations, teams, users } from '@/db/schema';
 import { env } from '@/lib/env';
+import { translator, type Locale } from '@/lib/i18n';
+import { mailLocale } from '@/lib/i18n/server';
 import { sendMail } from '@/lib/mail';
 import { formatMoney } from '@/lib/money';
 import { adminsOf, leagueStaff, toStaff } from '@/lib/people/staff-alerts';
+import { stampText } from '@/lib/site/i18n';
 import { teamName } from '@/lib/text';
 import { officeSignupPath, signupPath } from './paths';
 import { paymentDue } from './rules';
@@ -21,10 +24,13 @@ async function factsOf(signupId: number) {
   const [row] = await db.select({
     r: registrations,
     form: { id: registrationForms.id, slug: registrationForms.slug, title: registrationForms.title, fee: registrationForms.fee, currency: registrationForms.currency },
-    league: { id: leagues.id, slug: leagues.slug, name: leagues.name, timezone: leagues.timezone },
+    league: { id: leagues.id, slug: leagues.slug, name: leagues.name, timezone: leagues.timezone, settings: leagues.settings },
+    /** the language of the account's emails, when the person signed up signed in */
+    userLocale: users.locale,
   }).from(registrations)
     .innerJoin(registrationForms, eq(registrationForms.id, registrations.formId))
     .innerJoin(leagues, eq(leagues.id, registrations.leagueId))
+    .leftJoin(users, eq(users.id, registrations.userId))
     .where(eq(registrations.id, signupId)).limit(1);
   if (!row) return null;
   const purchase = row.r.purchaseId
@@ -42,67 +48,83 @@ async function factsOf(signupId: number) {
 
 const playerOf = (r: { firstName: string; lastName: string }) => `${r.firstName} ${r.lastName}`.trim();
 
+/** An amount in this language: "$150.00" / "150,00 $". */
+function moneyIn(locale: Locale, cents: number, currency: string): string {
+  if (locale !== 'fr') return formatMoney(cents, currency);
+  try {
+    return new Intl.NumberFormat('fr-CA', { style: 'currency', currency: currency.toUpperCase(), minimumFractionDigits: 2, maximumFractionDigits: 2 }).format((Number(cents) || 0) / 100);
+  } catch {
+    return formatMoney(cents, currency);
+  }
+}
+
 /** One email to the person who signed up. `message` is the office's own words (a decline's reason). */
 export async function sendSignupEmail(signupId: number, kind: SignupEmail, opts: { message?: string | null; receipt?: boolean } = {}): Promise<void> {
   const f = await factsOf(signupId);
   if (!f) return;
   const { r, form, league } = f;
+  const locale = mailLocale(f.userLocale, league.settings);
+  const t = translator(locale);
   const player = playerOf(r);
   const url = `${env.appUrl}${signupPath(league.slug, form.slug, r.id)}`;
-  const paid = r.paidAt && r.amount > 0 ? `${formatMoney(r.amount, r.currency)}, paid ${formatStamp(r.paidAt, league.timezone)}` : null;
+  const paid = r.paidAt && r.amount > 0 ? t('{amount}, paid {when}', { amount: moneyIn(locale, r.amount, r.currency), when: stampText(t, r.paidAt, league.timezone) }) : null;
   const demo = f.purchase?.source === 'demo';
+  const vars = { form: form.title, player, league: league.name };
   const lines: string[] = [];
   let subject: string;
   let heading: string;
-  let button = { label: 'See the registration', url };
+  let button = { label: t('See the registration'), url };
 
   switch (kind) {
     case 'received':
-      subject = `Registration received: ${form.title}`;
-      heading = `The ${league.name} has your registration`;
-      lines.push(`The league received ${player}’s registration for ${form.title}.`);
-      lines.push('The league reviews each registration and emails you once it has decided.');
+      subject = t('Registration received: {form}', vars);
+      heading = t('The {league} has your registration', vars);
+      lines.push(t('The league received {player}’s registration for {form}.', vars));
+      lines.push(t('The league reviews each registration and emails you once it has decided.'));
       break;
     case 'approved':
       if (paymentDue(r)) {
-        subject = `A spot opened: ${form.title}`;
-        heading = `A spot opened for ${player}`;
-        lines.push(`The ${league.name} approved ${player}’s registration for ${form.title}.`);
-        lines.push(`Pay the ${formatMoney(r.amount, r.currency)} fee to keep the spot.`);
-        button = { label: 'Pay the fee', url };
+        subject = t('A spot opened: {form}', vars);
+        heading = t('A spot opened for {player}', vars);
+        lines.push(t('The {league} approved {player}’s registration for {form}.', vars));
+        lines.push(t('Pay the {amount} fee to keep the spot.', { amount: moneyIn(locale, r.amount, r.currency) }));
+        button = { label: t('Pay the fee'), url };
       } else {
-        subject = `Registration approved: ${form.title}`;
-        heading = `${player} is in`;
-        lines.push(`The ${league.name} approved ${player}’s registration for ${form.title}.`);
-        if (f.team) lines.push(`Team: ${teamName(f.team)}.`);
-        lines.push('The league will be in touch with what comes next.');
+        subject = t('Registration approved: {form}', vars);
+        heading = t('{player} is in', vars);
+        lines.push(t('The {league} approved {player}’s registration for {form}.', vars));
+        if (f.team) lines.push(t('Team: {team}.', { team: teamName(f.team) }));
+        lines.push(t('The league will be in touch with what comes next.'));
       }
       break;
     case 'waitlist':
-      subject = `On the waiting list: ${form.title}`;
-      heading = `${player} is on the waiting list`;
+      subject = t('On the waiting list: {form}', vars);
+      heading = t('{player} is on the waiting list', vars);
       lines.push(r.reviewedAt
-        ? `The ${league.name} put ${player}’s registration for ${form.title} on the waiting list.`
-        : `${form.title} is full, so ${player} is on the waiting list.`);
+        ? t('The {league} put {player}’s registration for {form} on the waiting list.', vars)
+        : t('{form} is full, so {player} is on the waiting list.', vars));
       lines.push(r.amount > 0 && !r.paidAt
-        ? 'If a spot opens, the league emails you a link to pay. Nothing has been charged.'
-        : 'If a spot opens, the league emails you.');
+        ? t('If a spot opens, the league emails you a link to pay. Nothing has been charged.')
+        : t('If a spot opens, the league emails you.'));
       break;
     case 'declined':
-      subject = `Registration declined: ${form.title}`;
-      heading = 'Your registration was declined';
-      lines.push(`The ${league.name} declined ${player}’s registration for ${form.title}.`);
+      subject = t('Registration declined: {form}', vars);
+      heading = t('Your registration was declined');
+      lines.push(t('The {league} declined {player}’s registration for {form}.', vars));
       break;
     default:
-      subject = `Registration cancelled: ${form.title}`;
-      heading = 'Your registration was cancelled';
-      lines.push(`The ${league.name} cancelled ${player}’s registration for ${form.title}.`);
+      subject = t('Registration cancelled: {form}', vars);
+      heading = t('Your registration was cancelled');
+      lines.push(t('The {league} cancelled {player}’s registration for {form}.', vars));
   }
   const message = String(opts.message ?? '').trim();
-  if (message) lines.push(`A message from the league: ${message}`);
-  if (paid) lines.push(`Fee: ${paid}.`);
-  if (f.refunded > 0) lines.push(demo ? `Refunded: ${formatMoney(f.refunded, r.currency)}.` : `Refunded: ${formatMoney(f.refunded, r.currency)}. A refund takes 5 to 10 days to show on your card.`);
-  if (demo && (paid || f.refunded > 0)) lines.push('This was the demo checkout: no card was charged.');
+  if (message) lines.push(t('A message from the league: {message}', { message }));
+  if (paid) lines.push(t('Fee: {paid}.', { paid }));
+  if (f.refunded > 0) {
+    const amount = moneyIn(locale, f.refunded, r.currency);
+    lines.push(demo ? t('Refunded: {amount}.', { amount }) : t('Refunded: {amount}. A refund takes 5 to 10 days to show on your card.', { amount }));
+  }
+  if (demo && (paid || f.refunded > 0)) lines.push(t('This was the demo checkout: no card was charged.'));
   await sendMail({
     to: r.email,
     userId: r.userId,
@@ -112,7 +134,8 @@ export async function sendSignupEmail(signupId: number, kind: SignupEmail, opts:
     heading,
     lines,
     button,
-    after: [`You get this because you registered ${player} on the ${league.name}’s website.`],
+    after: [t('You get this because you registered {player} on the {league}’s website.', vars)],
+    locale,
   });
 }
 

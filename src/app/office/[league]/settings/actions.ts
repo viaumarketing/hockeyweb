@@ -126,6 +126,36 @@ export async function saveBranding(slug: string, _prev: FormState, fd: FormData)
   return { ok: true, message: 'Saved. The league site, its emails and the office use the new look.' };
 }
 
+// ---- website language ----
+
+const languagesSchema = z.object({
+  language: z.enum(['en', 'fr'], { message: 'Choose English or French' }),
+  switcher: f.bool(),
+});
+
+/** The public site's language (settings.languages.default) and whether visitors may switch (…switcher). */
+export async function saveLanguages(slug: string, _prev: FormState, fd: FormData): Promise<FormState> {
+  const o = await adminOffice(slug);
+  const parsed = parseForm(languagesSchema, fd);
+  if (!parsed.ok) return parsed.state;
+  const languages = { default: parsed.data.language, switcher: parsed.data.switcher };
+  await audited(o, 'settings/branding', async tx => {
+    // merged into the settings: every other key stays as it is
+    await tx.update(leagues).set({
+      settings: sql`coalesce(${leagues.settings}, '{}'::jsonb) || jsonb_build_object('languages', ${JSON.stringify(languages)}::jsonb)`,
+    }).where(eq(leagues.id, o.league.id));
+  });
+  invalidateLeague(o.league.id);
+  refresh();
+  const name = languages.default === 'fr' ? 'French' : 'English';
+  return {
+    ok: true,
+    message: languages.switcher
+      ? `Saved. The league site is in ${name}, and visitors can switch between English and French.`
+      : `Saved. The league site is in ${name}.`,
+  };
+}
+
 // ---- domains ----
 
 function platformHosts(): string[] {

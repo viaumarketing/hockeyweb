@@ -19,6 +19,8 @@ import { cx } from '@/lib/cx';
 import { fixed, pct } from '@/lib/hockey/format';
 import { statShown } from '@/lib/hockey/stat-catalog';
 import { goalieStatsFor, leadersFor, seasonTeamList, skaterStatsFor, teamStatsFor } from '@/lib/hockey/queries';
+import { num } from '@/lib/i18n';
+import { siteT } from '@/lib/i18n/server';
 import { href, listSeasons, pickSeason } from '@/lib/leagues';
 import { leagueFeatures } from '@/lib/leagues/features';
 import { intParam, one, siteOr404, typeParam } from '@/lib/site/params';
@@ -33,8 +35,9 @@ type Tab = (typeof TABS)[number][0];
 export async function generateMetadata({ params, searchParams }: PageProps<'/[league]/stats'>): Promise<Metadata> {
   const site = await siteOr404((await params).league);
   const tab = one((await searchParams).tab);
-  const what = tab === 'goalies' ? 'Goalie stats' : tab === 'teams' ? 'Team stats' : 'Player stats';
-  return { title: what, description: `${what} of the ${site.league.name}: scoring leaders, goaltending and team numbers.` };
+  const t = await siteT(site.league);
+  const what = tab === 'goalies' ? t('Goalie stats') : tab === 'teams' ? t('Team stats') : t('Player stats');
+  return { title: what, description: t('{what} of the {league}: scoring leaders, goaltending and team numbers.', { what, league: site.league.name }) };
 }
 
 export default async function StatsPage({ params, searchParams }: PageProps<'/[league]/stats'>) {
@@ -42,13 +45,15 @@ export default async function StatsPage({ params, searchParams }: PageProps<'/[l
   const sp = await searchParams;
   if (site.teamId) return <TeamSiteStats site={site} sp={sp} />;
   const { league } = site;
+  const t = await siteT(league);
+  const l = t.locale;
   const stats = league.rules.playerStats;
   const [seasons, season] = await Promise.all([listSeasons(league.id), pickSeason(league.id, sp.season)]);
   if (!season) {
     return (
       <Page>
-        <PageHeader title="Stats" />
-        <Empty icon={<BarChart3 />} title="No season yet">Stats appear here once the league's season starts.</Empty>
+        <PageHeader title={t('Stats')} />
+        <Empty icon={<BarChart3 />} title={t('No season yet')}>{t('Stats appear here once the league’s season starts.')}</Empty>
       </Page>
     );
   }
@@ -91,13 +96,13 @@ export default async function StatsPage({ params, searchParams }: PageProps<'/[l
         rows={rows.slice((at - 1) * PER_PAGE, at * PER_PAGE)}
         columns={cols}
         rowKey={r => `${r.playerId}:${r.teamId}`}
-        caption={`Skater stats, ${season.name}`}
+        caption={t('Skater stats, {season}', { season: season.name })}
         rankFrom={(at - 1) * PER_PAGE + 1}
         sort={sortProps(key, d)}
-        first={{ label: 'Player', className: 'min-w-48', cell: r => <PlayerCell player={r.player} href={playerHref(r.playerId)} letter={r.letter} rookie={r.rookie} /> }}
+        first={{ label: t('Player'), className: 'min-w-48', cell: r => <PlayerCell player={r.player} href={playerHref(r.playerId)} letter={r.letter} rookie={r.rookie} /> }}
         extra={[
-          { label: 'Team', cell: r => <TeamCell team={r.team} href={teamHref(r.team.slug)} short size={20} /> },
-          { label: 'Pos', cell: r => r.position },
+          { label: t('Team'), cell: r => <TeamCell team={r.team} href={teamHref(r.team.slug)} short size={20} /> },
+          { label: t('Pos'), cell: r => (r.position ? t(`${r.position}|position`) : '') },
         ]}
       />
     );
@@ -111,11 +116,11 @@ export default async function StatsPage({ params, searchParams }: PageProps<'/[l
         rows={rows.slice((at - 1) * PER_PAGE, at * PER_PAGE)}
         columns={cols}
         rowKey={r => `${r.playerId}:${r.teamId}`}
-        caption={`Goalie stats, ${season.name}`}
+        caption={t('Goalie stats, {season}', { season: season.name })}
         rankFrom={(at - 1) * PER_PAGE + 1}
         sort={sortProps(key, d)}
-        first={{ label: 'Goalie', className: 'min-w-48', cell: r => <PlayerCell player={r.player} href={playerHref(r.playerId)} rookie={r.rookie} /> }}
-        extra={[{ label: 'Team', cell: r => <TeamCell team={r.team} href={teamHref(r.team.slug)} short size={20} /> }]}
+        first={{ label: t('Goalie'), className: 'min-w-48', cell: r => <PlayerCell player={r.player} href={playerHref(r.playerId)} rookie={r.rookie} /> }}
+        extra={[{ label: t('Team'), cell: r => <TeamCell team={r.team} href={teamHref(r.team.slug)} short size={20} /> }]}
       />
     );
   } else {
@@ -126,10 +131,10 @@ export default async function StatsPage({ params, searchParams }: PageProps<'/[l
         rows={rows}
         columns={cols}
         rowKey={r => r.teamId}
-        caption={`Team stats, ${season.name}`}
+        caption={t('Team stats, {season}', { season: season.name })}
         rankFrom={1}
         sort={sortProps(key, d)}
-        first={{ label: 'Team', className: 'min-w-56', cell: r => <TeamCell team={r.team} href={teamHref(r.team.slug)} /> }}
+        first={{ label: t('Team'), className: 'min-w-56', cell: r => <TeamCell team={r.team} href={teamHref(r.team.slug)} /> }}
       />
     );
   }
@@ -137,40 +142,40 @@ export default async function StatsPage({ params, searchParams }: PageProps<'/[l
   const csv = `/api/v2/leagues/${league.slug}/stats/${tab}${qs({ season: season.id, type: type === 'regular' ? null : type, team: team?.slug ?? null, pos, rookies, sort: sortKey, dir, format: 'csv' })}`;
   // the Rookies filter, once the league marks rookies this season
   const hasRookies = (tab === 'skaters' ? skAll : gAll).some(r => r.rookie);
-  const typeLabel = type === 'playoff' ? 'Playoffs' : type === 'exhibition' ? 'Exhibition' : 'Regular season';
+  const typeLabel = t(type === 'playoff' ? 'Playoffs' : type === 'exhibition' ? 'Exhibition' : 'Regular season');
   const boards: { title: string; stat: string; entries: LeaderEntry[] }[] = !leaders ? [] : tab === 'skaters'
     ? [
-      { title: 'Points', stat: 'pts', entries: leaders.points.map(r => ({ player: r.player, team: r.team, value: String(r.pts) })) },
-      { title: 'Goals', stat: 'g', entries: leaders.goals.map(r => ({ player: r.player, team: r.team, value: String(r.g) })) },
-      { title: 'Assists', stat: 'a', entries: leaders.assists.map(r => ({ player: r.player, team: r.team, value: String(r.a) })) },
-      { title: 'Power-play goals', stat: 'ppg', entries: leaders.ppg.map(r => ({ player: r.player, team: r.team, value: String(r.ppg) })) },
+      { title: t('Points'), stat: 'pts', entries: leaders.points.map(r => ({ player: r.player, team: r.team, value: String(r.pts) })) },
+      { title: t('Goals'), stat: 'g', entries: leaders.goals.map(r => ({ player: r.player, team: r.team, value: String(r.g) })) },
+      { title: t('Assists'), stat: 'a', entries: leaders.assists.map(r => ({ player: r.player, team: r.team, value: String(r.a) })) },
+      { title: t('Power-play goals'), stat: 'ppg', entries: leaders.ppg.map(r => ({ player: r.player, team: r.team, value: String(r.ppg) })) },
     ]
     : [
-      { title: 'Goals-against average', stat: 'gaa', entries: leaders.gaa.map(r => ({ player: r.player, team: r.team, value: fixed(r.gaa, 2) })) },
-      { title: 'Save percentage', stat: 'svPct', entries: leaders.svPct.map(r => ({ player: r.player, team: r.team, value: pct(r.svPct) })) },
-      { title: 'Wins', stat: 'w', entries: leaders.wins.map(r => ({ player: r.player, team: r.team, value: String(r.w) })) },
-      { title: 'Shutouts', stat: 'so', entries: leaders.shutouts.map(r => ({ player: r.player, team: r.team, value: String(r.so) })) },
+      { title: t('Goals-against average'), stat: 'gaa', entries: leaders.gaa.map(r => ({ player: r.player, team: r.team, value: num(l, fixed(r.gaa, 2)) })) },
+      { title: t('Save percentage'), stat: 'svPct', entries: leaders.svPct.map(r => ({ player: r.player, team: r.team, value: num(l, pct(r.svPct)) })) },
+      { title: t('Wins'), stat: 'w', entries: leaders.wins.map(r => ({ player: r.player, team: r.team, value: String(r.w) })) },
+      { title: t('Shutouts'), stat: 'so', entries: leaders.shutouts.map(r => ({ player: r.player, team: r.team, value: String(r.so) })) },
     ];
   const boardsShown = boards.filter(b => b.entries.length > 0 && statShown(stats, tab === 'skaters' ? 'skater' : 'goalie', b.stat));
 
   return (
     <Page>
       <PageHeader
-        title="Stats"
+        title={t('Stats')}
         subtitle={`${season.name} · ${typeLabel}`}
         actions={(
           <div className="flex flex-wrap items-end gap-3">
           <FilterForm action={href(site, '/stats')} keep={{ tab: state.tab, team: state.team, pos, rookies }}>
             <SeasonSelect seasons={seasons} value={season.id} />
             {features.hasPlayoffs && (
-              <AutoSelect key={`y${type}`} label="Games" name="type" defaultValue={type === 'regular' ? '' : type}>
-                <option value="">Regular season</option>
-                <option value="playoff">Playoffs</option>
+              <AutoSelect key={`y${type}`} label={t('Games')} name="type" defaultValue={type === 'regular' ? '' : type}>
+                <option value="">{t('Regular season')}</option>
+                <option value="playoff">{t('Playoffs')}</option>
               </AutoSelect>
             )}
           </FilterForm>
           <Link href={href(site, `/records${type === 'playoff' ? '?type=playoff' : ''}`)} className="inline-flex h-9 items-center gap-1.5 text-sm font-semibold text-accent hover:underline">
-            <Trophy className="size-4" aria-hidden /> All-time records
+            <Trophy className="size-4" aria-hidden /> {t('All-time records')}
           </Link>
           </div>
         )}
@@ -182,25 +187,25 @@ export default async function StatsPage({ params, searchParams }: PageProps<'/[l
         </div>
       )}
 
-      <TabLinks items={TABS.map(([k, label]) => ({ href: href(site, `/stats${qs({ season: seasonParam, type: state.type, tab: k === 'skaters' ? null : k })}`), label, active: k === tab }))} />
+      <TabLinks items={TABS.map(([k, label]) => ({ href: href(site, `/stats${qs({ season: seasonParam, type: state.type, tab: k === 'skaters' ? null : k })}`), label: t(label), active: k === tab }))} />
       <div className="flex flex-wrap items-center justify-between gap-3 py-4">
         {tab !== 'teams' ? (
           <FilterForm action={href(site, '/stats')} keep={{ season: seasonParam, tab: state.tab, type: state.type, sort: sortKey, dir }}>
-            <AutoSelect key={`t${team?.id ?? ''}`} label="Team" name="team" defaultValue={team?.slug ?? ''}>
-              <option value="">All teams</option>
-              {teams.map(t => <option key={t.id} value={t.slug}>{t.city} {t.name}</option>)}
+            <AutoSelect key={`t${team?.id ?? ''}`} label={t('Team')} name="team" defaultValue={team?.slug ?? ''}>
+              <option value="">{t('All teams')}</option>
+              {teams.map(tm => <option key={tm.id} value={tm.slug}>{tm.city} {tm.name}</option>)}
             </AutoSelect>
             {tab === 'skaters' && (
-              <AutoSelect key={`p${pos ?? ''}`} label="Position" name="pos" defaultValue={pos ?? ''}>
-                <option value="">All skaters</option>
-                <option value="F">Forwards</option>
-                <option value="D">Defence</option>
+              <AutoSelect key={`p${pos ?? ''}`} label={t('Position')} name="pos" defaultValue={pos ?? ''}>
+                <option value="">{t('All skaters')}</option>
+                <option value="F">{t('Forwards')}</option>
+                <option value="D">{t('Defence|filter')}</option>
               </AutoSelect>
             )}
             {(hasRookies || rookies) && (
-              <AutoSelect key={`r${rookies ?? ''}`} label="Players" name="rookies" defaultValue={rookies ?? ''}>
-                <option value="">Everyone</option>
-                <option value="1">Rookies</option>
+              <AutoSelect key={`r${rookies ?? ''}`} label={t('Players')} name="rookies" defaultValue={rookies ?? ''}>
+                <option value="">{t('Everyone')}</option>
+                <option value="1">{t('Rookies')}</option>
               </AutoSelect>
             )}
           </FilterForm>
@@ -210,35 +215,35 @@ export default async function StatsPage({ params, searchParams }: PageProps<'/[l
         </a>
       </div>
       {count === 0 ? (
-        <Empty icon={<BarChart3 />} title="No stats yet">
-          {team || pos || rookies ? 'No one matches these filters yet.' : `Stats for the ${season.name} ${typeLabel.toLowerCase()} appear here after the first game.`}
+        <Empty icon={<BarChart3 />} title={t('No stats yet')}>
+          {team || pos || rookies ? t('No one matches these filters yet.') : t('Stats for the {season} {type} appear here after the first game.', { season: season.name, type: typeLabel.toLowerCase() })}
         </Empty>
       ) : (
         <Card>{table}</Card>
       )}
       {pages > 1 && (
-        <nav aria-label="Pages" className="mt-4 flex items-center justify-between text-sm">
+        <nav aria-label={t('Pages')} className="mt-4 flex items-center justify-between text-sm">
           <Link
             href={link({ sort: sortKey, dir, page: at > 2 ? at - 1 : null })}
             aria-disabled={at <= 1}
             className={cx('inline-flex items-center gap-1 font-semibold text-brand hover:underline', at <= 1 && 'pointer-events-none opacity-40')}
           >
-            <ChevronLeft className="size-4" aria-hidden /> Previous
+            <ChevronLeft className="size-4" aria-hidden /> {t('Previous')}
           </Link>
-          <span className="text-slate-500">Page {at} of {pages} · {count} {tab === 'goalies' ? 'goalies' : 'players'}</span>
+          <span className="text-slate-500">{t('Page {at} of {pages}', { at, pages })} · {tab === 'goalies' ? t.n(count, '{n} goalie', '{n} goalies') : t.n(count, '{n} player', '{n} players')}</span>
           <Link
             href={link({ sort: sortKey, dir, page: at + 1 })}
             aria-disabled={at >= pages}
             className={cx('inline-flex items-center gap-1 font-semibold text-brand hover:underline', at >= pages && 'pointer-events-none opacity-40')}
           >
-            Next <ChevronRight className="size-4" aria-hidden />
+            {t('Next')} <ChevronRight className="size-4" aria-hidden />
           </Link>
         </nav>
       )}
       {tab === 'goalies' && leaders && leaders.minGp > 0 && (
-        <p className="mt-3 text-xs text-slate-500">Goaltending leaders need at least {leaders.minGp} games played.</p>
+        <p className="mt-3 text-xs text-slate-500">{t.n(leaders.minGp, 'Goaltending leaders need at least {n} game played.', 'Goaltending leaders need at least {n} games played.')}</p>
       )}
-      {tab === 'teams' && <p className="mt-3 text-xs text-slate-500">PP% power-play percentage · PK% penalty-kill percentage · per-game numbers are over games played.</p>}
+      {tab === 'teams' && <p className="mt-3 text-xs text-slate-500">{t('PP%')} {t('power-play percentage')} · {t('PK%')} {t('penalty-kill percentage')} · {t('per-game numbers are over games played.')}</p>}
     </Page>
   );
 }

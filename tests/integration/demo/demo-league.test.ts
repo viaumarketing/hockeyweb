@@ -27,7 +27,7 @@ describe.skipIf(!ok)('the public demo league', async () => {
     expect(r.loaded).toBe(true);
     const [league] = await db.select().from(S.leagues).where(eq(S.leagues.slug, 'gljhl'));
     expect(league.id).toBe(r.leagueId);
-    expect(league.settings).toMatchObject({ demo: true, video: { access: 'free' }, recaps: { mode: 'publish', writer: 'template' } });
+    expect(league.settings).toMatchObject({ demo: true, video: { access: 'free' }, recaps: { mode: 'publish', writer: 'template' }, languages: { default: 'en', switcher: true } });
     expect(league.social).toEqual({});
 
     // no staff, store or sales, and no account anyone can sign in to: the fans who voted are

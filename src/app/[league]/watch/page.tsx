@@ -16,40 +16,41 @@ import { ReplayFilters } from '@/components/video/ReplayFilters';
 import { VideoRefresh } from '@/components/video/VideoRefresh';
 import { getViewer } from '@/lib/auth/viewer';
 import { entitlementsFor, gamePassOn, type Access } from '@/lib/commerce/access';
-import { addDays, formatDay, formatTime, MONTHS_LONG, todayIn } from '@/lib/dates';
+import { addDays, todayIn } from '@/lib/dates';
 import { resolveSettings } from '@/lib/hockey/settings';
+import type { Translator } from '@/lib/i18n';
+import { monthOf, siteDay, siteMoney, siteTime } from '@/lib/i18n/format';
+import { siteT } from '@/lib/i18n/server';
 import { href, resolveSite } from '@/lib/leagues';
-import { formatMoney } from '@/lib/money';
 import { accessLabel, watchAccess } from '@/lib/video/access';
 import { leagueBroadcasts, leagueReplays, replayMonths, teamsForFilter, type Broadcast } from '@/lib/video/queries';
 
 export async function generateMetadata({ params }: PageProps<'/[league]/watch'>): Promise<Metadata> {
   const site = await resolveSite((await params).league);
   if (!site) return {};
-  return { title: 'Watch', description: `Watch ${site.league.name} games live, and every replay on demand.` };
+  const t = await siteT(site.league);
+  return { title: t('Watch'), description: t('Watch {league} games live, and every replay on demand.', { league: site.league.name }) };
 }
 
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? '';
-const monthLabel = (m: string) => `${MONTHS_LONG[Number(m.slice(5, 7)) - 1] ?? ''} ${m.slice(0, 4)}`;
-
-async function chipText(access: { live: Access; replay: Access }, userId: number | null, rule: 'free' | 'account' | 'package'): Promise<{ text: string; ok: boolean }> {
+async function chipText(t: Translator, access: { live: Access; replay: Access }, userId: number | null, rule: 'free' | 'account' | 'package'): Promise<{ text: string; ok: boolean }> {
   const { live, replay } = access;
   if (live.ok && replay.ok) {
-    if (replay.reason === 'free') return { text: 'Free to watch', ok: true };
-    if (replay.reason === 'account') return { text: 'Free with your account', ok: true };
-    if (replay.reason === 'staff') return { text: 'League staff: full access', ok: true };
+    if (replay.reason === 'free') return { text: t('Free to watch'), ok: true };
+    if (replay.reason === 'account') return { text: t('Free with your account'), ok: true };
+    if (replay.reason === 'staff') return { text: t('League staff: full access'), ok: true };
     const e = userId && replay.purchaseId ? (await entitlementsFor(userId)).find(x => x.purchaseId === replay.purchaseId) : null;
-    return { text: e ? `Watching with ${e.label}` : 'You have full access', ok: true };
+    return { text: e ? t('Watching with {pass}', { pass: e.label }) : t('You have full access'), ok: true };
   }
-  if (live.ok) return { text: 'Live games included', ok: true };
-  if (replay.ok) return { text: 'Replays included', ok: true };
-  return { text: accessLabel(rule), ok: false };
+  if (live.ok) return { text: t('Live games included'), ok: true };
+  if (replay.ok) return { text: t('Replays included'), ok: true };
+  return { text: t(accessLabel(rule)), ok: false };
 }
 
-function dayLabel(day: string, today: string) {
-  if (day === today) return 'Today';
-  if (day === addDays(today, 1)) return 'Tomorrow';
-  return formatDay(day, 'short');
+function dayLabel(t: Translator, day: string, today: string) {
+  if (day === today) return t('Today');
+  if (day === addDays(today, 1)) return t('Tomorrow');
+  return siteDay(t.locale, day, 'short');
 }
 
 function Heading({ icon, children, id, action }: { icon: ReactNode; children: ReactNode; id?: string; action?: ReactNode }) {
@@ -65,6 +66,9 @@ export default async function WatchPage({ params, searchParams }: PageProps<'/[l
   const site = await resolveSite((await params).league);
   if (!site) notFound();
   const { league } = site;
+  const t = await siteT(league);
+  const l = t.locale;
+  const monthLabel = (m: string) => monthOf(l, m);
   const sp = await searchParams;
   const teams = await teamsForFilter(league.id);
   const siteTeam = site.teamId ? teams.find(t => t.id === site.teamId) ?? null : null;
@@ -82,7 +86,7 @@ export default async function WatchPage({ params, searchParams }: PageProps<'/[l
     watchAccess(viewer, league, null, 'live'),
     watchAccess(viewer, league, null, 'replay'),
   ]);
-  const chip = await chipText({ live, replay }, viewer?.id ?? null, rule);
+  const chip = await chipText(t, { live, replay }, viewer?.id ?? null, rule);
   const watchHref = href(site, '/watch');
   const theatre = (id: number) => href(site, `/watch/${id}`);
 
@@ -124,15 +128,15 @@ export default async function WatchPage({ params, searchParams }: PageProps<'/[l
         <div className="mx-auto max-w-7xl px-4 pb-10 pt-8 sm:px-6 sm:pt-12">
           <div className="flex flex-wrap items-end justify-between gap-4">
             <div className="min-w-0">
-              <p className="text-[0.6875rem] font-bold uppercase tracking-[0.16em] text-white/55">{name} · Video</p>
+              <p className="text-[0.6875rem] font-bold uppercase tracking-[0.16em] text-white/55">{name} · {t('Video')}</p>
               <h1 className="mt-1 font-display text-4xl font-extrabold uppercase leading-none tracking-tight sm:text-6xl">
-                Live <span className="text-white/40">&amp;</span> on demand
+                {t('Live|heading')} <span className="text-white/40">&amp;</span> {t('on demand')}
               </h1>
             </div>
             <div className="flex flex-wrap items-center gap-2 text-sm">
               {broadcasts.live.length > 0 && (
                 <span className="inline-flex items-center gap-1.5 rounded-full bg-live/15 px-3 py-1 font-semibold text-red-200 ring-1 ring-inset ring-live/40">
-                  <span aria-hidden className="size-1.5 animate-live rounded-full bg-live" /> {broadcasts.live.length} on now
+                  <span aria-hidden className="size-1.5 animate-live rounded-full bg-live" /> {t('{n} on now', { n: broadcasts.live.length })}
                 </span>
               )}
               {chip.ok ? (
@@ -153,10 +157,10 @@ export default async function WatchPage({ params, searchParams }: PageProps<'/[l
               <div className="flex flex-col gap-3">
                 <LiveBroadcasts items={featuredCard} topics={[`league:${league.id}`]} single />
                 <Link href={theatre(featured.game.id)} className="inline-flex h-11 items-center justify-center gap-2 rounded-lg bg-white font-semibold text-slate-900 hover:bg-slate-100">
-                  <MonitorPlay className="size-4" aria-hidden /> Open the theatre
+                  <MonitorPlay className="size-4" aria-hidden /> {t('Open the theatre')}
                 </Link>
                 <Link href={href(site, `/games/${featured.game.id}`)} className="inline-flex h-11 items-center justify-center rounded-lg font-semibold text-white/85 ring-1 ring-inset ring-white/20 hover:bg-white/10">
-                  Game centre: stats &amp; play-by-play
+                  {t('Game centre: stats & play-by-play')}
                 </Link>
               </div>
             </div>
@@ -164,15 +168,15 @@ export default async function WatchPage({ params, searchParams }: PageProps<'/[l
             <Link href={theatre(next.game.id)} className="group mt-6 flex flex-col gap-4 rounded-2xl bg-white/[0.06] p-5 ring-1 ring-white/10 transition hover:bg-white/[0.09] sm:flex-row sm:items-center sm:p-6">
               <span className="inline-flex size-12 shrink-0 items-center justify-center rounded-full bg-white/10" aria-hidden><CalendarClock className="size-6" /></span>
               <span className="min-w-0 flex-1">
-                <span className="block text-[0.6875rem] font-bold uppercase tracking-[0.14em] text-white/55">Next on video</span>
+                <span className="block text-[0.6875rem] font-bold uppercase tracking-[0.14em] text-white/55">{t('Next on video')}</span>
                 <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 font-display text-2xl font-bold uppercase leading-tight sm:text-3xl">
                   <span className="inline-flex items-center gap-2"><TeamLogo team={next.game.away} size={32} />{next.game.away.name}</span>
-                  <span className="text-white/40">at</span>
+                  <span className="text-white/40">{t('at|before home team')}</span>
                   <span className="inline-flex items-center gap-2"><TeamLogo team={next.game.home} size={32} />{next.game.home.name}</span>
                 </span>
-                <span className="mt-1 block text-white/65">{dayLabel(next.game.date, today)} · {formatTime(next.game.time)}{next.video.camera ? ` · ${next.video.camera.name}` : ''}</span>
+                <span className="mt-1 block text-white/65">{dayLabel(t, next.game.date, today)} · {siteTime(l, next.game.time)}{next.video.camera ? ` · ${next.video.camera.name}` : ''}</span>
               </span>
-              <span className="inline-flex items-center gap-1 font-semibold text-white/85 group-hover:text-white">Details <ChevronRight className="size-4" aria-hidden /></span>
+              <span className="inline-flex items-center gap-1 font-semibold text-white/85 group-hover:text-white">{t('Details')} <ChevronRight className="size-4" aria-hidden /></span>
             </Link>
           ) : null}
         </div>
@@ -182,47 +186,47 @@ export default async function WatchPage({ params, searchParams }: PageProps<'/[l
         {nothing ? (
           <div className="mx-auto max-w-lg py-12 text-center">
             <span className="mx-auto inline-flex size-14 items-center justify-center rounded-full bg-white/10" aria-hidden><Film className="size-7 text-white/70" /></span>
-            <h2 className="mt-4 font-display text-3xl font-extrabold uppercase">No video yet</h2>
+            <h2 className="mt-4 font-display text-3xl font-extrabold uppercase">{t('No video yet')}</h2>
             <p className="mt-2 text-white/65">
-              When the {name} streams a game, it plays here live, and the replay is up shortly after the final horn.
+              {t('When the {league} streams a game, it plays here live, and the replay is up shortly after the final horn.', { league: name })}
             </p>
-            <Link href={href(site, '/schedule')} className="mt-5 inline-flex h-11 items-center rounded-lg bg-white px-5 font-semibold text-slate-900 hover:bg-slate-100">See the schedule</Link>
+            <Link href={href(site, '/schedule')} className="mt-5 inline-flex h-11 items-center rounded-lg bg-white px-5 font-semibold text-slate-900 hover:bg-slate-100">{t('See the schedule')}</Link>
           </div>
         ) : (
           <>
             {otherCards.length > 0 && (
               <section aria-labelledby="also-live">
-                <Heading id="also-live" icon={<Radio className="text-live" />}>Also on now</Heading>
+                <Heading id="also-live" icon={<Radio className="text-live" />}>{t('Also on now')}</Heading>
                 <LiveBroadcasts items={otherCards} topics={[`league:${league.id}`]} />
               </section>
             )}
 
             {prompt && (
               <div id="get-access" className="scroll-mt-24">
-                <PassBand prompt={prompt} leagueName={name} gamePassFrom={pass ? formatMoney(pass.amount, pass.currency) : null} />
+                <PassBand prompt={prompt} leagueName={name} gamePassFrom={pass ? siteMoney(t.locale, pass.amount, pass.currency) : null} t={t} />
               </div>
             )}
 
             {upcoming.length > 0 && (
               <section aria-labelledby="coming-up">
-                <Heading id="coming-up" icon={<CalendarClock className="text-white/70" />}>Coming up on video</Heading>
+                <Heading id="coming-up" icon={<CalendarClock className="text-white/70" />}>{t('Coming up on video')}</Heading>
                 <ul className="divide-y divide-white/10 overflow-hidden rounded-xl bg-white/[0.04] ring-1 ring-white/10">
                   {upcoming.map(b => (
                     <li key={b.game.id}>
                       <Link href={theatre(b.game.id)} className="flex items-center gap-3 px-4 py-3 transition hover:bg-white/[0.06] sm:gap-4">
                         <span className="w-24 shrink-0 sm:w-32">
-                          <span className="block text-sm font-semibold">{dayLabel(b.game.date, today)}</span>
-                          <span className="block text-xs text-white/55">{formatTime(b.game.time)}</span>
+                          <span className="block text-sm font-semibold">{dayLabel(t, b.game.date, today)}</span>
+                          <span className="block text-xs text-white/55">{siteTime(l, b.game.time)}</span>
                         </span>
                         <span className="flex min-w-0 flex-1 items-center gap-2 text-sm sm:text-base">
                           <TeamLogo team={b.game.away} size={26} />
                           <span className="truncate font-medium"><span className="sm:hidden">{b.game.away.abbr || b.game.away.name}</span><span className="hidden sm:inline">{b.game.away.city} {b.game.away.name}</span></span>
-                          <span className="shrink-0 text-white/40">at</span>
+                          <span className="shrink-0 text-white/40">{t('at|before home team')}</span>
                           <TeamLogo team={b.game.home} size={26} />
                           <span className="truncate font-medium"><span className="sm:hidden">{b.game.home.abbr || b.game.home.name}</span><span className="hidden sm:inline">{b.game.home.city} {b.game.home.name}</span></span>
                         </span>
                         {b.game.freeVideo && rule === 'package' && (
-                          <span className="hidden shrink-0 rounded-full bg-emerald-500/15 px-2 py-0.5 text-xs font-semibold text-emerald-300 ring-1 ring-inset ring-emerald-400/30 sm:inline">Free game</span>
+                          <span className="hidden shrink-0 rounded-full bg-emerald-500/15 px-2 py-0.5 text-xs font-semibold text-emerald-300 ring-1 ring-inset ring-emerald-400/30 sm:inline">{t('Free game')}</span>
                         )}
                         <ChevronRight className="size-4 shrink-0 text-white/40" aria-hidden />
                       </Link>
@@ -239,42 +243,47 @@ export default async function WatchPage({ params, searchParams }: PageProps<'/[l
                 action={(
                   <ReplayFilters
                     action={watchHref}
-                    teams={teams.map(t => ({ value: t.slug, label: `${t.city} ${t.name}`.trim() }))}
+                    teams={teams.map(x => ({ value: x.slug, label: `${x.city} ${x.name}`.trim() }))}
                     months={months.map(m => ({ value: m, label: monthLabel(m) }))}
                     team={team?.slug ?? ''}
                     month={month}
                   />
                 )}
               >
-                Replays
+                {t('Replays')}
               </Heading>
               {cards.length ? (
                 <>
                   <p className="mb-4 text-sm text-white/55">
-                    {replays.total} {replays.total === 1 ? 'game' : 'games'}{team ? ` with the ${team.name}` : ''}{month ? ` in ${monthLabel(month)}` : ''}
+                    {(() => {
+                      const games = t.n(replays.total, '{n} game|count', '{n} games|count');
+                      if (team && month) return t('{games} with the {team} in {month}', { games, team: team.name, month: monthLabel(month) });
+                      if (team) return t('{games} with the {team}', { games, team: team.name });
+                      return month ? t('{games} in {month}', { games, month: monthLabel(month) }) : games;
+                    })()}
                   </p>
                   <div className="grid grid-cols-1 gap-x-4 gap-y-6 min-[30rem]:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-                    {cards.map(c => <ReplayCard key={c.href} {...c} />)}
+                    {cards.map(c => <ReplayCard key={c.href} {...c} t={t} />)}
                   </div>
                   {replays.pages > 1 && (
-                    <nav aria-label="Replay pages" className="mt-8 flex items-center justify-center gap-2 text-sm">
+                    <nav aria-label={t('Replay pages')} className="mt-8 flex items-center justify-center gap-2 text-sm">
                       {replays.page > 1 ? (
-                        <Link href={pageHref(replays.page - 1)} scroll={false} className="inline-flex h-10 items-center gap-1 rounded-lg px-3 font-semibold ring-1 ring-inset ring-white/20 hover:bg-white/10"><ChevronLeft className="size-4" aria-hidden /> Newer</Link>
-                      ) : <span className="inline-flex h-10 items-center gap-1 rounded-lg px-3 font-semibold text-white/30 ring-1 ring-inset ring-white/10"><ChevronLeft className="size-4" aria-hidden /> Newer</span>}
-                      <span className="px-3 text-white/60">Page {replays.page} of {replays.pages}</span>
+                        <Link href={pageHref(replays.page - 1)} scroll={false} className="inline-flex h-10 items-center gap-1 rounded-lg px-3 font-semibold ring-1 ring-inset ring-white/20 hover:bg-white/10"><ChevronLeft className="size-4" aria-hidden /> {t('Newer')}</Link>
+                      ) : <span className="inline-flex h-10 items-center gap-1 rounded-lg px-3 font-semibold text-white/30 ring-1 ring-inset ring-white/10"><ChevronLeft className="size-4" aria-hidden /> {t('Newer')}</span>}
+                      <span className="px-3 text-white/60">{t('Page {at} of {pages}', { at: replays.page, pages: replays.pages })}</span>
                       {replays.page < replays.pages ? (
-                        <Link href={pageHref(replays.page + 1)} scroll={false} className="inline-flex h-10 items-center gap-1 rounded-lg px-3 font-semibold ring-1 ring-inset ring-white/20 hover:bg-white/10">Older <ChevronRight className="size-4" aria-hidden /></Link>
-                      ) : <span className="inline-flex h-10 items-center gap-1 rounded-lg px-3 font-semibold text-white/30 ring-1 ring-inset ring-white/10">Older <ChevronRight className="size-4" aria-hidden /></span>}
+                        <Link href={pageHref(replays.page + 1)} scroll={false} className="inline-flex h-10 items-center gap-1 rounded-lg px-3 font-semibold ring-1 ring-inset ring-white/20 hover:bg-white/10">{t('Older')} <ChevronRight className="size-4" aria-hidden /></Link>
+                      ) : <span className="inline-flex h-10 items-center gap-1 rounded-lg px-3 font-semibold text-white/30 ring-1 ring-inset ring-white/10">{t('Older')} <ChevronRight className="size-4" aria-hidden /></span>}
                     </nav>
                   )}
                 </>
               ) : (
                 <div className="rounded-xl bg-white/[0.04] px-6 py-12 text-center ring-1 ring-white/10">
-                  <p className="font-display text-xl font-bold uppercase">{filtered ? 'No replays match' : 'No replays yet'}</p>
+                  <p className="font-display text-xl font-bold uppercase">{filtered ? t('No replays match') : t('No replays yet')}</p>
                   <p className="mt-1 text-sm text-white/60">
-                    {filtered ? 'Try another team or month.' : 'Each streamed game’s replay is up here shortly after the final horn.'}
+                    {filtered ? t('Try another team or month.') : t('Each streamed game’s replay is up here shortly after the final horn.')}
                   </p>
-                  {filtered && <Link href={watchHref} className="mt-4 inline-flex h-10 items-center rounded-lg bg-white px-4 text-sm font-semibold text-slate-900 hover:bg-slate-100">Show every replay</Link>}
+                  {filtered && <Link href={watchHref} className="mt-4 inline-flex h-10 items-center rounded-lg bg-white px-4 text-sm font-semibold text-slate-900 hover:bg-slate-100">{t('Show every replay')}</Link>}
                 </div>
               )}
             </section>

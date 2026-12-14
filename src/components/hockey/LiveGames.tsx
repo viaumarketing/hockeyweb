@@ -4,6 +4,7 @@
 import { useState } from 'react';
 import { useLive } from '@/components/live/useLive';
 import { cx } from '@/lib/cx';
+import { useLocale } from '@/lib/i18n/client';
 import { GameCard, TickerGame, tickerDay } from './GameCard';
 import { applyTicker, type GameSummary } from './summary';
 
@@ -16,6 +17,7 @@ export function LiveGames({ games, topics, variant = 'grid', className, empty, t
   /** the league's today, for the ticker's day labels */
   today?: string;
 }) {
+  const locale = useLocale();
   const [list, setList] = useState(games);
   const [seen, setSeen] = useState(games);
   if (seen !== games) {
@@ -33,7 +35,7 @@ export function LiveGames({ games, topics, variant = 'grid', className, empty, t
     return (
       <div className={cx('no-scrollbar flex overflow-x-auto', className)}>
         {list.map((g, i) => {
-          const day = i === 0 || list[i - 1].date !== g.date ? tickerDay(g.date, today) : null;
+          const day = i === 0 || list[i - 1].date !== g.date ? tickerDay(g.date, today, locale) : null;
           return (
             <div key={g.id} className="flex shrink-0">
               {day && (

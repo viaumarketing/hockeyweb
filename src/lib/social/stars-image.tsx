@@ -1,15 +1,19 @@
 // The players-of-the-week (or month) picture: square 1080×1080 for Instagram and the league's own
 // posts, wide 1200×630 for links and X. The league's logo and colours, "Players of the week ·
 // Dec 7–13, 2026", and the four approved picks, each with their photo (or initials in their team's
-// colour), name, team and a short stat line. Drawn with next/og; only approved picks are drawn.
+// colour), name, team and a short stat line. Drawn with next/og; only approved picks are drawn. In
+// the league's language.
 import 'server-only';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { ImageResponse } from 'next/og';
 import { leaguePlanState } from '@/lib/billing/standing';
+import { translator } from '@/lib/i18n';
+import { leagueLocale } from '@/lib/i18n/server';
 import { getLeagueBySlug, leagueAbsoluteUrl } from '@/lib/leagues';
-import { PERIOD_TITLE, SLOT_LABEL, starShort, type StarPeriod } from '@/lib/people/star-rules';
+import type { StarPeriod } from '@/lib/people/star-rules';
 import { approvedStars, periodPicks, type ShownPeriod, type ShownPick } from '@/lib/people/stars';
+import { periodNameIn, slotLabel, starShortIn, starsTitle } from '@/lib/site/star-text';
 import { getObjectBuffer } from '@/lib/storage';
 import { imageData } from './jpeg';
 
@@ -133,7 +137,9 @@ export async function starsImage(slug: string, period: StarPeriod, start: string
   const secondary = hex(league.secondaryColor, '#c8102e');
   const accent = lum(secondary) < 0.3 ? '#ffffff' : secondary;
   const bg = deep(primary);
-  const title = PERIOD_TITLE[period];
+  const t = translator(leagueLocale(league.settings));
+  const title = starsTitle(t, period);
+  const periodLine = periodNameIn(t, period, shown.start, shown.end);
   const leagueName = league.shortName || league.name;
   const brand = site.replace(/^https?:\/\//, '');
 
@@ -146,7 +152,7 @@ export async function starsImage(slug: string, period: StarPeriod, start: string
       <div style={{ display: 'flex', flexDirection: 'column' }}>
         <div style={{ display: 'flex', fontSize: wide ? 24 : 30, fontWeight: 700, letterSpacing: 3, textTransform: 'uppercase', color: 'rgba(255,255,255,0.75)' }}>{leagueName}</div>
         <div style={{ display: 'flex', fontSize: wide ? 58 : 84, fontWeight: 800, lineHeight: 1, textTransform: 'uppercase' }}>{title}</div>
-        <div style={{ display: 'flex', fontSize: wide ? 28 : 40, fontWeight: 700, color: accent, marginTop: 4 }}>{shown.name}</div>
+        <div style={{ display: 'flex', fontSize: wide ? 28 : 40, fontWeight: 700, color: accent, marginTop: 4 }}>{periodLine}</div>
       </div>
     </div>
   );
@@ -161,13 +167,13 @@ export async function starsImage(slug: string, period: StarPeriod, start: string
           <div style={{ display: 'flex', alignItems: 'center', gap: 24 }}>
             <Face d={d} size={face} />
             <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0 }}>
-              <div style={{ display: 'flex', fontSize: 26, fontWeight: 800, letterSpacing: 3, textTransform: 'uppercase', color: accent }}>{SLOT_LABEL[d.pick.slot]}</div>
+              <div style={{ display: 'flex', fontSize: 26, fontWeight: 800, letterSpacing: 3, textTransform: 'uppercase', color: accent }}>{slotLabel(t, d.pick.slot)}</div>
               <div style={{ display: 'flex', fontSize: nameSize(d.pick.name, [46, 40, 34, 30]), fontWeight: 800, lineHeight: 1.02, marginTop: 4 }}>{d.pick.name}</div>
             </div>
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             <TeamLine d={d} size={26} />
-            <div style={{ display: 'flex', fontSize: 36, fontWeight: 800 }}>{starShort(d.pick.line)}</div>
+            <div style={{ display: 'flex', fontSize: 36, fontWeight: 800 }}>{starShortIn(t, d.pick.line)}</div>
           </div>
         </div>
       ))}
@@ -182,10 +188,10 @@ export async function starsImage(slug: string, period: StarPeriod, start: string
           backgroundColor: 'rgba(255,255,255,0.09)', borderTop: `10px solid ${hex(d.pick.team?.primaryColor, accent)}`,
         }}>
           <Face d={d} size={face} />
-          <div style={{ display: 'flex', fontSize: 22, fontWeight: 800, letterSpacing: 3, textTransform: 'uppercase', color: accent, marginTop: 14 }}>{SLOT_LABEL[d.pick.slot]}</div>
+          <div style={{ display: 'flex', fontSize: 22, fontWeight: 800, letterSpacing: 3, textTransform: 'uppercase', color: accent, marginTop: 14 }}>{slotLabel(t, d.pick.slot)}</div>
           <div style={{ display: 'flex', flex: 1, alignItems: 'center', textAlign: 'center', fontSize: nameSize(d.pick.name, [34, 30, 26, 23]), fontWeight: 800, lineHeight: 1.02 }}>{d.pick.name}</div>
           <TeamLine d={d} size={20} abbr />
-          <div style={{ display: 'flex', fontSize: 23, fontWeight: 800, marginTop: 8, textAlign: 'center' }}>{starShort(d.pick.line)}</div>
+          <div style={{ display: 'flex', fontSize: 23, fontWeight: 800, marginTop: 8, textAlign: 'center' }}>{starShortIn(t, d.pick.line)}</div>
         </div>
       ))}
     </div>

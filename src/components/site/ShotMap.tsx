@@ -6,6 +6,8 @@
 // of the ice. Everything is worked out on the server (src/lib/site/shot-map.ts): this only draws it.
 import { useState } from 'react';
 import { cx } from '@/lib/cx';
+import { useT } from '@/lib/i18n/client';
+import { pctIn } from '@/lib/site/i18n';
 import type { AreaRow, MapSpot, ShotMapData, ShotSide, SpotKind } from '@/lib/site/shot-map';
 
 // goals and shots on goal: the strong colour; misses and blocks: a lighter grey-blue (both pass 3:1
@@ -64,12 +66,13 @@ function LegendGlyph({ kind }: { kind: SpotKind }) {
 }
 
 function Legend({ counts }: { counts?: Record<SpotKind, number> }) {
+  const t = useT();
   return (
-    <ul className="flex flex-wrap gap-x-4 gap-y-1.5 text-xs text-slate-600" aria-label="Legend">
+    <ul className="flex flex-wrap gap-x-4 gap-y-1.5 text-xs text-slate-600" aria-label={t('Legend')}>
       {(['goal', 'shot', 'miss', 'block'] as SpotKind[]).map(k => (
         <li key={k} className="flex items-center gap-1.5">
           <LegendGlyph kind={k} />
-          {LABEL[k]}{counts ? <span className="tabular-nums text-slate-400">({counts[k]})</span> : null}
+          {t(LABEL[k])}{counts ? <span className="tabular-nums text-slate-400">({counts[k]})</span> : null}
         </li>
       ))}
     </ul>
@@ -77,6 +80,7 @@ function Legend({ counts }: { counts?: Record<SpotKind, number> }) {
 }
 
 function RinkMap({ side, spots, summary, id }: { side: ShotSide; spots: MapSpot[]; summary: string; id: string }) {
+  const t = useT();
   const [hover, setHover] = useState<MapSpot | null>(null);
   const drawn = [...spots].sort((a, b) => ORDER[a.kind] - ORDER[b.kind]);
   return (
@@ -104,13 +108,13 @@ function RinkMap({ side, spots, summary, id }: { side: ShotSide; spots: MapSpot[
               transform: hover.cy < 20 ? 'translate(-50%, 14px)' : 'translate(-50%, calc(-100% - 12px))',
             }}
           >
-            <p className="font-semibold">{LABEL[hover.kind]}{hover.when ? <span className="font-normal text-slate-300"> · {hover.when}</span> : null}</p>
-            <p className="text-slate-300">{[hover.who, AREA_NAME[hover.area]].filter(Boolean).join(' · ')}</p>
+            <p className="font-semibold">{t(LABEL[hover.kind])}{hover.when ? <span className="font-normal text-slate-300"> · {hover.when}</span> : null}</p>
+            <p className="text-slate-300">{[hover.who, t(AREA_NAME[hover.area])].filter(Boolean).join(' · ')}</p>
           </div>
         )}
       </div>
       <figcaption id={`${id}-sum`} className="mx-auto mt-2 max-w-[22rem] text-xs leading-relaxed text-slate-600">
-        <span className="sr-only">{side.title}, shot map. </span>{summary}
+        <span className="sr-only">{t('{team}, shot map.', { team: side.title })} </span>{summary}
       </figcaption>
     </figure>
   );
@@ -119,8 +123,10 @@ function RinkMap({ side, spots, summary, id }: { side: ShotSide; spots: MapSpot[
 const AREA_NAME: Record<MapSpot['area'], string> = { slot: 'Slot', left: 'Left circle', right: 'Right circle', point: 'Point', other: 'Other' };
 
 function AreaTable({ rows, caption }: { rows: AreaRow[]; caption: string }) {
-  const total = rows.reduce((t, r) => ({
-    attempts: t.attempts + r.attempts, onGoal: t.onGoal + r.onGoal, goals: t.goals + r.goals, missed: t.missed + r.missed, blocked: t.blocked + r.blocked,
+  const t = useT();
+  const pct = (p: number | null) => pctIn(t, pctText(p));
+  const total = rows.reduce((a, r) => ({
+    attempts: a.attempts + r.attempts, onGoal: a.onGoal + r.onGoal, goals: a.goals + r.goals, missed: a.missed + r.missed, blocked: a.blocked + r.blocked,
   }), { attempts: 0, onGoal: 0, goals: 0, missed: 0, blocked: 0 });
   return (
     <div className="overflow-x-auto">
@@ -128,35 +134,35 @@ function AreaTable({ rows, caption }: { rows: AreaRow[]; caption: string }) {
         <caption className="sr-only">{caption}</caption>
         <thead>
           <tr>
-            <th scope="col" className="!pl-4">Area</th>
-            <th scope="col" className="num"><abbr title="Shot attempts" className="no-underline">Att</abbr></th>
-            <th scope="col" className="num"><abbr title="Shots on goal, goals included" className="no-underline">SOG</abbr></th>
-            <th scope="col" className="num"><abbr title="Goals" className="no-underline">G</abbr></th>
-            <th scope="col" className="num"><abbr title="Missed the net" className="no-underline">Miss</abbr></th>
-            <th scope="col" className="num"><abbr title="Blocked" className="no-underline">Blk</abbr></th>
-            <th scope="col" className="num !pr-4"><abbr title="Shooting percentage: goals over shots on goal" className="no-underline">SH%</abbr></th>
+            <th scope="col" className="!pl-4">{t('Area')}</th>
+            <th scope="col" className="num"><abbr title={t('Shot attempts')} className="no-underline">{t('Att|shot attempts')}</abbr></th>
+            <th scope="col" className="num"><abbr title={t('Shots on goal, goals included')} className="no-underline">{t('SOG')}</abbr></th>
+            <th scope="col" className="num"><abbr title={t('Goals')} className="no-underline">{t('G|goals')}</abbr></th>
+            <th scope="col" className="num"><abbr title={t('Missed the net')} className="no-underline">{t('Miss|missed shots')}</abbr></th>
+            <th scope="col" className="num"><abbr title={t('Blocked')} className="no-underline">{t('Blk|blocked shots')}</abbr></th>
+            <th scope="col" className="num !pr-4"><abbr title={t('Shooting percentage: goals over shots on goal')} className="no-underline">{t('SH%')}</abbr></th>
           </tr>
         </thead>
         <tbody>
           {rows.map(r => (
             <tr key={r.area}>
-              <th scope="row" className="!pl-4 text-left font-medium text-slate-800">{r.label}</th>
+              <th scope="row" className="!pl-4 text-left font-medium text-slate-800">{t(r.label)}</th>
               <td className="num">{r.attempts}</td>
               <td className="num">{r.onGoal}</td>
               <td className="num font-semibold text-slate-900">{r.goals}</td>
               <td className="num">{r.missed}</td>
               <td className="num">{r.blocked}</td>
-              <td className="num !pr-4">{pctText(r.pct)}</td>
+              <td className="num !pr-4">{pct(r.pct)}</td>
             </tr>
           ))}
           <tr className="[&>*]:bg-slate-50 [&>*]:font-semibold [&>*]:text-slate-900">
-            <th scope="row" className="!pl-4 text-left">Total</th>
+            <th scope="row" className="!pl-4 text-left">{t('Total')}</th>
             <td className="num">{total.attempts}</td>
             <td className="num">{total.onGoal}</td>
             <td className="num">{total.goals}</td>
             <td className="num">{total.missed}</td>
             <td className="num">{total.blocked}</td>
-            <td className="num !pr-4">{pctText(total.onGoal ? total.goals / total.onGoal : null)}</td>
+            <td className="num !pr-4">{pct(total.onGoal ? total.goals / total.onGoal : null)}</td>
           </tr>
         </tbody>
       </table>
@@ -170,6 +176,7 @@ function AreaTable({ rows, caption }: { rows: AreaRow[]; caption: string }) {
  * table-view switch.
  */
 export function ShotMap({ data, id, areas = false }: { data: ShotMapData; id: string; areas?: boolean }) {
+  const t = useT();
   const [filter, setFilter] = useState('all');
   const [table, setTable] = useState(false);
   const key = data.filters.some(f => f.key === filter) ? filter : 'all';
@@ -188,15 +195,15 @@ export function ShotMap({ data, id, areas = false }: { data: ShotMapData; id: st
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         {data.filters.length > 0 ? (
-          <div role="group" aria-label="Period" className="flex flex-wrap gap-1.5">
+          <div role="group" aria-label={t('Period')} className="flex flex-wrap gap-1.5">
             {data.filters.map(f => (
               <button key={f.key} type="button" aria-pressed={f.key === key} onClick={() => setFilter(f.key)} className={pill(f.key === key)}>{f.label}</button>
             ))}
           </div>
         ) : <span />}
         {!areas && (
-          <button type="button" aria-pressed={table} onClick={() => setTable(t => !t)} className="text-sm font-semibold text-brand hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">
-            {table ? 'Show the map' : 'Show as a table'}
+          <button type="button" aria-pressed={table} onClick={() => setTable(on => !on)} className="text-sm font-semibold text-brand hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">
+            {table ? t('Show the map') : t('Show as a table')}
           </button>
         )}
       </div>
@@ -209,7 +216,9 @@ export function ShotMap({ data, id, areas = false }: { data: ShotMapData; id: st
               {data.sides.length > 1 && <h3 className="mb-2 text-center text-sm font-bold uppercase tracking-wide text-slate-800">{s.title}</h3>}
               {table ? (
                 <>
-                  <AreaTable rows={v.areas} caption={`${s.title}: shots by area of the ice${filterLabel && key !== 'all' ? `, ${filterLabel}` : ''}`} />
+                  <AreaTable rows={v.areas} caption={filterLabel && key !== 'all'
+                    ? t('{team}: shots by area of the ice, {period}', { team: s.title, period: filterLabel })
+                    : t('{team}: shots by area of the ice', { team: s.title })} />
                   <p className="mt-2 text-xs leading-relaxed text-slate-600">{v.summary}</p>
                 </>
               ) : (
@@ -221,8 +230,8 @@ export function ShotMap({ data, id, areas = false }: { data: ShotMapData; id: st
       </div>
       {areas && data.sides.map(s => (
         <div key={`a${s.key}`}>
-          <h3 className="mb-2 text-sm font-bold text-slate-800">Shooting percentage by area</h3>
-          <AreaTable rows={(s.views[key] ?? s.views.all).areas} caption={`${s.title}: shots and shooting percentage by area of the ice`} />
+          <h3 className="mb-2 text-sm font-bold text-slate-800">{t('Shooting percentage by area')}</h3>
+          <AreaTable rows={(s.views[key] ?? s.views.all).areas} caption={t('{team}: shots and shooting percentage by area of the ice', { team: s.title })} />
         </div>
       ))}
     </div>

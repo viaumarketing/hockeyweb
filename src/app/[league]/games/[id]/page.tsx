@@ -16,7 +16,10 @@ import { buttonClass } from '@/components/ui/Button';
 import { Card, CardHeader } from '@/components/ui/Card';
 import { Notice } from '@/components/ui/Notice';
 import { GameVideo } from '@/components/video/GameVideo';
-import { formatDay, formatTime, todayIn } from '@/lib/dates';
+import { todayIn } from '@/lib/dates';
+import type { Translator } from '@/lib/i18n';
+import { siteDay, siteTime } from '@/lib/i18n/format';
+import { siteT } from '@/lib/i18n/server';
 import { gameDetail, getGame, headToHead, leagueTeams, standingsFor, type GameRow, type TeamLite } from '@/lib/hockey/queries';
 import { href } from '@/lib/leagues';
 import { gameDiscipline, penaltySuspension } from '@/lib/site/discipline';
@@ -33,14 +36,14 @@ import { FanVote } from '@/components/site/FanVote';
 import { ShotMap } from '@/components/site/ShotMap';
 import { gameShotMap } from '@/lib/site/shot-map';
 
-const finalText = (g: Pick<GameRow, 'finalType'>) => (g.finalType === 'OT' ? 'Final/OT' : g.finalType === 'SO' ? 'Final/SO' : 'Final');
+const finalText = (g: Pick<GameRow, 'finalType'>, t: Translator) => t(g.finalType === 'OT' ? 'Final/OT' : g.finalType === 'SO' ? 'Final/SO' : 'Final');
 
-function gameLabel(g: GameRow): string | null {
+function gameLabel(g: GameRow, t: Translator): string | null {
   if (g.gameType === 'playoff') {
     const n = g.gameNumber ? String(g.gameNumber).replace(/\D/g, '') : '';
-    return n ? `Playoffs · Game ${n}` : 'Playoffs';
+    return n ? t('Playoffs · Game {n}', { n }) : t('Playoffs');
   }
-  return g.gameType === 'exhibition' ? 'Exhibition' : null;
+  return g.gameType === 'exhibition' ? t('Exhibition') : null;
 }
 
 export async function generateMetadata({ params }: PageProps<'/[league]/games/[id]'>): Promise<Metadata> {
@@ -50,19 +53,26 @@ export async function generateMetadata({ params }: PageProps<'/[league]/games/[i
   if (!g || g.leagueId !== site.league.id) return {};
   const d = await gameDetail(site.league, g.id);
   if (!d) return {};
+  const t = await siteT(site.league);
+  const l = t.locale;
   const A = `${d.away.city} ${d.away.name}`;
   const H = `${d.home.city} ${d.home.name}`;
-  const when = formatDay(g.date, 'medium');
+  const when = siteDay(l, g.date, 'medium');
   const played = g.status === 'final' || g.status === 'live';
   const title = played
-    ? `${d.away.abbr} ${g.awayScore}, ${d.home.abbr} ${g.homeScore} (${g.status === 'live' ? 'Live' : finalText(g)}) · ${when}`
+    ? `${d.away.abbr} ${g.awayScore}, ${d.home.abbr} ${g.homeScore} (${g.status === 'live' ? t('Live') : finalText(g, t)}) · ${when}`
     : `${d.away.abbr} @ ${d.home.abbr} · ${when}`;
+  const score = { away: A, awayScore: g.awayScore, home: H, homeScore: g.homeScore };
+  const day = siteDay(l, g.date, 'long');
+  const at = g.time && g.status === 'scheduled' ? t('{date} at {time}', { date: day, time: siteTime(l, g.time) }) : day;
   const description = g.status === 'final'
-    ? `${finalText(g)}: ${A} ${g.awayScore}, ${H} ${g.homeScore} on ${formatDay(g.date, 'long')}. Box score, scoring summary, penalties and player stats.`
+    ? t('{final}: {away} {awayScore}, {home} {homeScore} on {date}. Box score, scoring summary, penalties and player stats.', { ...score, final: finalText(g, t), date: day })
     : g.status === 'live'
-      ? `Live: ${A} ${g.awayScore}, ${H} ${g.homeScore}. Follow every goal and penalty as it happens.`
-      : `${A} at ${H}, ${formatDay(g.date, 'long')}${g.time && g.status === 'scheduled' ? ` at ${formatTime(g.time)}` : ''}${g.venueName ? `, ${g.venueName}` : ''}. Game preview, season series and players to watch.`;
-  const image = { url: `/api/og/game/${g.id}?v=${g.version}`, width: WIDE.width, height: WIDE.height, alt: shareAlt(g, site.league, d.away, d.home) };
+      ? t('Live: {away} {awayScore}, {home} {homeScore}. Follow every goal and penalty as it happens.', score)
+      : g.venueName
+        ? t('{away} at {home}, {when}, {venue}. Game preview, season series and players to watch.', { away: A, home: H, when: at, venue: g.venueName })
+        : t('{away} at {home}, {when}. Game preview, season series and players to watch.', { away: A, home: H, when: at });
+  const image = { url: `/api/og/game/${g.id}?v=${g.version}`, width: WIDE.width, height: WIDE.height, alt: shareAlt(g, site.league, d.away, d.home, t) };
   return {
     title, description,
     openGraph: { title, description, images: [image] },
@@ -70,10 +80,10 @@ export async function generateMetadata({ params }: PageProps<'/[league]/games/[i
   };
 }
 
-const roleName = (r: string) => {
+const roleName = (r: string, t: Translator) => {
   const k = r.toLowerCase();
-  if (k.startsWith('ref')) return 'Referee';
-  if (k.startsWith('lines')) return 'Linesperson';
+  if (k.startsWith('ref')) return t('Referee');
+  if (k.startsWith('lines')) return t('Linesperson');
   return r.charAt(0).toUpperCase() + r.slice(1);
 };
 
@@ -81,6 +91,8 @@ export default async function GamePage({ params }: PageProps<'/[league]/games/[i
   const { league: seg, id } = await params;
   const site = await siteOr404(seg);
   const { league } = site;
+  const t = await siteT(league);
+  const l = t.locale;
   const gid = intParam(id, 0);
   if (!gid) notFound();
   const d = await gameDetail(league, gid);
@@ -127,19 +139,19 @@ export default async function GamePage({ params }: PageProps<'/[league]/games/[i
         awayRecord={record(d.away)}
         teamHref={teamHref}
         regulation={d.regulation}
-        label={gameLabel(g)}
+        label={gameLabel(g, t)}
         venue={venue}
       />
       <Page>
         {(g.status === 'postponed' || g.status === 'cancelled' || g.notes) && (
-          <Notice tone={g.status === 'cancelled' ? 'danger' : g.status === 'postponed' ? 'warning' : 'info'} className="mb-6" title={g.status === 'postponed' ? 'This game is postponed' : g.status === 'cancelled' ? 'This game is cancelled' : undefined}>
-            {g.notes || (g.status === 'postponed' ? 'A new date will be posted on the schedule.' : null)}
+          <Notice tone={g.status === 'cancelled' ? 'danger' : g.status === 'postponed' ? 'warning' : 'info'} className="mb-6" title={g.status === 'postponed' ? t('This game is postponed') : g.status === 'cancelled' ? t('This game is cancelled') : undefined}>
+            {g.notes || (g.status === 'postponed' ? t('A new date will be posted on the schedule.') : null)}
           </Notice>
         )}
         {official && <div className="mb-4"><OfficialMark o={official} tz={league.timezone} /></div>}
         <div className="grid gap-6 lg:grid-cols-3">
           <div className="min-w-0 space-y-6 lg:col-span-2">
-            <section id="video" aria-label="Video" className="scroll-mt-24 empty:hidden">
+            <section id="video" aria-label={t('Video')} className="scroll-mt-24 empty:hidden">
               <GameVideo site={site} gameId={g.id} />
             </section>
             {played ? (
@@ -159,7 +171,7 @@ export default async function GamePage({ params }: PageProps<'/[league]/games/[i
             ) : null}
             {shots && (
               <Card>
-                <CardHeader title="Shot map" subtitle="Where each team’s shots came from" />
+                <CardHeader title={t('Shot map')} subtitle={t('Where each team’s shots came from')} />
                 <div className="p-5"><ShotMap data={shots} id="game-shots" /></div>
               </Card>
             )}
@@ -167,7 +179,7 @@ export default async function GamePage({ params }: PageProps<'/[league]/games/[i
               <PhotoStrip
                 id="game-photos-title"
                 photos={photoAlbum.photos.slice(0, 8).map(p => ({ ...p, href: href(site, `/photos/${photoAlbum.album.slug}?photo=${p.id}`) }))}
-                more={{ href: href(site, `/photos/${photoAlbum.album.slug}`), label: photoAlbum.photos.length > 8 ? `See all ${photoAlbum.photos.length}` : 'Open the album' }}
+                more={{ href: href(site, `/photos/${photoAlbum.album.slug}`), label: photoAlbum.photos.length > 8 ? t('See all {n}|photos', { n: photoAlbum.photos.length }) : t('Open the album') }}
               />
             )}
           </div>
@@ -175,14 +187,14 @@ export default async function GamePage({ params }: PageProps<'/[league]/games/[i
             {g.status === 'scheduled' && <GameTickets leagueId={league.id} teamId={g.homeTeamId} />}
             {recap && (
               <Link href={href(site, `/news/${recap.slug}`)} className="group card block p-5 transition-shadow hover:shadow-lift">
-                <p className="eyebrow flex items-center gap-1.5 !text-accent"><Newspaper className="size-3.5" aria-hidden /> Game recap</p>
+                <p className="eyebrow flex items-center gap-1.5 !text-accent"><Newspaper className="size-3.5" aria-hidden /> {t('Game recap')}</p>
                 <p className="mt-1.5 font-display text-xl font-bold leading-tight text-slate-900 group-hover:underline">{recap.title}</p>
                 {recap.summary && <p className="mt-1 line-clamp-3 text-sm text-slate-600">{recap.summary}</p>}
               </Link>
             )}
             {milestones.length > 0 && (
               <Card>
-                <CardHeader title="Milestones" />
+                <CardHeader title={t('Milestones')} />
                 <MilestoneList items={milestones} playerHref={playerHref} gameHref={gameHref} />
               </Card>
             )}
@@ -194,37 +206,37 @@ export default async function GamePage({ params }: PageProps<'/[league]/games/[i
             {h2h && <SeasonSeries g={g} series={h2h} gameHref={gameHref} />}
             {(crew.length > 0 || (played && g.officials)) && (
               <Card>
-                <CardHeader title={<span className="flex items-center gap-2"><Whistle className="size-4 text-slate-400" aria-hidden />Officials</span>} />
+                <CardHeader title={<span className="flex items-center gap-2"><Whistle className="size-4 text-slate-400" aria-hidden />{t('Officials')}</span>} />
                 {crew.length > 0 && (
                   <ul className="divide-y divide-slate-100 px-5">
                     {crew.map((c, i) => (
                       <li key={i} className="flex items-center justify-between gap-3 py-2.5 text-sm">
                         <span className="font-medium text-slate-900">{c.name}{c.number ? <span className="text-slate-400"> #{c.number}</span> : null}</span>
-                        <span className="text-slate-500">{roleName(c.role)}</span>
+                        <span className="text-slate-500">{roleName(c.role, t)}</span>
                       </li>
                     ))}
                   </ul>
                 )}
                 {/* as the scorekeeper wrote them: a change on the night, or the names when none was assigned */}
-                {played && g.officials && <p className="px-5 pb-4 pt-1 text-sm text-slate-600">{crew.length ? `On the night: ${g.officials}` : g.officials}</p>}
+                {played && g.officials && <p className="px-5 pb-4 pt-1 text-sm text-slate-600">{crew.length ? t('On the night: {names}', { names: g.officials }) : g.officials}</p>}
               </Card>
             )}
             {venue && !played && (
               <Card>
-                <CardHeader title="Where" />
+                <CardHeader title={t('Where|venue')} />
                 <div className="flex items-start gap-3 p-5">
                   <MapPin className="mt-0.5 size-5 shrink-0 text-accent" aria-hidden />
                   <div className="min-w-0 text-sm">
                     <p className="font-semibold text-slate-900">{venue.name}</p>
                     {venue.address && <p className="text-slate-600">{venue.address}</p>}
-                    <p className="mt-1 text-slate-600">{formatDay(g.date, 'long')}{g.time ? ` · ${formatTime(g.time)}` : ''}</p>
+                    <p className="mt-1 text-slate-600">{siteDay(l, g.date, 'long')}{g.time ? ` · ${siteTime(l, g.time)}` : ''}</p>
                     <a
                       className="link mt-1 inline-block"
                       target="_blank"
                       rel="noopener noreferrer"
                       href={mapUrl(venue.name, venue.address)}
                     >
-                      Map and directions
+                      {t('Map and directions')}
                     </a>
                   </div>
                 </div>
@@ -232,13 +244,13 @@ export default async function GamePage({ params }: PageProps<'/[league]/games/[i
             )}
             {g.status !== 'cancelled' && (
               <Card>
-                <CardHeader title={<span className="flex items-center gap-2"><ImageDown className="size-4 text-slate-400" aria-hidden />Share this game</span>} />
+                <CardHeader title={<span className="flex items-center gap-2"><ImageDown className="size-4 text-slate-400" aria-hidden />{t('Share this game')}</span>} />
                 <div className="space-y-3 p-5 text-sm">
-                  <p className="text-slate-600">{played ? 'The score' : 'The matchup'} as a picture, ready to post. It updates with the game.</p>
+                  <p className="text-slate-600">{played ? t('The score as a picture, ready to post. It updates with the game.') : t('The matchup as a picture, ready to post. It updates with the game.')}</p>
                   <div className="flex flex-wrap gap-2">
-                    {g.status === 'final' && <Link className={buttonClass('secondary', 'sm')} href={href(site, `/games/${g.id}/sheet`)}><Printer className="size-4" aria-hidden /> Game sheet</Link>}
-                    <a className={buttonClass('secondary', 'sm')} href={`/api/og/game/${g.id}?format=square&v=${g.version}`} download={`game-${g.id}-square.png`}>Square (Instagram)</a>
-                    <a className={buttonClass('secondary', 'sm')} href={`/api/og/game/${g.id}?v=${g.version}`} download={`game-${g.id}.png`}>Wide (X, Facebook)</a>
+                    {g.status === 'final' && <Link className={buttonClass('secondary', 'sm')} href={href(site, `/games/${g.id}/sheet`)}><Printer className="size-4" aria-hidden /> {t('Game sheet')}</Link>}
+                    <a className={buttonClass('secondary', 'sm')} href={`/api/og/game/${g.id}?format=square&v=${g.version}`} download={`game-${g.id}-square.png`}>{t('Square (Instagram)')}</a>
+                    <a className={buttonClass('secondary', 'sm')} href={`/api/og/game/${g.id}?v=${g.version}`} download={`game-${g.id}.png`}>{t('Wide (X, Facebook)')}</a>
                   </div>
                 </div>
               </Card>

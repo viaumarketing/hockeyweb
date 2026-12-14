@@ -3,6 +3,8 @@ import { Globe, Mail, Phone, Ticket } from 'lucide-react';
 import { Card, CardHeader } from '@/components/ui/Card';
 import { cx } from '@/lib/cx';
 import type { TeamRow } from '@/lib/hockey/queries';
+import type { Translator } from '@/lib/i18n';
+import { siteText } from '@/lib/site/language';
 import type { SponsorRow } from '@/lib/site/teamsite';
 import { mediaUrl } from '@/lib/storage-url';
 import { cleanUrl } from '@/lib/text';
@@ -14,9 +16,10 @@ export function telHref(phone: string): string {
 }
 
 /** The "Buy tickets" button: the team's ticket page, in a new tab. */
-export function BuyTickets({ team, className }: { team: TicketTeam; className?: string }) {
+export async function BuyTickets({ team, className, t: given }: { team: TicketTeam; className?: string; t?: Translator }) {
   const url = cleanUrl(team.ticketsUrl);
   if (!url) return null;
+  const t = await siteText(given);
   return (
     <a
       href={url}
@@ -24,34 +27,36 @@ export function BuyTickets({ team, className }: { team: TicketTeam; className?: 
       rel="noopener noreferrer"
       className={cx('inline-flex h-9 items-center gap-1.5 rounded-lg bg-accent px-3 text-sm font-semibold text-accent-contrast shadow-sm hover:brightness-110', className)}
     >
-      <Ticket className="size-4" aria-hidden /> Buy tickets
+      <Ticket className="size-4" aria-hidden /> {t('Buy tickets')}
     </a>
   );
 }
 
 /** Ticket prices and where to buy them, with the button. Nothing when the team gave neither. */
-export function TicketsCard({ team, title = 'Tickets', id }: { team: TicketTeam; title?: string; id?: string }) {
+export async function TicketsCard({ team, title, id, t: given }: { team: TicketTeam; title?: string; id?: string; t?: Translator }) {
   const info = team.ticketsInfo?.trim();
   if (!info && !cleanUrl(team.ticketsUrl)) return null;
+  const t = await siteText(given);
   return (
     <section id={id} className="card scroll-mt-24 overflow-hidden">
-      <CardHeader title={<span className="flex items-center gap-2"><Ticket className="size-4 text-accent" aria-hidden />{title}</span>} />
+      <CardHeader title={<span className="flex items-center gap-2"><Ticket className="size-4 text-accent" aria-hidden />{title ?? t('Tickets')}</span>} />
       <div className="space-y-3 p-5">
         {info && <p className="whitespace-pre-line text-sm text-slate-700">{info}</p>}
-        <BuyTickets team={team} />
+        <BuyTickets team={team} t={t} />
       </div>
     </section>
   );
 }
 
 /** The team's email, phone and website. Nothing when it has none. */
-export function ContactCard({ team, id, showWebsite = true }: { team: Pick<TeamRow, 'email' | 'phone' | 'website'>; id?: string; showWebsite?: boolean }) {
+export async function ContactCard({ team, id, showWebsite = true, t: given }: { team: Pick<TeamRow, 'email' | 'phone' | 'website'>; id?: string; showWebsite?: boolean; t?: Translator }) {
   const website = showWebsite ? cleanUrl(team.website) : null;
   if (!team.email && !team.phone && !website) return null;
+  const t = await siteText(given);
   const row = 'flex items-center gap-3 py-2.5 text-sm';
   return (
     <section id={id} className="card scroll-mt-24 overflow-hidden">
-      <CardHeader title="Contact" />
+      <CardHeader title={t('Contact')} />
       <ul className="divide-y divide-slate-100 px-5">
         {team.email && (
           <li className={row}>
@@ -89,11 +94,12 @@ function SponsorLogo({ s, className }: { s: SponsorRow; className?: string }) {
 }
 
 /** The team's sponsors, in a card on its page. */
-export function SponsorsCard({ sponsors, title = 'Our partners' }: { sponsors: SponsorRow[]; title?: string }) {
+export async function SponsorsCard({ sponsors, title, t: given }: { sponsors: SponsorRow[]; title?: string; t?: Translator }) {
   if (!sponsors.length) return null;
+  const t = await siteText(given);
   return (
     <Card>
-      <CardHeader title={title} />
+      <CardHeader title={title ?? t('Our partners')} />
       <ul className="grid grid-cols-2 gap-4 p-5">
         {sponsors.map(s => (
           <li key={s.id} className="flex min-h-14 items-center justify-center rounded-lg bg-slate-50 p-3">
@@ -106,12 +112,13 @@ export function SponsorsCard({ sponsors, title = 'Our partners' }: { sponsors: S
 }
 
 /** The band of sponsors above a team site's footer. */
-export function SponsorBand({ sponsors }: { sponsors: SponsorRow[] }) {
+export async function SponsorBand({ sponsors, t: given }: { sponsors: SponsorRow[]; t?: Translator }) {
   if (!sponsors.length) return null;
+  const t = await siteText(given);
   return (
     <section aria-labelledby="partners-title" className="border-t border-slate-200 bg-white">
       <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6">
-        <h2 id="partners-title" className="eyebrow text-center">Thank you to our partners</h2>
+        <h2 id="partners-title" className="eyebrow text-center">{t('Thank you to our partners')}</h2>
         <ul className="mt-5 flex flex-wrap items-center justify-center gap-x-10 gap-y-5">
           {sponsors.map(s => (
             <li key={s.id}>

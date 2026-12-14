@@ -8,13 +8,15 @@ import { Page } from '@/components/site/Section';
 import { Empty } from '@/components/ui/Empty';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { leagueTeams } from '@/lib/hockey/queries';
+import { siteT } from '@/lib/i18n/server';
 import { href } from '@/lib/leagues';
 import { siteOr404 } from '@/lib/site/params';
 import { leagueBase, teamSiteUrls } from '@/lib/site/teamsite';
 
 export async function generateMetadata({ params }: PageProps<'/[league]/sites'>): Promise<Metadata> {
   const site = await siteOr404((await params).league);
-  return { title: 'Team websites', description: `The websites of the ${site.league.name}’s teams.` };
+  const t = await siteT(site.league);
+  return { title: t('Team websites'), description: t('The websites of the {league}’s teams.', { league: site.league.name }) };
 }
 
 /** 'https://www.stallions.ca' → 'www.stallions.ca' */
@@ -25,13 +27,14 @@ export default async function TeamSitesPage({ params }: PageProps<'/[league]/sit
   // on a team's website: the league's list
   if (site.teamId) redirect(href(await leagueBase(site), '/sites'));
   const { league } = site;
+  const tr = await siteT(league);
   const [tm, urls] = await Promise.all([leagueTeams(league.id), teamSiteUrls(league)]);
   const list = [...tm.values()].filter(t => t.active && urls.has(t.id));
   return (
     <Page>
-      <PageHeader title="Team websites" subtitle={`Schedule, roster, news and tickets from each team of the ${league.shortName || league.name}.`} />
+      <PageHeader title={tr('Team websites')} subtitle={tr('Schedule, roster, news and tickets from each team of the {league}.', { league: league.shortName || league.name })} />
       {list.length === 0 ? (
-        <Empty icon={<Globe />} title="No team websites yet">Each team’s website shows here once the league adds its teams.</Empty>
+        <Empty icon={<Globe />} title={tr('No team websites yet')}>{tr('Each team’s website shows here once the league adds its teams.')}</Empty>
       ) : (
         <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {list.map(t => {

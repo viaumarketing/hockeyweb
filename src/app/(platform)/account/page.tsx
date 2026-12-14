@@ -13,7 +13,7 @@ import { timeZoneGroups } from '@/lib/accounts/zones';
 import { displayName } from '@/lib/auth/permissions';
 import { requireViewer } from '@/lib/auth/viewer';
 import { relativeTime } from '@/lib/dates';
-import { cancelEmailChangeAction, removeAvatarAction, resendVerifyAction, saveProfileAction } from './actions';
+import { cancelEmailChangeAction, removeAvatarAction, resendVerifyAction, saveEmailLanguageAction, saveProfileAction } from './actions';
 import { AvatarForm } from './AvatarForm';
 import { EmailForm } from './EmailForm';
 
@@ -98,6 +98,22 @@ export default async function AccountPage() {
               <h3 className="mb-3 text-sm font-semibold text-slate-800">Use a different address</h3>
               <EmailForm needsPassword={!!user.passwordHash} />
             </div>
+          </CardBody>
+        </Card>
+
+        <Card>
+          <CardHeader title="Email language" subtitle="The language of the emails you get about a league: game days, alerts, registrations and votes." />
+          <CardBody>
+            <form action={saveEmailLanguageAction} className="flex flex-wrap items-end gap-3">
+              <Field label="Emails about a league" htmlFor="locale" className="min-w-0 flex-1 sm:max-w-sm">
+                <Select id="locale" name="locale" defaultValue={user.locale === 'en' || user.locale === 'fr' ? user.locale : ''}>
+                  <option value="">The league’s language</option>
+                  <option value="en">English</option>
+                  <option value="fr">French (Français)</option>
+                </Select>
+              </Field>
+              <SubmitButton pendingText="Saving…">Save email language</SubmitButton>
+            </form>
           </CardBody>
         </Card>
       </div>

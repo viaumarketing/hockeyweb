@@ -5,6 +5,7 @@
 import { useState, type ReactNode } from 'react';
 import { ArrowDown, ArrowUp } from 'lucide-react';
 import { cx } from '@/lib/cx';
+import { useT } from '@/lib/i18n/client';
 import { nextSort, sortByColumn, type Dir, type SortValue } from '@/lib/site/table-sort';
 
 export interface SortColumn {
@@ -39,11 +40,12 @@ export function SortableTable({ columns, rows, caption, className }: {
   className?: string;
 }) {
   const [sort, setSort] = useState<{ col: number; dir: Dir } | null>(null);
+  const t = useT();
   const shown = sort ? sortByColumn(rows, sort.col, sort.dir) : rows;
   return (
     <div className={cx('overflow-x-auto', className)}>
       <table className="data-table">
-        <caption className="sr-only">{caption}{sort ? `, sorted by ${columns[sort.col].title || String(columns[sort.col].key)}` : ''}</caption>
+        <caption className="sr-only">{sort ? t('{caption}, sorted by {column}', { caption, column: columns[sort.col].title || String(columns[sort.col].key) }) : caption}</caption>
         <thead>
           <tr>
             {columns.map((c, i) => {
@@ -57,7 +59,7 @@ export function SortableTable({ columns, rows, caption, className }: {
                   <button
                     type="button"
                     onClick={() => setSort(s => nextSort(s, i, first))}
-                    title={c.title ? `Sort by ${c.title.toLowerCase()}` : undefined}
+                    title={c.title ? t('Sort by {column}', { column: c.title.toLowerCase() }) : undefined}
                     className={cx('inline-flex items-center gap-0.5 uppercase tracking-wider hover:text-slate-900', active && 'text-slate-900')}
                   >
                     {c.label}

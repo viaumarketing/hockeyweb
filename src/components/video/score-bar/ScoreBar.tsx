@@ -5,12 +5,14 @@
 //
 // It keeps itself current from the live updates (/api/live: the score and the clock come in the
 // message itself, anything else fetches the state again) and a slow timer, in case they are lost.
-// Sizes are in em: whatever holds it sets the font size.
+// Sizes are in em: whatever holds it sets the font size. Its words are in `locale` (the league's
+// language on the overlay pages; English when none is given).
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useLive } from '@/components/live/useLive';
 import { cx } from '@/lib/cx';
+import { translator, type Locale, type Translator } from '@/lib/i18n';
 import {
-  applyTicker, newerState, powerPlayNow, ppClock, refetchOn, skewFrom, statusOf,
+  applyTicker, newerState, powerPlayNow, ppClock, refetchOn, skatersText, skewFrom, statusOf,
   type Position, type PowerPlay, type ScoreBarPayload, type ScoreBarState, type ScoreBarTeam,
 } from './logic';
 
@@ -67,28 +69,30 @@ function PairRow({ label, away, home, style }: { label: string; away: ReactNode;
   );
 }
 
-function PowerPlayRow({ team, pp }: { team: ScoreBarTeam; pp: PowerPlay }) {
+function PowerPlayRow({ team, pp, t }: { team: ScoreBarTeam; pp: PowerPlay; t: Translator }) {
   return (
     <div className="flex h-[1.5em] items-center gap-[0.5em] px-[0.6em]" style={{ background: AMBER, color: INK }}>
-      <span className="text-[0.85em] font-extrabold uppercase tracking-wider">Power play</span>
+      <span className="text-[0.85em] font-extrabold uppercase tracking-wider">{t('Power play')}</span>
       <span className="rounded-[0.15em] px-[0.35em] py-[0.1em]" style={{ background: team.color, color: team.text }}>
         <span className="text-[0.85em] font-extrabold uppercase">{team.abbr}</span>
       </span>
-      {pp.skaters !== '5 on 4' && <span className="text-[0.8em] font-bold uppercase">{pp.skaters}</span>}
+      {pp.skaters !== '5 on 4' && <span className="text-[0.8em] font-bold uppercase">{skatersText(t, pp.skaters)}</span>}
       <span className="ml-auto text-[1em] font-extrabold tabular-nums">{ppClock(pp.left)}</span>
     </div>
   );
 }
 
 /** The bar as it stands at `now` (the server's time). */
-export function ScoreBarView({ s, now, shots, position, className }: {
+export function ScoreBarView({ s, now, shots, position, locale = 'en', className }: {
   s: ScoreBarState;
   now: number;
   shots: boolean;
   position: Position;
+  locale?: Locale;
   className?: string;
 }) {
-  const st = statusOf(s, now);
+  const t = translator(locale);
+  const st = statusOf(s, now, t);
   const pp = powerPlayNow(s, now);
   const ppTeam = pp ? (pp.teamId === s.home.id ? s.home : s.away) : null;
   const played = s.status === 'live' || s.status === 'final';
@@ -107,9 +111,9 @@ export function ScoreBarView({ s, now, shots, position, className }: {
           {st.clock && <span className="text-[1.15em] font-extrabold tabular-nums">{st.clock}</span>}
         </div>
       </div>
-      {pp && ppTeam && <PowerPlayRow team={ppTeam} pp={pp} />}
-      {s.shootout && <PairRow label="Shootout" away={s.shootout.away} home={s.shootout.home} style={{ background: '#ffffff', color: INK }} />}
-      {shots && played && <PairRow label="Shots" away={s.shots.away} home={s.shots.home} style={{ background: 'rgb(11 15 25 / 0.88)', color: '#ffffff' }} />}
+      {pp && ppTeam && <PowerPlayRow team={ppTeam} pp={pp} t={t} />}
+      {s.shootout && <PairRow label={t('Shootout|bar')} away={s.shootout.away} home={s.shootout.home} style={{ background: '#ffffff', color: INK }} />}
+      {shots && played && <PairRow label={t('Shots')} away={s.shots.away} home={s.shots.home} style={{ background: 'rgb(11 15 25 / 0.88)', color: '#ffffff' }} />}
     </div>
   );
 }
@@ -118,12 +122,13 @@ export function ScoreBarView({ s, now, shots, position, className }: {
  * The bar, kept current. stateUrl answers a ScoreBarPayload. follow: the league whose games a
  * camera's address follows (the game can change: a status change anywhere in it checks again).
  */
-export function LiveScoreBar({ initial, stateUrl, position, shots, follow = null, className }: {
+export function LiveScoreBar({ initial, stateUrl, position, shots, follow = null, locale = 'en', className }: {
   initial: ScoreBarPayload;
   stateUrl: string;
   position: Position;
   shots: boolean;
   follow?: number | null;
+  locale?: Locale;
   className?: string;
 }) {
   const [game, setGame] = useState<ScoreBarState | null>(initial.game);
@@ -192,5 +197,5 @@ export function LiveScoreBar({ initial, stateUrl, position, shots, follow = null
   }, [running]);
 
   if (!game) return null;
-  return <ScoreBarView s={game} now={now} shots={shots} position={position} className={className} />;
+  return <ScoreBarView s={game} now={now} shots={shots} position={position} locale={locale} className={className} />;
 }

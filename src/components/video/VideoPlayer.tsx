@@ -6,6 +6,7 @@
 // link (each part is known by its key), so a refresh never restarts the video.
 import { useRef, useState, type ReactNode } from 'react';
 import { cx } from '@/lib/cx';
+import { useT } from '@/lib/i18n/client';
 import { runtime } from '@/lib/hockey/format';
 import { useWatchTime, type WatchTrack } from './useWatchTime';
 
@@ -22,9 +23,10 @@ export interface PlayerPart {
 
 /** The red "Live" tag in the player's corner. */
 export function LiveBadge() {
+  const t = useT();
   return (
     <span className="pointer-events-none absolute left-3 top-3 inline-flex items-center gap-1.5 rounded-md bg-live px-2 py-1 text-xs font-bold uppercase tracking-wider text-white shadow-lg">
-      <span aria-hidden className="inline-block size-1.5 animate-live rounded-full bg-white" /> Live
+      <span aria-hidden className="inline-block size-1.5 animate-live rounded-full bg-white" /> {t('Live')}
     </span>
   );
 }
@@ -38,6 +40,7 @@ export function VideoPlayer({ parts, title, track, theatre = false, className, o
   /** drawn over a live part in place of the Live tag (the score bar on the watch page) */
   overlay?: ReactNode;
 }) {
+  const tr = useT();
   // keep the links of parts already known; add new parts as they arrive
   const [known, setKnown] = useState<PlayerPart[]>(parts);
   const sig = parts.map(p => p.key).join('|');
@@ -60,7 +63,7 @@ export function VideoPlayer({ parts, title, track, theatre = false, className, o
             key={cur.key}
             ref={n => { el.current = n; }}
             src={cur.src}
-            title={`${cur.live ? 'Live video' : 'Replay'}: ${title}`}
+            title={`${cur.live ? tr('Live video') : tr('Replay')}: ${title}`}
             className="absolute inset-0 h-full w-full border-0"
             allow="accelerometer; gyroscope; autoplay; encrypted-media; picture-in-picture; fullscreen"
             allowFullScreen
@@ -78,13 +81,13 @@ export function VideoPlayer({ parts, title, track, theatre = false, className, o
             autoPlay={cur.live}
             muted={cur.live}
             loop={cur.live}
-            aria-label={`${cur.live ? 'Live video' : 'Replay'}: ${title}`}
+            aria-label={`${cur.live ? tr('Live video') : tr('Replay')}: ${title}`}
           />
         )}
         {cur.live && (overlay ?? <LiveBadge />)}
       </div>
       {known.length > 1 && (
-        <nav aria-label="Parts of the replay" className="no-scrollbar flex gap-1.5 overflow-x-auto px-3 pt-3 sm:px-0">
+        <nav aria-label={tr('Parts of the replay')} className="no-scrollbar flex gap-1.5 overflow-x-auto px-3 pt-3 sm:px-0">
           {known.map(p => (
             <button
               key={p.key}

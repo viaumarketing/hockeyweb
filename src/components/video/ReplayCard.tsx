@@ -1,11 +1,13 @@
 // A replay in a grid: a still from it (for someone who may watch it) or the two teams' colours,
-// the final score and the running time.
+// the final score and the running time. In the league site's language (`t`; the platform's pages
+// are in English).
 import Link from 'next/link';
 import { Lock, Play } from 'lucide-react';
 import { TeamLogo } from '@/components/hockey/TeamLogo';
 import type { CardTeam } from '@/components/hockey/summary';
 import { cx } from '@/lib/cx';
-import { formatDay } from '@/lib/dates';
+import { translator, type Translator } from '@/lib/i18n';
+import { siteDay } from '@/lib/i18n/format';
 import { VideoCover } from './VideoCover';
 
 export interface ReplayCardProps {
@@ -24,6 +26,7 @@ export interface ReplayCardProps {
   /** the league, on cross-league lists */
   label?: string | null;
   className?: string;
+  t?: Translator;
 }
 
 /** 7265 → "2:01:05" */
@@ -35,13 +38,16 @@ export function videoClock(sec: number | null | undefined): string | null {
   return h ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}`;
 }
 
-const finalLabel = (t: string | null) => (t === 'OT' ? 'Final/OT' : t === 'SO' ? 'Final/SO' : 'Final');
-const short = (t: CardTeam) => t.abbr || t.name;
-const ariaLabel = (p: ReplayCardProps) =>
-  `Replay: ${p.away.city ?? ''} ${p.away.name} ${p.awayScore}, ${p.home.city ?? ''} ${p.home.name} ${p.homeScore}, ${formatDay(p.date, 'long')}${p.locked ? ' (needs a pass)' : ''}`.replace(/\s+/g, ' ');
+const EN = translator('en');
+const finalLabel = (type: string | null, t: Translator) => (type === 'OT' ? t('Final/OT') : type === 'SO' ? t('Final/SO') : t('Final'));
+const short = (team: CardTeam) => team.abbr || team.name;
+const ariaLabel = (p: ReplayCardProps, t: Translator) =>
+  `${t('Replay: {away} {awayScore}, {home} {homeScore}, {date}', {
+    away: `${p.away.city ?? ''} ${p.away.name}`, awayScore: p.awayScore, home: `${p.home.city ?? ''} ${p.home.name}`, homeScore: p.homeScore, date: siteDay(t.locale, p.date, 'long'),
+  })}${p.locked ? ` ${t('(needs a pass)')}` : ''}`.replace(/\s+/g, ' ');
 
 /** the picture: a still, or the teams' colours; play (or a lock) and the running time over it */
-function Still({ p, small }: { p: ReplayCardProps; small: boolean }) {
+function Still({ p, small, t }: { p: ReplayCardProps; small: boolean; t: Translator }) {
   const clock = videoClock(p.durationSec);
   return (
     <div className={cx('relative aspect-video overflow-hidden bg-slate-900 ring-1 ring-white/10 transition duration-300 group-hover:ring-white/35', small ? 'w-36 shrink-0 rounded-lg' : 'rounded-xl')}>
@@ -65,7 +71,7 @@ function Still({ p, small }: { p: ReplayCardProps; small: boolean }) {
         {p.locked ? <Lock className={small ? 'size-3' : 'size-3.5'} /> : <Play className={cx('translate-x-px fill-current', small ? 'size-3' : 'size-3.5')} />}
       </span>
       <span className={cx('absolute flex items-center gap-1', small ? 'bottom-1.5 right-1.5' : 'bottom-2 right-2')}>
-        {p.parts > 1 && !small && <span className="rounded bg-black/75 px-1.5 py-0.5 text-[0.6875rem] font-semibold">{p.parts} parts</span>}
+        {p.parts > 1 && !small && <span className="rounded bg-black/75 px-1.5 py-0.5 text-[0.6875rem] font-semibold">{t.n(p.parts, '{n} part', '{n} parts')}</span>}
         {clock && <span className="rounded bg-black/75 px-1.5 py-0.5 text-[0.6875rem] font-semibold tabular-nums">{clock}</span>}
       </span>
     </div>
@@ -91,19 +97,20 @@ function Score({ p, logos }: { p: ReplayCardProps; logos: boolean }) {
 
 /** a replay in a grid, or (row) a line in a side list: the picture small on the left */
 export function ReplayCard({ row = false, ...p }: ReplayCardProps & { row?: boolean }) {
+  const t = p.t ?? EN;
   if (row) {
     return (
       <Link
         href={p.href}
-        aria-label={ariaLabel(p)}
+        aria-label={ariaLabel(p, t)}
         className={cx('group flex items-center gap-3 rounded-xl outline-offset-4 focus-visible:outline-2 focus-visible:outline-white', p.className)}
       >
-        <Still p={p} small />
+        <Still p={p} small t={t} />
         <div className="min-w-0 flex-1">
           <Score p={p} logos={false} />
-          <p className="mt-0.5 text-xs text-white/55">{finalLabel(p.finalType)} · {formatDay(p.date, 'short')}</p>
+          <p className="mt-0.5 text-xs text-white/55">{finalLabel(p.finalType, t)} · {siteDay(t.locale, p.date, 'short')}</p>
           {(p.label || p.parts > 1) && (
-            <p className="mt-0.5 text-xs text-white/45">{[p.label, p.parts > 1 ? `${p.parts} parts` : null].filter(Boolean).join(' · ')}</p>
+            <p className="mt-0.5 text-xs text-white/45">{[p.label, p.parts > 1 ? t.n(p.parts, '{n} part', '{n} parts') : null].filter(Boolean).join(' · ')}</p>
           )}
         </div>
       </Link>
@@ -112,14 +119,14 @@ export function ReplayCard({ row = false, ...p }: ReplayCardProps & { row?: bool
   return (
     <Link
       href={p.href}
-      aria-label={ariaLabel(p)}
+      aria-label={ariaLabel(p, t)}
       className={cx('group block rounded-xl outline-offset-4 focus-visible:outline-2 focus-visible:outline-white', p.className)}
     >
-      <Still p={p} small={false} />
+      <Still p={p} small={false} t={t} />
       <div className="mt-2.5">
         <Score p={p} logos />
       </div>
-      <p className="mt-0.5 text-xs text-white/55">{finalLabel(p.finalType)} · {formatDay(p.date, 'short')}</p>
+      <p className="mt-0.5 text-xs text-white/55">{finalLabel(p.finalType, t)} · {siteDay(t.locale, p.date, 'short')}</p>
     </Link>
   );
 }

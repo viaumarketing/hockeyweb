@@ -6,16 +6,21 @@
 //
 // The pure part (the drawing's coordinates, the areas of the ice, counts and the summary a screen
 // reader reads) is unit tested; the loaders at the bottom read the database. The ShotMap component
-// (src/components/site/ShotMap.tsx) only draws what these give it.
+// (src/components/site/ShotMap.tsx) only draws what these give it. The words (the summary, the
+// period filter, when each shot came) are in the visitor's language: the builders take a translator,
+// English by default; the loaders use the league site's.
 import 'server-only';
 import { and, asc, eq, inArray } from 'drizzle-orm';
 import { db } from '@/db';
 import { games, shotLocations } from '@/db/schema';
-import { formatDay } from '@/lib/dates';
 import { mmss, periodLabel } from '@/lib/hockey/format';
 import { leaguePlayers, leagueTeams, type GameDetail, type GameType } from '@/lib/hockey/queries';
+import { translator, type Translator } from '@/lib/i18n';
+import { siteT } from '@/lib/i18n/server';
 import type { League } from '@/lib/leagues';
-import { plural } from '@/lib/text';
+import { dayText, pctIn, periodText, periodWord } from './i18n';
+
+const EN = translator('en');
 
 export type SpotKind = 'shot' | 'goal' | 'miss' | 'block';
 export const SPOT_KINDS: SpotKind[] = ['goal', 'shot', 'miss', 'block'];
@@ -106,16 +111,29 @@ export function areaRows(spots: { kind: string; area: ShotArea }[]): AreaRow[] {
 /** 16.7% (one decimal), or a dash. */
 export const pctText = (p: number | null): string => (p == null ? '–' : `${(p * 100).toFixed(1)}%`);
 
-/** The sentence a screen reader reads for a map: what the dots show. `where`: "in the 2nd period". */
-export function shotSummary(t: Tally, areas: AreaRow[], where?: string | null): string {
-  const scope = where ? ` ${where}` : '';
-  if (!t.attempts) return `No shot attempts recorded${scope}.`;
-  const parts = [plural(t.goals, 'goal'), `${t.onGoal - t.goals} other ${t.onGoal - t.goals === 1 ? 'shot' : 'shots'} on goal`, `${t.missed} missed the net`, `${t.blocked} blocked`];
-  let s = `${plural(t.attempts, 'shot attempt')}${scope}: ${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}.`;
-  if (t.onGoal) s += ` ${t.goals} of ${plural(t.onGoal, 'shot')} on goal went in (${pctText(t.pct)}).`;
+/**
+ * The sentence a screen reader reads for a map: what the dots show. `where`: "in the 2nd period", in
+ * the language of `tr`.
+ */
+export function shotSummary(t: Tally, areas: AreaRow[], where?: string | null, tr: Translator = EN): string {
+  if (!t.attempts) return where ? tr('No shot attempts recorded {where}.', { where }) : tr('No shot attempts recorded.');
+  const list = tr('{a}, {b}, {c} and {d}', {
+    a: tr.n(t.goals, '{n} goal', '{n} goals'),
+    b: tr.n(t.onGoal - t.goals, '{n} other shot on goal', '{n} other shots on goal'),
+    c: tr.n(t.missed, '{n} missed the net|one', '{n} missed the net'),
+    d: tr.n(t.blocked, '{n} blocked|one', '{n} blocked'),
+  });
+  let s = where
+    ? tr.n(t.attempts, '{n} shot attempt {where}: {list}.', '{n} shot attempts {where}: {list}.', { where, list })
+    : tr.n(t.attempts, '{n} shot attempt: {list}.', '{n} shot attempts: {list}.', { list });
+  if (t.onGoal) {
+    s += ` ${tr.n(t.onGoal, '{goals} of {n} shot on goal went in ({pct}).', '{goals} of {n} shots on goal went in ({pct}).', { goals: t.goals, pct: pctIn(tr, pctText(t.pct)) })}`;
+  }
   const top = [...areas].sort((a, b) => b.attempts - a.attempts)[0];
   if (top && top.attempts > 0 && areas.filter(a => a.attempts === top.attempts).length === 1) {
-    s += ` Most came from ${top.area === 'other' ? 'other parts of the ice' : `the ${top.label.toLowerCase()}`} (${top.attempts}).`;
+    // one whole sentence an area: 'Most came from the slot (3).'
+    const most = top.area === 'other' ? 'Most came from other parts of the ice ({n}).' : `Most came from the ${AREA_LABEL[top.area].toLowerCase()} ({n}).`;
+    s += ` ${tr(most, { n: top.attempts })}`;
   }
   return s;
 }
@@ -175,26 +193,33 @@ export function mapSpot(r: SpotRow, when: string, who: string | null): MapSpot {
   return { id: r.id, ...toDrawing(r.x, r.y), kind: isKind(r.kind) ? r.kind : 'shot', area: areaOf(r.x, r.y), period: r.period, when, who };
 }
 
-function view(spots: MapSpot[], where?: string | null): ShotView {
+function view(spots: MapSpot[], where: string | null, tr: Translator): ShotView {
   const t = tally(spots);
   const areas = areaRows(spots);
-  return { tally: t, areas, summary: shotSummary(t, areas, where) };
+  return { tally: t, areas, summary: shotSummary(t, areas, where, tr) };
+}
+
+/** "in the 2nd period", "in overtime", "in overtime (2OT)", from a period's English label. */
+function inPeriod(tr: Translator, label: string): string {
+  if (label === 'OT') return tr('in overtime');
+  const ot = /^(\d+)OT$/.exec(label);
+  if (ot) return tr('in overtime ({n}OT)', { n: ot[1] });
+  return tr('in the {period} period', { period: periodWord(tr, label) });
 }
 
 /**
  * The sides of a map with a view for each filter: every spot ('all'), and each period that has a
  * spot when there are two or more of them (one period has nothing to filter).
  */
-export function buildMap(sides: { key: string; title: string; spots: MapSpot[] }[], regulation: number | null): ShotMapData {
+export function buildMap(sides: { key: string; title: string; spots: MapSpot[] }[], regulation: number | null, tr: Translator = EN): ShotMapData {
   const periods = regulation == null ? [] : [...new Set(sides.flatMap(s => s.spots.map(x => x.period)))].sort((a, b) => a - b);
-  const filters = periods.length > 1 ? [{ key: 'all', label: 'All' }, ...periods.map(p => ({ key: String(p), label: periodLabel(p, regulation ?? 3) }))] : [];
+  const filters = periods.length > 1 ? [{ key: 'all', label: tr('All') }, ...periods.map(p => ({ key: String(p), label: periodText(tr, p, regulation ?? 3) }))] : [];
   return {
     filters,
     sides: sides.map(s => {
-      const views: Record<string, ShotView> = { all: view(s.spots) };
+      const views: Record<string, ShotView> = { all: view(s.spots, null, tr) };
       for (const p of periods.length > 1 ? periods : []) {
-        const label = periodLabel(p, regulation ?? 3);
-        views[String(p)] = view(s.spots.filter(x => x.period === p), /OT$/.test(label) ? `in ${label === 'OT' ? 'overtime' : `overtime (${label})`}` : `in the ${label} period`);
+        views[String(p)] = view(s.spots.filter(x => x.period === p), inPeriod(tr, periodLabel(p, regulation ?? 3)), tr);
       }
       return { ...s, views };
     }),
@@ -209,7 +234,7 @@ export function buildMap(sides: { key: string; title: string; spots: MapSpot[] }
 export const shotMapOn = (league: Pick<League, 'settings'>): boolean => league.settings?.shotMap === true;
 
 /** Both teams' shots in a game, away team first; null when the league doesn't keep them or none were recorded. */
-export async function gameShotMap(league: League, d: Pick<GameDetail, 'game' | 'home' | 'away'>): Promise<ShotMapData | null> {
+export async function gameShotMap(league: League, d: Pick<GameDetail, 'game' | 'home' | 'away'>, t?: Translator): Promise<ShotMapData | null> {
   if (!shotMapOn(league)) return null;
   const g = d.game;
   const rows: SpotRow[] = await db.select({
@@ -218,20 +243,21 @@ export async function gameShotMap(league: League, d: Pick<GameDetail, 'game' | '
   }).from(shotLocations).where(and(eq(shotLocations.gameId, g.id), eq(shotLocations.leagueId, league.id)))
     .orderBy(asc(shotLocations.period), asc(shotLocations.elapsed), asc(shotLocations.id));
   if (!rows.length) return null;
+  const tr = t ?? await siteT(league);
   const people = await leaguePlayers(league.id);
   const N = league.rules.periods.count;
-  const side = (t: { id: number; city: string; name: string }) => ({
-    key: String(t.id),
-    title: `${t.city} ${t.name}`.trim(),
-    spots: rows.filter(r => r.teamId === t.id).map(r => mapSpot(r,
-      [periodLabel(r.period, N), r.elapsed != null ? mmss(r.elapsed) : ''].filter(Boolean).join(' '),
+  const side = (team: { id: number; city: string; name: string }) => ({
+    key: String(team.id),
+    title: `${team.city} ${team.name}`.trim(),
+    spots: rows.filter(r => r.teamId === team.id).map(r => mapSpot(r,
+      [periodText(tr, r.period, N), r.elapsed != null ? mmss(r.elapsed) : ''].filter(Boolean).join(' '),
       r.playerId ? people.get(r.playerId)?.name ?? null : null)),
   });
-  return buildMap([side(d.away), side(d.home)], N);
+  return buildMap([side(d.away), side(d.home)], N, tr);
 }
 
 /** A player's shots in a season's games (regular season or playoffs); null when there are none to show. */
-export async function playerShotMap(league: League, playerId: number, season: { seasonId: number; seasonName: string }, type: GameType): Promise<ShotMapData | null> {
+export async function playerShotMap(league: League, playerId: number, season: { seasonId: number; seasonName: string }, type: GameType, t?: Translator): Promise<ShotMapData | null> {
   if (!shotMapOn(league)) return null;
   const rows = await db.select({
     id: shotLocations.id, teamId: shotLocations.teamId, playerId: shotLocations.playerId, period: shotLocations.period,
@@ -242,12 +268,13 @@ export async function playerShotMap(league: League, playerId: number, season: { 
       eq(games.gameType, type), inArray(games.status, ['live', 'final'])))
     .orderBy(asc(games.date), asc(shotLocations.period), asc(shotLocations.elapsed), asc(shotLocations.id));
   if (!rows.length) return null;
+  const tr = t ?? await siteT(league);
   const teams = await leagueTeams(league.id);
   const vs = (r: (typeof rows)[number]) => {
     const home = r.teamId === r.homeTeamId;
     const opp = teams.get(home ? r.awayTeamId : r.homeTeamId);
-    return opp ? `${home ? 'vs' : '@'} ${opp.abbr || opp.name}` : '';
+    return opp ? tr(home ? 'vs {team}' : '@ {team}', { team: opp.abbr || opp.name }) : '';
   };
-  const title = `${season.seasonName}${type === 'playoff' ? ' playoffs' : ''}`;
-  return buildMap([{ key: 'season', title, spots: rows.map(r => mapSpot(r, [formatDay(r.date, 'day'), vs(r)].filter(Boolean).join(' '), null)) }], null);
+  const title = type === 'playoff' ? tr('{season} playoffs', { season: season.seasonName }) : season.seasonName;
+  return buildMap([{ key: 'season', title, spots: rows.map(r => mapSpot(r, [dayText(tr, r.date, 'day'), vs(r)].filter(Boolean).join(' '), null)) }], null, tr);
 }

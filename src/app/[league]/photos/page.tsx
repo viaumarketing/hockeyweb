@@ -10,6 +10,7 @@ import { AlbumCard } from '@/components/site/photos/AlbumCard';
 import { Empty } from '@/components/ui/Empty';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { leagueTeams } from '@/lib/hockey/queries';
+import { siteT } from '@/lib/i18n/server';
 import { href } from '@/lib/leagues';
 import { intParam, one, siteOr404 } from '@/lib/site/params';
 import { albumOfTeam, publishedAlbums } from '@/lib/site/photos';
@@ -18,13 +19,15 @@ const PER_PAGE = 24;
 
 export async function generateMetadata({ params }: PageProps<'/[league]/photos'>): Promise<Metadata> {
   const site = await siteOr404((await params).league);
-  return { title: 'Photos', description: `Photos from the ${site.league.name}’s games and events.` };
+  const t = await siteT(site.league);
+  return { title: t('Photos'), description: t('Photos from the {league}’s games and events.', { league: site.league.name }) };
 }
 
 export default async function PhotosPage({ params, searchParams }: PageProps<'/[league]/photos'>) {
   const site = await siteOr404((await params).league);
   const sp = await searchParams;
   const { league } = site;
+  const tr = await siteT(league);
   const [all, tm] = await Promise.all([publishedAlbums(league.id), leagueTeams(league.id)]);
   const teamsWithPhotos = [...tm.values()].filter(t => all.some(a => albumOfTeam(a, t.id)));
   // a team's website shows its own albums; the league's can show one team's
@@ -41,20 +44,20 @@ export default async function PhotosPage({ params, searchParams }: PageProps<'/[
   return (
     <Page>
       <PageHeader
-        title="Photos"
+        title={tr('Photos')}
         subtitle={picked ? `${picked.city} ${picked.name}` : undefined}
         actions={!site.teamId && teamsWithPhotos.length > 1 ? (
           <FilterForm action={base}>
-            <AutoSelect label="Team" name="team" defaultValue={picked?.slug ?? ''}>
-              <option value="">All teams</option>
+            <AutoSelect label={tr('Team')} name="team" defaultValue={picked?.slug ?? ''}>
+              <option value="">{tr('All teams')}</option>
               {teamsWithPhotos.map(t => <option key={t.id} value={t.slug}>{`${t.city} ${t.name}`.trim()}</option>)}
             </AutoSelect>
           </FilterForm>
         ) : undefined}
       />
       {shown.length === 0 ? (
-        <Empty icon={<Images />} title="No photos yet">
-          {picked ? `No albums of the ${picked.name} yet. ` : ''}Albums from games and events show here once they’re published.
+        <Empty icon={<Images />} title={tr('No photos yet')}>
+          {picked ? `${tr('No albums of the {team} yet.', { team: picked.name })} ` : ''}{tr('Albums from games and events show here once they’re published.')}
         </Empty>
       ) : (
         <>
@@ -66,10 +69,10 @@ export default async function PhotosPage({ params, searchParams }: PageProps<'/[
             ))}
           </ul>
           {pages > 1 && (
-            <nav aria-label="Pages" className="mt-8 flex items-center justify-between text-sm">
-              {page > 1 ? <Link href={pageHref(page - 1)} className="link font-semibold">← Newer albums</Link> : <span />}
-              <span className="text-slate-500">Page {page} of {pages}</span>
-              {page < pages ? <Link href={pageHref(page + 1)} className="link font-semibold">Older albums →</Link> : <span />}
+            <nav aria-label={tr('Pages')} className="mt-8 flex items-center justify-between text-sm">
+              {page > 1 ? <Link href={pageHref(page - 1)} className="link font-semibold">← {tr('Newer albums')}</Link> : <span />}
+              <span className="text-slate-500">{tr('Page {at} of {pages}', { at: page, pages })}</span>
+              {page < pages ? <Link href={pageHref(page + 1)} className="link font-semibold">{tr('Older albums')} →</Link> : <span />}
             </nav>
           )}
         </>

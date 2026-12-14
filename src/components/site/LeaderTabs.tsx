@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useId, useState } from 'react';
 import { TeamLogo } from '@/components/hockey/TeamLogo';
 import { cx } from '@/lib/cx';
+import { useT } from '@/lib/i18n/client';
 import type { PlayerLite, TeamLite } from '@/lib/hockey/queries';
 import { mediaUrl } from '@/lib/storage-url';
 
@@ -34,10 +35,11 @@ export function LeaderTabs({ categories }: { categories: LeaderCategory[] }) {
   const list = categories.filter(c => c.entries.length > 0);
   const [active, setActive] = useState(list[0]?.key);
   const id = useId();
+  const t = useT();
   if (!list.length) return null;
   return (
     <div>
-      <div role="tablist" aria-label="Category" className="no-scrollbar flex gap-1 overflow-x-auto border-b border-line px-3">
+      <div role="tablist" aria-label={t('Category')} className="no-scrollbar flex gap-1 overflow-x-auto border-b border-line px-3">
         {list.map(c => (
           <button
             key={c.key}

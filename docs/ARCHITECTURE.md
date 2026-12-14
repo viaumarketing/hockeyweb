@@ -199,8 +199,16 @@ played, goals, assists and points (wins and losses for goalies) are always on.
 - **French.** `src/lib/i18n`: `translator(locale)` takes the English text as the key, so a missing
   French entry shows the English. The dictionaries are in `src/lib/i18n/fr/`. `siteLocale()` uses
   `settings.languages` and, when the league lets visitors switch, the `lang` cookie the proxy sets
-  from `?lang=`. Fans' emails use `mailLocale(user.locale, league settings)`. The office and the
-  scoring console stay in English.
+  from `?lang=`. Server components call `siteT(league)` (or take a `t` prop when the office shares
+  them, which then stays English); client components call `useT()` under the league layout's
+  `LocaleProvider`. Dates, times, money and ordinals go through `src/lib/i18n/format.ts`, hockey
+  words (periods, strengths, suspension lengths, rounds) through `src/lib/i18n/hockey.ts`. League
+  data stays as typed. Fans' emails and push messages use `mailLocale(user.locale, league
+  settings)`: the account's language, otherwise the league's default. Embeds follow the league's
+  default or `?lang=fr|en`; overlays, share pictures and social posts use the league's default.
+  The office, the scoring console, the platform's pages, staff and office emails, receipts and the
+  JSON API and CSV columns stay in English. `tests/unit/i18n-shared.test.ts` checks that no French
+  entry uses a placeholder the English text doesn't fill.
 
 ## Streams and social media
 

@@ -1,12 +1,15 @@
 // A game drawn as centre ice: the visitors on their colour at the left, the home team on theirs at
 // the right, the centre line between them and the score (or the puck-drop time) on the faceoff
-// circle. The home page's featured game and the game centre's scoreboard both use it.
+// circle. The home page's featured game and the game centre's scoreboard both use it. It renders
+// on the server and in the browser, so the site's language comes in as `locale` (English by default).
 import Link from 'next/link';
 import type { ComponentProps } from 'react';
 import { GameClock } from '@/components/live/GameClock';
 import { LiveDot } from '@/components/ui/Badge';
 import { cx } from '@/lib/cx';
 import { formatTime } from '@/lib/dates';
+import { translator, type Locale } from '@/lib/i18n';
+import { siteTime } from '@/lib/i18n/format';
 import { TeamLogo, type LogoTeam } from './TeamLogo';
 
 const hex = (c: string | null | undefined, d: string) => (/^#[0-9a-f]{6}$/i.test(c || '') ? c! : d);
@@ -89,14 +92,19 @@ export interface IceMatchupProps {
   time: string | null;
   clock: ComponentProps<typeof GameClock>['clock'];
   regulation: number;
+  /** the site's language */
+  locale?: Locale;
 }
 
 export function IceMatchup(p: IceMatchupProps) {
   const show = p.status === 'live' || p.status === 'final';
   const homeWon = p.status === 'final' && p.homeScore > p.awayScore;
   const awayWon = p.status === 'final' && p.awayScore > p.homeScore;
-  const finalLabel = p.finalType === 'OT' ? 'Final/OT' : p.finalType === 'SO' ? 'Final/SO' : 'Final';
-  const [clockTime, meridiem] = formatTime(p.time).split(' ');
+  const t = translator(p.locale ?? 'en');
+  const fr = t.locale === 'fr';
+  const finalLabel = p.finalType === 'OT' ? t('Final/OT') : p.finalType === 'SO' ? t('Final/SO') : t('Final');
+  // "7:30" over "PM"; in French the 24-hour time on its own ("19 h 30")
+  const [clockTime, meridiem] = fr ? [siteTime('fr', p.time), ''] : formatTime(p.time).split(' ');
   const awayBg = hex(p.away.primaryColor, '#334155');
   const homeBg = apart(awayBg, hex(p.home.primaryColor, '#475569'), p.home.secondaryColor);
   return (
@@ -116,7 +124,7 @@ export function IceMatchup(p: IceMatchupProps) {
               <p className="hidden items-center gap-3 sm:flex">
                 <span className={cx('score text-6xl lg:text-7xl', p.status === 'final' && !awayWon && 'opacity-60')}>{p.awayScore}</span>
                 <span aria-hidden className="h-1 w-4 bg-current opacity-40" />
-                <span className="sr-only">to</span>
+                <span className="sr-only">{t('to|score')}</span>
                 <span className={cx('score text-6xl lg:text-7xl', p.status === 'final' && !homeWon && 'opacity-60')}>{p.homeScore}</span>
               </p>
               <p className="flex items-center gap-1.5 text-center font-display text-sm font-extrabold uppercase sm:mt-2 sm:text-base">
@@ -127,12 +135,12 @@ export function IceMatchup(p: IceMatchupProps) {
             </>
           ) : p.status === 'scheduled' ? (
             <>
-              <p className="text-[0.6875rem] font-semibold opacity-75 sm:text-sm">Puck drop</p>
-              <p className="score text-3xl sm:text-6xl">{clockTime}</p>
+              <p className="text-[0.6875rem] font-semibold opacity-75 sm:text-sm">{t('Puck drop')}</p>
+              <p className={cx('score', fr ? 'text-2xl sm:text-5xl' : 'text-3xl sm:text-6xl')}>{clockTime}</p>
               {meridiem && <p className="font-display text-xs font-extrabold uppercase opacity-80 sm:text-base">{meridiem}</p>}
             </>
           ) : (
-            <p className="px-3 text-center font-display text-sm font-extrabold uppercase sm:text-lg">{p.status === 'postponed' ? 'Postponed' : 'Cancelled'}</p>
+            <p className="px-3 text-center font-display text-sm font-extrabold uppercase sm:text-lg">{p.status === 'postponed' ? t('Postponed') : t('Cancelled')}</p>
           )}
         </div>
       </div>

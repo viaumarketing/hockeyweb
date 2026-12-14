@@ -10,6 +10,7 @@
 // It never touches the database. Sign-in, accounts, checkout and the offices always live on the
 // platform's own address, so a custom domain sends those there.
 import { NextResponse, type NextRequest } from 'next/server';
+import { askedLang, LANG_COOKIE, LANG_COOKIE_MAX_AGE, LANG_PARAM } from '@/lib/i18n/choice';
 
 const PLATFORM_ONLY = /^\/(login|logout|signup|forgot|reset|verify|account|my|packages|checkout|office|admin|score|two-step|setup|magic|invite|unsubscribe|terms|privacy|pricing|join)(\/|$)/;
 const TEAM_PATH = /^\/([a-z0-9][a-z0-9-]{0,39})\/sites\/([a-z0-9][a-z0-9-]{0,59})(\/.*)?$/;
@@ -49,6 +50,19 @@ export function proxy(req: NextRequest) {
   headers.delete('x-hw-site');
   headers.delete('x-hw-site-host');
   headers.set('x-hw-path', pathname + search);
+
+  // the language switch on a league's or a team's site (?lang=en|fr): keep the choice in a cookie
+  // and come back to the same address without it. The redirect keeps the host, so this works the
+  // same on the platform's paths, league subdomains, custom domains and team sites.
+  const lang = req.method === 'GET' || req.method === 'HEAD' ? askedLang(req.nextUrl.searchParams) : null;
+  if (lang && !PLATFORM_ONLY.test(pathname) && !SHARED.test(pathname)) {
+    const back = req.nextUrl.clone();
+    back.searchParams.delete(LANG_PARAM);
+    const res = NextResponse.redirect(back, 307);
+    res.cookies.set(LANG_COOKIE, lang, { path: '/', maxAge: LANG_COOKIE_MAX_AGE, sameSite: 'lax' });
+    res.headers.set('Cache-Control', 'private, no-store');
+    return res;
+  }
 
   if (isPlatformHost(host, base)) {
     const team = PLATFORM_ONLY.test(pathname) || SHARED.test(pathname) ? null : TEAM_PATH.exec(pathname);
